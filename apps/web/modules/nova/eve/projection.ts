@@ -1,4 +1,4 @@
-import type { SessionStreamEvent } from "eve/client"
+import type { SessionStreamEvent } from "@super/nova-runtime/remote"
 import { isSpecialistRole } from "@super/nova-runtime/specialists"
 
 type ProjectedEvent = { type: "text" | "reasoning"; content: string } | { type: "status"; phase: string; message: string }

@@ -1,6 +1,6 @@
 import fs from "fs/promises"
 import chalk from "chalk"
-import { CONFIG_DIR, TOKEN_FILE } from "../cli/commands/login"
+import { CONFIG_DIR, TOKEN_FILE } from "./token-paths"
 
 export type TokenData = {
   access_token: string

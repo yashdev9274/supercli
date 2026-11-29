@@ -409,6 +409,16 @@ registerComposioRoutes(app, getUserFromBearer)
 registerNovaHarnessRoutes(app, getUserFromBearer)
 registerIslandLinkRoutes(app, getUserFromBearer)
 
+// A desktop device login revokes only its current session, never all user sessions.
+app.post("/api/desktop/session/revoke", async (req, res) => {
+  const user = await getUserFromBearer(req)
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return }
+  try {
+    await prisma.session.deleteMany({ where: { userId: user.id, token: req.headers.authorization!.slice(7) } })
+    res.json({ revoked: true })
+  } catch { res.status(503).json({ error: "Session revocation unavailable" }) }
+})
+
 app.get("/api/voice/identity", async (req, res) => {
   const user = await getUserFromBearer(req)
   if (!user) { res.status(401).json({ error: "Unauthorized" }); return }

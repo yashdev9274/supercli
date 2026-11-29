@@ -1,6 +1,8 @@
 import { Client, type SessionStreamEvent } from "eve/client"
 import { signNovaScope, type NovaScope } from "./scope"
 
+export type { SessionStreamEvent } from "eve/client"
+
 export type EveRemoteConfig = { origin: string; secret: string }
 
 export function remoteConfig(env: Record<string, string | undefined> = process.env): EveRemoteConfig {

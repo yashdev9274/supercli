@@ -10,8 +10,12 @@ import { LocalCodexRuntime } from "../../nova/runtime"
 import { localOrigin, startCompanion } from "../../nova/server"
 import { createEveClient, eveOrigin, eveRepositoryInput } from "../../nova/eve-client"
 import { getStoredToken } from "../../lib/token"
+import { runDesktopService } from "../../nova/desktop-bootstrap"
 
 export const novaCommand = new Command("nova").description("Local Nova integrations")
+novaCommand.command("serve")
+  .description("Start the app-owned local Nova desktop service")
+  .action(runDesktopService)
 novaCommand.command("connect")
   .description("Pair locally hosted Nova with your existing Codex login (read-only)")
   .requiredOption("--origin <origin>", "Exact local Nova origin, e.g. http://localhost:3003")

@@ -1,0 +1,64 @@
+name: Nova Desktop
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/nova-desktop/**"
+      - "apps/supercode-cli/server/src/nova/**"
+      - "packages/nova/**"
+      - ".github/workflows/nova-desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package-preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/nova-desktop/src-tauri
+      - run: bun install --frozen-lockfile
+      - name: Build frontend and contracts
+        run: bun run --cwd apps/nova-desktop build
+      - name: Desktop regression suites
+        shell: bash
+        run: bun test apps/supercode-cli/server/src/nova/desktop-*.test.ts packages/nova/desktop.test.ts apps/supercode-cli/server/src/nova/workspaces/patch.test.ts
+      - name: Compile standalone sidecar
+        run: bun run --cwd apps/nova-desktop sidecar:build ${{ matrix.target }}
+      - name: Smoke-test native sidecar
+        shell: bash
+        run: |
+          extension=""
+          if [[ "$RUNNER_OS" == "Windows" ]]; then extension=".exe"; fi
+          bun run --cwd apps/nova-desktop sidecar:smoke "src-tauri/binaries/nova-service-${{ matrix.target }}${extension}"
+      - name: Rust bridge tests
+        working-directory: apps/nova-desktop/src-tauri
+        run: cargo test --locked
+      - name: Build unsigned preview installer
+        run: bun run --cwd apps/nova-desktop tauri build --target ${{ matrix.target }} --config src-tauri/tauri.bundle.conf.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nova-preview-${{ matrix.target }}
+          path: apps/nova-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/
+          if-no-files-found: error
+          retention-days: 7

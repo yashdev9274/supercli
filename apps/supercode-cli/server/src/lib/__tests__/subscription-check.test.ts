@@ -150,6 +150,10 @@ describe("subscription verification and free provisioning", () => {
     findFirstMock.mockResolvedValueOnce(null)
     findFirstMock.mockResolvedValueOnce(freeSubscription)
     expect(await getSubscriptionPlan("user-paid")).toMatchObject({ tier: "free", contextLimit: 16000 })
+    expect(findFirstMock.mock.calls.at(-1)?.[0]).toMatchObject({
+      include: { plan: true },
+      orderBy: { createdAt: "desc" },
+    })
   })
 })
 

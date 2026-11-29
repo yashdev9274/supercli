@@ -10,6 +10,7 @@ class FakeCodex implements CodexRpc {
   listeners = new Set<(message: NativeMessage) => void>()
   account: unknown = { type: "chatgpt", email: "fixture@example.test", planType: "plus" }
   closed = false
+  toolEvents: NativeMessage[] = []
   async request(method: string, params: unknown): Promise<unknown> {
     this.calls.push({ method, params })
     if (method === "account/read") return { account: this.account, accessToken: "never-expose" }
@@ -17,6 +18,7 @@ class FakeCodex implements CodexRpc {
     if (method === "thread/start") return { thread: { id: "native-private-thread" } }
     if (method === "turn/start") {
       queueMicrotask(() => {
+        for (const event of this.toolEvents) this.notify(event)
         this.notify({ method: "item/agentMessage/delta", params: { threadId: "native-private-thread", delta: "Hello" } })
         this.notify({ method: "turn/completed", params: { threadId: "native-private-thread", turn: { id: "turn-1", status: "completed" } } })
       })
@@ -95,6 +97,24 @@ class FakeCodex implements CodexRpc {
     await expect(runtime.turn({ ...input, thread: thread.id }, "owner", new AbortController().signal, () => {})).rejects.toThrow("Thread unavailable")
     const start = rpc.calls.find(({ method }) => method === "turn/start")
     expect(start?.params).toMatchObject({ sandboxPolicy: { type: "readOnly" }, approvalPolicy: "on-request" })
+    runtime.close()
+  })
+
+  test("completed command results are bounded, sanitized and scoped to the active thread", async () => {
+    const rpc = new FakeCodex()
+    rpc.toolEvents = [
+      { method: "item/completed", params: { threadId: "other", item: { type: "commandExecution", command: "private", status: "completed", exitCode: 0 } } },
+      { method: "item/completed", params: { threadId: "native-private-thread", item: { type: "commandExecution", command: "echo\u001b[31m" + "x".repeat(1100), status: "completed", exitCode: 1 } } },
+    ]
+    const runtime = new LocalCodexRuntime(rpc, "/fixture", "fixture")
+    const events: LocalEvent[] = []
+    await runtime.turn({ content: "Inspect", model: "fixture" }, "owner", new AbortController().signal, (event) => events.push(event))
+    const results = events.filter((event) => event.type === "status" && event.phase === "tool-result")
+    expect(results).toHaveLength(1)
+    expect(JSON.stringify(results)).not.toContain("\\u001b")
+    expect(JSON.stringify(results)).not.toContain("private")
+    expect(JSON.stringify(results)).toContain("exit 1")
+    expect(JSON.stringify(results).length).toBeLessThan(1200)
     runtime.close()
   })
 

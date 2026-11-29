@@ -1,0 +1,30 @@
+{
+  "name": "nova-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 1420 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "sidecar:build": "bun scripts/build-sidecar.ts",
+    "sidecar:smoke": "bun scripts/smoke-sidecar.ts",
+    "package": "bun run sidecar:build && tauri build --config src-tauri/tauri.bundle.conf.json",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@super/nova": "workspace:*",
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
+    "lucide-react": "^0.468.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "typescript": "^5.7.0",
+    "vite": "^6.1.0"
+  }
+}

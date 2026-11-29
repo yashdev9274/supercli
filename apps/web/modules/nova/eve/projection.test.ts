@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { SessionStreamEvent } from "eve/client"
+import type { SessionStreamEvent } from "@super/nova-runtime/remote"
 import { eventCursor, projectEveEvent, type EveProjectionState } from "./projection"
 
 const event = (type: string, data: unknown): SessionStreamEvent => ({ type, data, meta: { position: { line: 0, index: 0 }, at: "2026-11-22T00:00:00Z" } }) as SessionStreamEvent

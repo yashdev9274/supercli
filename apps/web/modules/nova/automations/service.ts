@@ -105,6 +105,22 @@ export async function deleteAutomation(userId: string, id: string): Promise<void
   await prisma.novaAutomation.delete({ where: { id, organizationId: member.organizationId } })
 }
 
+export async function setAutomationStatus(userId: string, id: string, status: "active" | "paused"): Promise<void> {
+  const { member, row } = await getAutomation(userId, id, true)
+  const changed = await prisma.novaAutomation.updateMany({ where: { id, organizationId: member.organizationId, version: row.version }, data: { status, version: { increment: 1 } } })
+  if (changed.count !== 1) throw automationError("Automation changed; refresh before retrying", 409)
+}
+
+/** Update only the desktop editor's fields, without overwriting concurrent trigger changes. */
+export async function editAutomationText(userId: string, input: { id: string; name: string; instructions: string; version: number }): Promise<void> {
+  const { member } = await getAutomation(userId, input.id, true)
+  const changed = await prisma.novaAutomation.updateMany({
+    where: { id: input.id, organizationId: member.organizationId, version: input.version },
+    data: { name: input.name, instructions: input.instructions, version: { increment: 1 } },
+  })
+  if (changed.count !== 1) throw automationError("Automation changed; refresh before retrying", 409)
+}
+
 export async function rotateAutomationWebhook(userId: string, id: string) {
   const { row } = await getAutomation(userId, id, true)
   const input = automationInputSchema.parse({ ...row, postAsRunAs: false })

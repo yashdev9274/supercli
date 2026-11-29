@@ -49,6 +49,20 @@ async function fixture(options: { unborn?: boolean; publishPr?: ConstructorParam
 const publication = (workspaceId: string, extra: Partial<PublishInput> = {}): PublishInput => ({ workspaceId, action: "commit", branch: "feature/test", baseBranch: "main", remote: "origin", message: "selected changes", files: ["a.txt"], ...extra })
 
 describe("NovaWorkspaceGit", () => {
+  test("bounded inspection preserves readable paths and refuses a partial index", async () => {
+    const f = await fixture()
+    const workspace = await f.create()
+    await fs.writeFile(join(workspace.path, ".env"), "SECRET=hidden")
+    await fs.writeFile(join(workspace.path, "a.txt"), "updated\n")
+    const inspected = await f.engine.inspect(workspace.id, 3)
+    expect(inspected.paths).toEqual([".gitignore", "a.txt", "b.txt"])
+    expect(inspected.files).toEqual([{ path: "a.txt", status: " M" }])
+    expect(inspected.diff).toContain("+updated")
+    expect(inspected.diff).not.toContain("SECRET")
+    await expect(f.engine.inspect(workspace.id, 2)).rejects.toThrow("exceeds 2 readable files")
+    await expect(f.engine.files(workspace.id, 2)).rejects.toThrow("exceeds 2 readable files")
+  })
+
   test("discovers real external, detached, locked and missing worktrees without registering them", async () => {
     const f = await fixture()
     const external = join(f.root, "external tree with spaces\nand newline")
@@ -245,7 +259,7 @@ describe("NovaWorkspaceGit", () => {
     await git(f.repo, "branch", "feature/test")
     await git(f.repo, "worktree", "add", join(f.root, "occupancy"), "feature/test")
     await expect(f.engine.publish({ previewId: third.id })).rejects.toThrow("stale")
-  }, 20_000)
+  })
 
   test("pushes a new explicit branch and refuses stale remote previews", async () => {
     const f = await fixture()

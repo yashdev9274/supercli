@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "active": true,
+    "externalBin": ["binaries/nova-service"],
+    "targets": "all",
+    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "shortDescription": "Nova coding workspace",
+    "macOS": { "minimumSystemVersion": "12.0" },
+    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true } }
+  }
+}

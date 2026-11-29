@@ -1,9 +1,12 @@
 import { execFile } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
-import { promises as fs, realpathSync } from "node:fs"
+import { constants, promises as fs, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { promisify } from "node:util"
+import { workspacePatchChangesSchema, workspacePatchPathSchema, type WorkspacePatchFile, type WorkspacePatchPreview, type WorkspacePatchRecovery } from "@super/nova/workspace-patch"
+
+import { workspacePatchDiff } from "./patch"
 
 const exec = promisify(execFile)
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex")
@@ -57,6 +60,7 @@ export type Workspace = { id: string; projectId: string; threadId: string; path:
 export type PublishInput = { workspaceId: string; action: "commit" | "push" | "pr"; branch: string; baseBranch: string; remote: string; message: string; files: string[]; title?: string; body?: string }
 export type Preview = PublishInput & { id: string; head: string; diff: string; expiresAt: string }
 type StoredPreview = { preview: Preview; fingerprint: string; remoteHeads: string; indexTree?: string; receipt?: { commitSha: string; branch: string; prUrl?: string }; stage?: "committed" | "attached" | "pushed" | "pr-started" | "done" }
+type StoredPatch = { version: 1; preview: WorkspacePatchPreview; fingerprint: string; algorithm: "sha1" | "sha256"; state: "pending" | "applying" | "applied" | "rejected" | "uncertain" }
 type PrPublisher = (input: { cwd: string; branch: string; baseBranch: string; remote: string; title: string; body: string }) => Promise<string>
 
 async function run(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: Buffer, timeout = 30_000, maxBuffer = 16 * 1024 * 1024) {
@@ -376,12 +380,12 @@ export class NovaWorkspaceGit {
     }
   }
 
-  async files(workspaceId: string): Promise<string[]> {
+  async files(workspaceId: string, maxFiles?: number): Promise<string[]> {
     const workspace = await this.get(workspaceId)
-    return this.workspaceFiles(workspace)
+    return this.workspaceFiles(workspace, maxFiles)
   }
 
-  private async workspaceFiles(workspace: Workspace): Promise<string[]> {
+  private async workspaceFiles(workspace: Workspace, maxFiles = Infinity): Promise<string[]> {
     const candidates = await run(workspace.path, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     const examples = (await run(workspace.path, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).split("\0").filter(file => basename(file) === ".env.example").join("\0")
     const result: string[] = []
@@ -396,6 +400,7 @@ export class NovaWorkspaceGit {
         new TextDecoder("utf-8", { fatal: true }).decode(data)
         result.push(file)
       } catch { continue }
+      if (result.length > maxFiles) throw new Error(`Project exceeds ${maxFiles.toLocaleString("en-US")} readable files; choose a smaller project`)
     }
     return result.sort()
   }
@@ -418,6 +423,7 @@ export class NovaWorkspaceGit {
   async write(workspaceId: string, file: string, content: string) {
     const workspace = await this.get(workspaceId)
     return this.locked(workspace.path, async () => {
+      await this.requireNoPendingPatch(workspace)
       const path = await this.safe(workspace.path, file)
       if (await this.ignored(workspace.path, file)) throw new Error("Ignored files cannot be edited")
       if (Buffer.byteLength(content) > 2 * 1024 * 1024 || content.includes("\0")) throw new Error("Only small text files can be edited")
@@ -426,14 +432,185 @@ export class NovaWorkspaceGit {
     })
   }
 
+  /** Apply only an existing readable file whose exact reviewed bytes still match. */
+  async compareAndWrite(workspaceId: string, file: string, before: string, content: string) {
+    const workspace = await this.get(workspaceId)
+    return this.locked(workspace.path, async () => {
+      await this.requireNoPendingPatch(workspace)
+      await this.get(workspaceId)
+      await this.idle(workspace.path)
+      const path = await this.safe(workspace.path, file)
+      if (await this.ignored(workspace.path, file)) throw new Error("Ignored files cannot be edited")
+      if (Buffer.byteLength(content) > 32_000 || content.includes("\0")) throw new Error("Only small text files can be edited")
+      // Do not follow a final symlink introduced after validation. Hold the same inode
+      // for the comparison and write rather than reopening a user-controlled path.
+      const handle = await fs.open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0))
+      try {
+        const stat = await handle.stat()
+        if (!stat.isFile() || stat.nlink !== 1 || stat.size > 32_000) throw new Error("Only small, unlinked regular files can be edited")
+        const bytes = await handle.readFile()
+        if (!bytes.equals(Buffer.from(before))) throw new Error("File changed since preview; review it again")
+        const current = await fs.lstat(await this.safe(workspace.path, file))
+        if (current.dev !== stat.dev || current.ino !== stat.ino) throw new Error("File changed since preview; review it again")
+        const replacement = Buffer.from(content)
+        let written = 0
+        while (written < replacement.length) {
+          const result = await handle.write(replacement, written, replacement.length - written, written)
+          if (!result.bytesWritten) throw new Error("File write did not complete; inspect the file before retrying")
+          written += result.bytesWritten
+        }
+        await handle.truncate(replacement.length)
+        await handle.sync()
+      } finally { await handle.close() }
+    })
+  }
+
+  private async patchFile(workspace: Workspace, file: string): Promise<{ content: string; mode: "100644" | "100755" } | null> {
+    workspacePatchPathSchema.parse(file)
+    const path = await this.safe(workspace.path, file)
+    if (await this.ignored(workspace.path, file)) throw new Error("Ignored files cannot be patched")
+    if (!await exists(path)) return null
+    const handle = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    try {
+      const metadata = await handle.stat()
+      if (!metadata.isFile() || metadata.nlink !== 1 || metadata.size > 32_000) throw new Error("Patch files must be small regular text files without hard links")
+      const bytes = await handle.readFile()
+      if (bytes.includes(0)) throw new Error("Binary files cannot be patched")
+      const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+      const current = await fs.lstat(await this.safe(workspace.path, file))
+      if (metadata.dev !== current.dev || metadata.ino !== current.ino) throw new Error("File changed during patch review")
+      return { content, mode: metadata.mode & 0o111 ? "100755" : "100644" }
+    } finally { await handle.close() }
+  }
+
+  private async patchFingerprint(workspace: Workspace): Promise<string> {
+    const head = await optional(workspace.path, ["rev-parse", "--verify", "HEAD"])
+    const branch = await optional(workspace.path, ["symbolic-ref", "-q", "HEAD"])
+    const indexPath = resolve(workspace.path, await run(workspace.path, ["rev-parse", "--git-path", "index"]))
+    const index = await exists(indexPath) ? hash(await fs.readFile(indexPath)) : null
+    return hash(JSON.stringify({ head, branch, index }))
+  }
+
+  async pendingPatch(workspaceId: string): Promise<WorkspacePatchRecovery | null> {
+    const workspace = await this.get(workspaceId)
+    const pointer = "patch-active-" + workspace.id
+    if (!await exists(join(this.registry, pointer + ".json"))) return null
+    const { id } = await this.load<{ id: string }>(pointer)
+    const stored = await this.load<StoredPatch>("patch-" + id)
+    if (stored.preview.workspaceId !== workspace.id) throw new Error("Patch recovery belongs to another workspace")
+    return { id, state: stored.state === "uncertain" ? "uncertain" : "applying", paths: stored.preview.files.map((file) => file.path) }
+  }
+
+  private async requireNoPendingPatch(workspace: Workspace): Promise<void> {
+    if (await this.pendingPatch(workspace.id)) throw new Error("Review the interrupted patch before changing this workspace")
+  }
+
+  async acknowledgePatch(workspaceId: string, previewId: string): Promise<boolean> {
+    const workspace = await this.get(workspaceId)
+    return this.locked(workspace.path, async () => {
+      const pending = await this.pendingPatch(workspace.id)
+      if (!pending || pending.id !== previewId) throw new Error("Patch recovery changed; refresh the workspace")
+      // Acknowledgement preserves current files. It never reapplies an uncertain mutation.
+      const stored = await this.load<StoredPatch>("patch-" + previewId)
+      stored.state = "rejected"
+      await this.save("patch-" + previewId, stored)
+      await fs.unlink(join(this.registry, "patch-active-" + workspace.id + ".json"))
+      return true
+    })
+  }
+
+  async previewPatch(workspaceId: string, value: unknown): Promise<WorkspacePatchPreview> {
+    const changes = workspacePatchChangesSchema.parse(value)
+    const workspace = await this.get(workspaceId)
+    return this.locked(workspace.path, async () => {
+      await this.requireNoPendingPatch(workspace)
+      await this.idle(workspace.path)
+      // Expired snapshots contain source text. Keep active recovery records, and
+      // bound inactive previews across service launches rather than accumulating them.
+      let retained = 0
+      for (const entry of await fs.readdir(this.registry, { withFileTypes: true })) {
+        if (!entry.isFile() || !/^patch-[a-f0-9-]{36}\.json$/.test(entry.name)) continue
+        try {
+          const record = await this.load<StoredPatch>(entry.name.slice(0, -5))
+          const active = await exists(join(this.registry, "patch-active-" + record.preview.workspaceId + ".json"))
+          if (!active && Date.parse(record.preview.expiresAt) <= Date.now()) await fs.unlink(join(this.registry, entry.name))
+          else retained++
+        } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error }
+      }
+      if (retained >= 100) throw new Error("Too many patch snapshots; wait for previews to expire or resolve interrupted changes")
+      const files: WorkspacePatchFile[] = []
+      for (const change of changes) {
+        const before = await this.patchFile(workspace, change.path)
+        if (change.action === "create" ? before !== null : before === null) throw new Error(change.action === "create" ? "A file already exists at the new path" : "The file no longer exists")
+        const after = "content" in change ? change.content : null
+        if (before?.content === after) throw new Error("Patch contains an unchanged file")
+        files.push({ action: change.action, path: change.path, before: before?.content ?? null, after, mode: before?.mode ?? "100644" })
+      }
+      const algorithm = await run(workspace.path, ["rev-parse", "--show-object-format"]) === "sha256" ? "sha256" : "sha1"
+      const diff = workspacePatchDiff(files, algorithm)
+      await run(workspace.path, ["apply", "--check", "--whitespace=nowarn", "-"], undefined, Buffer.from(diff))
+      const content = { id: randomUUID(), workspaceId, expiresAt: new Date(Date.now() + 300_000).toISOString(), diff, files }
+      const preview = { ...content, hash: hash(JSON.stringify(content)) }
+      await this.save("patch-" + preview.id, { version: 1, preview, algorithm, fingerprint: await this.patchFingerprint(workspace), state: "pending" } satisfies StoredPatch)
+      return preview
+    })
+  }
+
+  async applyPatch(workspaceId: string, previewId: string, reviewedHash: string): Promise<boolean> {
+    const workspace = await this.get(workspaceId)
+    return this.locked(workspace.path, async () => {
+      await this.get(workspaceId)
+      await this.requireNoPendingPatch(workspace)
+      await this.idle(workspace.path)
+      const stored = await this.load<StoredPatch>("patch-" + previewId)
+      const { hash: storedHash, ...reviewed } = stored.preview
+      if (stored.version !== 1 || stored.state !== "pending" || reviewed.workspaceId !== workspace.id || storedHash !== reviewedHash || hash(JSON.stringify(reviewed)) !== reviewedHash) throw new Error("Patch preview changed or was already consumed")
+      if (Date.parse(reviewed.expiresAt) <= Date.now()) throw new Error("Patch preview expired")
+      if (await this.patchFingerprint(workspace) !== stored.fingerprint) throw new Error("Git state changed since patch review")
+      for (const file of reviewed.files) {
+        const current = await this.patchFile(workspace, file.path)
+        if ((current?.content ?? null) !== file.before || (current && current.mode !== file.mode)) throw new Error("A file changed since patch review")
+      }
+      const diff = workspacePatchDiff(reviewed.files, stored.algorithm)
+      if (diff !== reviewed.diff) throw new Error("Patch preview changed")
+      await run(workspace.path, ["apply", "--check", "--whitespace=nowarn", "-"], undefined, Buffer.from(diff))
+      await this.save("patch-active-" + workspace.id, { id: previewId })
+      stored.state = "applying"
+      await this.save("patch-" + previewId, stored)
+      try {
+        // No --index, --3way, or --reject: preserve staging and reject the whole patch if a hunk fails.
+        await run(workspace.path, ["apply", "--whitespace=nowarn", "-"], undefined, Buffer.from(diff))
+        for (const file of reviewed.files) {
+          const current = await this.patchFile(workspace, file.path)
+          if ((current?.content ?? null) !== file.after || (current && current.mode !== file.mode)) throw new Error("Patch result changed during verification")
+        }
+        if (await this.patchFingerprint(workspace) !== stored.fingerprint) throw new Error("Git state changed during patch application")
+        stored.state = "applied"
+        await this.save("patch-" + previewId, stored)
+        await fs.unlink(join(this.registry, "patch-active-" + workspace.id + ".json"))
+        return true
+      } catch {
+        stored.state = "uncertain"
+        await this.save("patch-" + previewId, stored)
+        throw new Error("Patch result could not be confirmed. Review the current diff before acknowledging recovery")
+      }
+    })
+  }
+
   async status(workspaceId: string) {
     const workspace = await this.get(workspaceId)
     return this.workspaceStatus(workspace)
   }
 
-  private async workspaceStatus(workspace: Workspace) {
+  async inspect(workspaceId: string, maxFiles?: number) {
+    const workspace = await this.get(workspaceId)
+    const paths = await this.workspaceFiles(workspace, maxFiles)
+    return { paths, ...await this.workspaceStatus(workspace, paths) }
+  }
+
+  private async workspaceStatus(workspace: Workspace, paths?: string[]) {
     const head = await optional(workspace.path, ["rev-parse", "--verify", "HEAD"])
-    const allowed = new Set(await this.workspaceFiles(workspace))
+    const allowed = new Set(paths ?? await this.workspaceFiles(workspace))
     const entries = (await run(workspace.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"])).split("\0").filter(Boolean)
     const files: { path: string; status: string }[] = []
     for (const entry of entries) {
@@ -519,6 +696,7 @@ export class NovaWorkspaceGit {
   async preview(input: PublishInput): Promise<Preview> {
     const workspace = await this.get(input.workspaceId)
     return this.locked(workspace.path, async () => {
+      await this.requireNoPendingPatch(workspace)
       if (!["commit", "push", "pr"].includes(input.action) || (input.files.length > 0 && !input.message.trim()) || (input.action === "commit" && !input.files.length)) throw new Error("Select files and supply a commit message")
       if (input.action === "pr" && !input.title?.trim()) throw new Error("Supply a PR title")
       const status = await this.workspaceStatus(workspace)
@@ -547,6 +725,7 @@ export class NovaWorkspaceGit {
     const stored = await this.load<StoredPreview>("preview-" + previewId)
     const workspace = await this.get(stored.preview.workspaceId)
     return this.locked(workspace.path, async () => {
+      await this.requireNoPendingPatch(workspace)
       const state = await this.load<StoredPreview>("preview-" + previewId)
       const input = state.preview
       if (state.stage === "done") return state.receipt!
