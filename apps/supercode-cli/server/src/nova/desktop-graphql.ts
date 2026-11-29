@@ -10,6 +10,7 @@ import { desktopFeatures } from "./desktop-features"
 import { desktopPreferences } from "./desktop-preferences"
 import { desktopLocalTasks } from "./desktop-local-tasks"
 import { desktopReviews } from "./desktop-reviews"
+import { desktopProviders } from "./desktop-providers"
 
 const schema = buildSchema(`
   type NovaSession {
@@ -84,12 +85,21 @@ const schema = buildSchema(`
   type DesktopTurnPage { state: String!, events: [DesktopTurnEvent!]!, next: Int!, done: Boolean!, status: String, canCancelHosted: Boolean }
   type HostedCancellation { state: String!, status: String }
   type DesktopProject { id: ID!, name: String!, path: String!, isGit: Boolean! }
-  type DesktopFeatureItem { id: ID!, title: String!, description: String!, instructions: String, version: Int, status: String!, detail: String, canManage: Boolean! }
+  type DesktopAutomationSchedule { index: Int!, day: Int!, hour: Int!, minute: Int!, timezone: String! }
+  input DesktopAutomationScheduleInput { index: Int!, day: Int!, hour: Int!, minute: Int!, timezone: String! }
+  type DesktopFeatureItem { id: ID!, title: String!, description: String!, instructions: String, version: Int, status: String!, detail: String, canManage: Boolean!, schedules: [DesktopAutomationSchedule!] }
+  type DesktopProvider { id: String!, label: String! }
+  type DesktopProviderModel { id: String!, label: String!, efforts: [String!]!, defaultEffort: String }
+  type DesktopProviderCatalog { state: String!, provider: String, message: String, providers: [DesktopProvider!]!, models: [DesktopProviderModel!]! }
+  input DesktopUserAttachment { id: String!, kind: String!, name: String!, mediaType: String!, size: Int!, text: String, dataBase64: String }
   type DesktopFeatureResult { state: String!, items: [DesktopFeatureItem!]!, message: String }
   type DesktopReview { id: ID!, prNumber: Int!, prTitle: String!, status: String!, review: String!, body: String, prState: String!, baseRef: String!, headRef: String!, additions: Int!, deletions: Int!, changedFiles: Int! }
+  type DesktopReviewFile { filename: String!, previousFilename: String, status: String!, additions: Int!, deletions: Int!, changes: Int!, patch: String }
+  type DesktopReviewFiles { files: [DesktopReviewFile!]!, limit: Int!, limitReached: Boolean! }
   input DesktopAgentInput { name: String!, description: String!, instructions: String!, provider: String!, model: String! }
   input DesktopAgentEditInput { id: ID!, name: String!, description: String!, instructions: String! }
-  input DesktopAutomationEditInput { id: ID!, name: String!, instructions: String!, version: Int! }
+  input DesktopAutomationEditInput { id: ID!, name: String!, instructions: String!, version: Int!, schedules: [DesktopAutomationScheduleInput!] }
+  input DesktopAutomationTriggerInput { id: ID!, text: String!, deliveryId: String! }
   input WeeklyAutomationInput { name: String!, instructions: String!, day: Int!, hour: Int!, minute: Int!, timezone: String! }
   input FeatureChangeInput { id: ID!, status: String! }
   type DesktopBranch { name: String!, ref: String!, sha: String!, remote: Boolean!, checkedOut: Boolean!, current: Boolean! }
@@ -114,6 +124,8 @@ const schema = buildSchema(`
     preferences: DesktopPreferences!
     feature(name: String!): DesktopFeatureResult!
     review(id: ID!): DesktopReview!
+    reviewFiles(id: ID!): DesktopReviewFiles!
+    providers(provider: String): DesktopProviderCatalog!
     projects: [DesktopProject!]!
     branches(projectId: ID!): [DesktopBranch!]!
     workspaceFile(sessionId: ID!, path: String!): DesktopFile!
@@ -135,6 +147,7 @@ const schema = buildSchema(`
     createAgent(input: DesktopAgentInput!): Boolean!
     editAgent(input: DesktopAgentEditInput!): Boolean!
     editAutomation(input: DesktopAutomationEditInput!): Boolean!
+    triggerAutomation(input: DesktopAutomationTriggerInput!): Boolean!
     createWeeklyAutomation(input: WeeklyAutomationInput!): Boolean!
     changeFeature(name: String!, input: FeatureChangeInput!): Boolean!
     importCliLogin: Boolean!
@@ -153,7 +166,7 @@ const schema = buildSchema(`
     startLogin: DesktopLogin!
     pollLogin: DesktopLogin!
     cancelLogin: DesktopLogin!
-    startTurn(sessionId: ID!, content: String!, model: String!): DesktopTurnStart!
+    startTurn(sessionId: ID!, content: String!, model: String!, mode: String, provider: String, effort: String, userAttachments: [DesktopUserAttachment!]): DesktopTurnStart!
     stopTurn(runId: ID!): Boolean!
     cancelHostedTurn(runId: ID!): HostedCancellation!
   }
@@ -199,9 +212,12 @@ export async function executeDesktopGraphql(input: unknown, options: {
       rollbackPreferenceImport: () => { limit(); return desktopPreferences.rollbackImport() },
       feature: ({ name }: { name: string }) => { limit(); return desktopFeatures.read(name) },
       review: ({ id }: { id: string }) => { limit(); return desktopReviews.read(id) },
+      reviewFiles: ({ id }: { id: string }) => { limit(); return desktopReviews.files(id) },
+      providers: ({ provider }: { provider?: string }) => { limit(); return desktopProviders.read(provider) },
       createAgent: ({ input }: { input: unknown }) => { limit(); return desktopFeatures.createAgent(input) },
       editAgent: ({ input }: { input: unknown }) => { limit(); return desktopFeatures.editAgent(input) },
       editAutomation: ({ input }: { input: unknown }) => { limit(); return desktopFeatures.editAutomation(input) },
+      triggerAutomation: ({ input }: { input: unknown }) => { limit(); return desktopFeatures.triggerAutomation(input) },
       createWeeklyAutomation: ({ input }: { input: unknown }) => { limit(); return desktopFeatures.createWeekly(input) },
       changeFeature: ({ name, input }: { name: string; input: unknown }) => { limit(); return desktopFeatures.change(name, input) },
       signOut: () => { limit(); desktopTurns.disconnect(); desktopLocalTasks.close(); desktopWorkspaces.clear(); return desktopAuth.signOut() },
@@ -233,7 +249,7 @@ export async function executeDesktopGraphql(input: unknown, options: {
       startLogin: () => { limit(); return desktopAuth.start() },
       pollLogin: () => { limit(); return desktopAuth.poll() },
       cancelLogin: () => { limit(); return desktopAuth.cancel() },
-      startTurn: (args: { sessionId: string; content: string; model: string }) => { limit(); return desktopTurns.start(args) },
+      startTurn: (args: unknown) => { limit(); return desktopTurns.start(args) },
       stopTurn: ({ runId }: { runId: string }) => { limit(); return desktopTurns.stop(runId) },
       cancelHostedTurn: ({ runId }: { runId: string }) => { limit(); return desktopTurns.cancelHosted(runId) },
     },

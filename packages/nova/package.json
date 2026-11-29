@@ -8,6 +8,7 @@
     ".": "./index.ts",
     "./desktop": "./desktop.ts",
     "./desktop-features": "./desktop-features.ts",
+    "./desktop-providers": "./desktop-providers.ts",
     "./workspace-patch": "./workspace-patch.ts"
   },
   "scripts": {

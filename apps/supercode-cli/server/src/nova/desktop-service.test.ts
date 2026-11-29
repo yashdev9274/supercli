@@ -18,9 +18,9 @@ function get(port: number, headers: Record<string, string> = {}, path = "/health
   })
 }
 
-function postGraphql(port: number, headers: Record<string, string>, body: string) {
+function postGraphql(port: number, headers: Record<string, string>, body: string, path = "/graphql") {
   return new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
-    const req = request({ hostname: "127.0.0.1", port, path: "/graphql", method: "POST", headers }, (res) => {
+    const req = request({ hostname: "127.0.0.1", port, path, method: "POST", headers }, (res) => {
       let text = ""
       res.setEncoding("utf8")
       res.on("data", (chunk: string) => { text += chunk })
@@ -32,6 +32,18 @@ function postGraphql(port: number, headers: Record<string, string>, body: string
 }
 
 describe("desktop service", () => {
+  test("allows bounded attachment payloads only on GraphQL", async () => {
+    const service = await startDesktopService(secret)
+    const headers = { authorization: `Bearer ${secret}`, "content-type": "application/json" }
+    try {
+      const body = JSON.stringify({ query: "{ __typename }", variables: { attachment: "a".repeat(3 * 1024 * 1024) } })
+      const allowed = await postGraphql(service.port, headers, body)
+      expect(allowed.status).toBe(200)
+      expect(JSON.parse(allowed.body)).toEqual({ data: { __typename: "Query" } })
+      expect((await postGraphql(service.port, headers, body, "/projects/grant")).status).toBe(413)
+      expect((await postGraphql(service.port, headers, " ".repeat(8 * 1024 * 1024 + 1))).status).toBe(413)
+    } finally { await service.close() }
+  })
   test("requires a strong bootstrap credential", async () => {
     await expect(startDesktopService("short")).rejects.toThrow("Invalid desktop service credential")
   })

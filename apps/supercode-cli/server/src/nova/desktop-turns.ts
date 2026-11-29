@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
-import { DESKTOP_MODELS } from "@super/nova/desktop"
+import { DESKTOP_MODELS, desktopUserAttachmentsSchema } from "@super/nova/desktop"
+import { workspacePatchChangesSchema } from "@super/nova/workspace-patch"
 
 import { desktopAuth } from "./desktop-auth"
 import { desktopWorkspaces } from "./desktop-workspaces"
@@ -14,8 +15,12 @@ const inputSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   content: z.string().trim().min(1).max(20_000),
   model: z.string().min(1).max(128),
+  provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).default("supercode"),
+  effort: z.string().min(1).max(32).optional(),
+  userAttachments: z.custom<ReturnType<typeof desktopUserAttachmentsSchema.parse>>((value) => desktopUserAttachmentsSchema.safeParse(value).success).default([]),
+  mode: z.enum(["chat", "plan", "agent"]).default("chat"),
   execution: z.enum(["cloud", "local-codex"]).default("cloud"),
-}).strict().refine((input) => input.execution === "local-codex" || (DESKTOP_MODELS as readonly string[]).includes(input.model))
+}).strict().refine((input) => input.execution === "local-codex" ? input.userAttachments.length === 0 : input.provider !== "supercode" || (DESKTOP_MODELS as readonly string[]).includes(input.model))
 const eventSchema = z.object({ type: z.string().min(1).max(64), runId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), content: z.string().max(100_000).optional(), message: z.unknown().optional(), phase: z.string().max(128).optional(), reason: z.string().max(128).optional() }).passthrough()
 type Run = StoredDesktopRun & { done: boolean; bytes: number; abort: AbortController }
 
@@ -103,10 +108,11 @@ export function createDesktopTurns(options: {
         return
       }
       const workspace = await (options.prepareWorkspace ?? desktopWorkspaces.prepare)(input.sessionId, input.content)
+      if (input.mode === "agent" && !workspace.localWorktree) throw new Error("Choose and bind a project before starting Agent mode")
       run.abort.signal.throwIfAborted()
       const response = await (options.fetcher ?? fetch)(`https://nova.supercodeai.tech/api/desktop/nova/sessions/${input.sessionId}/turn`, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/x-ndjson" },
-        body: JSON.stringify({ content: input.content, model: input.model, clientMessageId: run.id, ...workspace }),
+        body: JSON.stringify({ content: input.content, model: input.model, ...(input.provider !== "supercode" ? { provider: input.provider } : {}), ...(input.effort ? { effort: input.effort } : {}), ...(input.userAttachments.length ? { userAttachments: input.userAttachments } : {}), ...(input.mode !== "chat" ? { mode: input.mode } : {}), clientMessageId: run.id, ...workspace }),
         redirect: "error", signal: run.abort.signal,
       })
       if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("application/x-ndjson")) {
@@ -128,9 +134,15 @@ export function createDesktopTurns(options: {
             buffer = buffer.slice(newline + 1)
             if (!line.trim()) continue
             const parsed = eventSchema.parse(JSON.parse(line))
+            if (finished) throw new Error("Nova sent events after its terminal event")
             if (parsed.runId) {
               if (run.hostedRunId && run.hostedRunId !== parsed.runId) throw new Error("Hosted run identity changed")
               if (!run.hostedRunId) { run.hostedRunId = parsed.runId; await persist(run) }
+            }
+            if (parsed.type === "file_proposals" && input.mode === "agent") {
+              const files = z.array(z.object({ path: z.string(), content: z.string() }).strip()).min(1).max(8).parse(parsed.proposals)
+              const changes = workspacePatchChangesSchema.parse(files.map((file) => ({ ...file, action: workspace.localWorktree?.paths.includes(file.path) ? "update" : "create" })))
+              await push({ type: "status", phase: "file-proposals", content: JSON.stringify({ changes }), message: "File changes proposed. Review them before applying." })
             }
             if (["text", "status", "error", "finish"].includes(parsed.type)) {
               if (finished) throw new Error("Nova sent events after its terminal event")

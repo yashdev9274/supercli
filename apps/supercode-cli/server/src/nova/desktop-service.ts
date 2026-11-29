@@ -62,7 +62,7 @@ export async function startDesktopService(secret: string, options: { listSession
           for await (const chunk of request) {
             const bytes = Buffer.from(chunk)
             size += bytes.length
-            if (size > 65_536) { reply(413, { errors: [{ message: "Request too large" }] }); return }
+            if (size > (request.url === "/graphql" ? 8 * 1024 * 1024 : 65_536)) { reply(413, { errors: [{ message: "Request too large" }] }); return }
             chunks.push(bytes)
           }
           const input: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))

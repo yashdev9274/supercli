@@ -1,11 +1,13 @@
 import { desktopTurnSchema } from "@super/nova/desktop"
 
 import { assertWorktreeContext } from "../local-projects/worktree-context"
+import { localAttachmentsSchema } from "../attachments/contracts"
 import type { runWebTurn } from "./turn"
 
 export function createDesktopTurnHandler(dependencies: {
   getUser: (authorization: string | null) => Promise<{ id: string } | null>
   getBinding: (userId: string, sessionId: string) => Promise<{ sourceRef: string; baseSha: string } | null>
+  prepareProvider: (userId: string, selection: { provider: string; model: string; effort?: string }, signal: AbortSignal) => Promise<Pick<Parameters<typeof runWebTurn>[0], "provider" | "model" | "effort" | "chatTransport" | "childTransport">>
   runTurn: (input: Parameters<typeof runWebTurn>[0]) => AsyncIterable<unknown>
 }) {
   /** Desktop bearer authentication with the same cloud chat engine as Nova Web. */
@@ -19,8 +21,15 @@ export function createDesktopTurnHandler(dependencies: {
     try { input = await request.json() } catch { return Response.json({ error: "Invalid request" }, { status: 400 }) }
     const parsed = desktopTurnSchema.safeParse(input)
     if (!parsed.success) return Response.json({ error: "Invalid turn" }, { status: 400 })
+    if (parsed.data.mode === "agent" && !parsed.data.localWorktree) return Response.json({ error: "Agent mode requires a local workspace" }, { status: 400 })
     try { assertWorktreeContext(await dependencies.getBinding(user.id, sessionId), parsed.data.localWorktree) }
     catch { return Response.json({ error: "This thread requires its local workspace" }, { status: 409 }) }
+    const attachments = localAttachmentsSchema.safeParse([...(parsed.data.localAttachments ?? []), ...(parsed.data.userAttachments ?? [])])
+    if (!attachments.success) return Response.json({ error: "Attachments exceed the supported limits" }, { status: 400 })
+    let selection: Pick<Parameters<typeof runWebTurn>[0], "provider" | "model" | "effort" | "chatTransport" | "childTransport">
+    try {
+      selection = await dependencies.prepareProvider(user.id, { provider: parsed.data.provider, model: parsed.data.model, effort: parsed.data.effort }, request.signal)
+    } catch { return Response.json({ error: "Provider or model unavailable" }, { status: 400 }) }
 
     const encoder = new TextEncoder()
     const cancellation = new AbortController()
@@ -32,10 +41,10 @@ export function createDesktopTurnHandler(dependencies: {
         try {
           for await (const event of dependencies.runTurn({
             userId: user.id, sessionId, content: parsed.data.content,
-            clientMessageId: parsed.data.clientMessageId, model: parsed.data.model,
-            provider: "supercode", mode: "chat", harnessToken: authorization.slice(7).trim(),
+            clientMessageId: parsed.data.clientMessageId, ...selection,
+            mode: parsed.data.mode, harnessToken: authorization.slice(7).trim(),
             localWorktree: parsed.data.localWorktree,
-            localAttachments: parsed.data.localAttachments,
+            localAttachments: attachments.data,
             signal: AbortSignal.any([request.signal, cancellation.signal]),
           })) write(event)
         } catch {

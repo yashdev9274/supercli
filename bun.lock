@@ -111,6 +111,8 @@
         "lucide-react": "^0.468.0",
         "react": "19.2.3",
         "react-dom": "19.2.3",
+        "react-markdown": "^10.1.0",
+        "remark-gfm": "^4.0.1",
       },
       "devDependencies": {
         "@tauri-apps/cli": "^2.0.0",

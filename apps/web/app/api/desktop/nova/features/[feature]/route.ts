@@ -1,6 +1,7 @@
 import { getDesktopReviewUser } from "@/lib/desktop-auth"
 import { listAgents, getAgent, createAgent, updateAgent } from "@/modules/nova/agents/service"
 import { automationMembership, listAutomations, getAutomation, saveAutomation, setAutomationStatus, editAutomationText } from "@/modules/nova/automations/service"
+import { requestAutomationTest } from "@/modules/nova/automations/runner"
 import { listConnectorStatuses } from "@/modules/nova/connectors/service"
 import { createDesktopFeatureHandlers } from "@/modules/nova/desktop-features"
 import { getBillingInfo } from "@/modules/nova/settings/billing-service"
@@ -19,9 +20,10 @@ export const { GET, POST, PATCH } = createDesktopFeatureHandlers({
   },
   async editAgent(userId, { id, ...input }) { return updateAgent(userId, id, input) },
   editAutomation: editAutomationText,
+  async triggerAutomation(userId, input) { return requestAutomationTest(userId, input.id, input.text, input.deliveryId) },
   async loadAutomation(userId, id) {
     const { row, dto } = await getAutomation(userId, id, true)
-    return { id: dto.id, title: dto.name, description: "", instructions: dto.instructions, version: row.version, status: dto.status, canManage: true }
+    return { id: dto.id, title: dto.name, description: "", instructions: dto.instructions, version: row.version, status: dto.status, canManage: true, schedules: dto.triggers.flatMap((trigger, index) => trigger.type === "schedule" ? [{ index, day: trigger.day, hour: trigger.hour, minute: trigger.minute, timezone: trigger.timezone }] : []) }
   },
   async createWeekly(userId, input) {
     const member = await automationMembership(userId)

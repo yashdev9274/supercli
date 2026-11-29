@@ -3,6 +3,37 @@ import { describe, expect, test } from "bun:test"
 import { createDesktopTurns } from "./desktop-turns"
 
 describe("desktop cloud chat", () => {
+  test("forwards plan mode and rejects unknown modes", async () => {
+    let body: unknown
+    const turns = createDesktopTurns({ readIdentity: async () => ({ issuer: "https://auth.example", subject: "account-a" }), prepareWorkspace: async () => ({}), readToken: async () => ({ access_token: "token" }), fetcher: async (_url, init) => {
+      body = JSON.parse(String(init.body))
+      return new Response('{"type":"finish","reason":"completed"}\n', { headers: { "content-type": "application/x-ndjson" } })
+    } })
+    expect((await turns.start({ sessionId: "s1", content: "Plan", model: "deepseek-v4-flash", mode: "unsafe" })).state).toBe("invalid")
+    const started = await turns.start({ sessionId: "s1", content: "Plan", model: "deepseek-v4-flash", mode: "plan" })
+    expect(started.state).toBe("started")
+    await Bun.sleep(10)
+    expect(body).toMatchObject({ content: "Plan", mode: "plan" })
+  })
+  test("agent mode requires a workspace and turns proposals into review-only changes", async () => {
+    let requests = 0
+    const options = { readIdentity: async () => ({ issuer: "https://auth.example", subject: "account-a" }), readToken: async () => ({ access_token: "token" }), fetcher: async () => {
+      requests++
+      return new Response(JSON.stringify({ type: "file_proposals", proposals: [{ path: "README.md", content: "Updated\n" }, { path: "new.txt", content: "Created\n" }] }) + '\n{"type":"finish","reason":"completed"}\n', { headers: { "content-type": "application/x-ndjson" } })
+    } }
+    const unbound = createDesktopTurns({ ...options, prepareWorkspace: async () => ({}) })
+    const rejected = await unbound.start({ sessionId: "s1", content: "Fix", model: "deepseek-v4-flash", mode: "agent" })
+    await Bun.sleep(10)
+    expect(requests).toBe(0)
+    expect(await unbound.read(rejected.runId!, 0)).toMatchObject({ status: "failed" })
+    const bound = createDesktopTurns({ ...options, prepareWorkspace: async () => ({ localWorktree: { sourceRef: "", baseSha: "", paths: ["README.md"] }, localAttachments: [] }) })
+    const started = await bound.start({ sessionId: "s1", content: "Fix", model: "deepseek-v4-flash", mode: "agent" })
+    await Bun.sleep(10)
+    const page = await bound.read(started.runId!, 0)
+    expect(page.status).toBe("completed")
+    const proposal = page.events.find((event) => event.phase === "file-proposals")
+    expect(JSON.parse(proposal!.content!)).toEqual({ changes: [{ action: "update", path: "README.md", content: "Updated\n" }, { action: "create", path: "new.txt", content: "Created\n" }] })
+  })
   test("uses the streamed hosted run identity for cancellation without stopping observation", async () => {
     let controller!: ReadableStreamDefaultController<Uint8Array>
     const encoder = new TextEncoder()

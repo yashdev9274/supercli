@@ -1,10 +1,19 @@
-import { desktopAgentEditSchema, desktopAgentInputSchema, desktopAutomationEditSchema, desktopFeatureChangeSchema, desktopFeatureResultSchema, desktopFeatureSchema, desktopWeeklyAutomationSchema, type DesktopFeatureResult } from "@super/nova/desktop-features"
+import { desktopAgentEditSchema, desktopAgentInputSchema, desktopAutomationEditSchema, desktopAutomationTriggerSchema, desktopFeatureChangeSchema, desktopFeatureResultSchema, desktopFeatureSchema, desktopWeeklyAutomationSchema, type DesktopFeatureResult } from "@super/nova/desktop-features"
 
 import { desktopApi, type DesktopApiOptions } from "./desktop-api"
 import { z } from "zod"
 
 export function createDesktopFeatures(options: DesktopApiOptions = {}) {
   return {
+    async triggerAutomation(value: unknown) {
+      const input = desktopAutomationTriggerSchema.parse(value)
+      try {
+        const response = await desktopApi("/features/automations?action=trigger", options, input)
+        await response.body?.cancel()
+        if (response.status !== 202) throw new Error("Manual run not accepted")
+        return true
+      } catch { throw new Error("Manual run could not be confirmed. Refresh before retrying; do not submit a second run.") }
+    },
     async readAutomation(value: unknown) {
       const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).parse(value)
       const response = await desktopApi(`/features/automations?automationId=${encodeURIComponent(id)}`, options)

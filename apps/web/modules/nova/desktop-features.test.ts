@@ -2,6 +2,50 @@ import { expect, test } from "bun:test"
 
 import { createDesktopFeatureHandlers } from "./desktop-features"
 
+test("automation schedule edits preserve indexed schedules and reject invalid or duplicated entries", async () => {
+  const calls: unknown[] = []
+  const handlers = createDesktopFeatureHandlers({
+    getUser: async () => ({ id: "owner", email: "owner@example.invalid" }),
+    load: async () => [], createAgent: async () => {},
+    editAutomation: async (userId, input) => { calls.push({ userId, input }) },
+  })
+  const context = { params: Promise.resolve({ feature: "automations" }) }
+  const schedule = { index: 2, day: 5, hour: 17, minute: 30, timezone: "Asia/Kolkata" }
+  const input = { id: "a1", name: "Review", instructions: "Review changes", version: 3, schedules: [schedule] }
+  const request = (value: unknown) => new Request("https://nova.example", { method: "PATCH", body: JSON.stringify(value) })
+  for (const schedules of [[{ ...schedule, day: 7 }], [{ ...schedule, timezone: "bad" }], [schedule, schedule], [{ ...schedule, type: "webhook" }]]) {
+    expect((await handlers.PATCH(request({ ...input, schedules }), context)).status).toBe(400)
+  }
+  expect(calls).toEqual([])
+  expect((await handlers.PATCH(request(input), context)).status).toBe(200)
+  expect(calls).toEqual([{ userId: "owner", input }])
+})
+
+test("manual runs authenticate, validate delivery identity and report uncertain acceptance without retrying", async () => {
+  let authenticated = false
+  let fail = false
+  const calls: unknown[] = []
+  const handlers = createDesktopFeatureHandlers({
+    getUser: async () => authenticated ? { id: "owner", email: "owner@example.invalid" } : null,
+    load: async () => [], createAgent: async () => {},
+    triggerAutomation: async (userId, input) => { calls.push({ userId, input }); if (fail) throw new Error("lost connection") },
+  })
+  const context = { params: Promise.resolve({ feature: "automations" }) }
+  const input = { id: "a1", text: "Review current changes", deliveryId: crypto.randomUUID() }
+  const request = (value: unknown) => new Request("https://nova.example?action=trigger", { method: "POST", body: JSON.stringify(value) })
+  expect((await handlers.POST(request(input), context)).status).toBe(401)
+  authenticated = true
+  expect((await handlers.POST(request({ ...input, runAsMembershipId: "victim" }), context)).status).toBe(400)
+  expect((await handlers.POST(request({ ...input, deliveryId: "not-uuid" }), context)).status).toBe(400)
+  expect((await handlers.POST(request(input), context)).status).toBe(202)
+  expect(calls).toEqual([{ userId: "owner", input }])
+  fail = true
+  const response = await handlers.POST(request(input), context)
+  expect(response.status).toBe(503)
+  expect((await response.json()).error).toContain("Refresh before retrying")
+  expect(calls).toHaveLength(2)
+})
+
 test("desktop features authenticate before loading and preserve owner identity", async () => {
   let allowed = false
   const calls: unknown[] = []

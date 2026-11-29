@@ -1,7 +1,10 @@
 import { z } from "zod"
+import { desktopUserAttachmentsSchema } from "./desktop-attachments"
+
+export { DESKTOP_ATTACHMENT_LIMITS, DESKTOP_IMAGE_MEDIA_TYPES, desktopUserAttachmentSchema, desktopUserAttachmentsSchema, type DesktopUserAttachment } from "./desktop-attachments"
 
 export const DESKTOP_PROTOCOL_VERSION = 1
-export const DESKTOP_MODELS = ["deepseek-v4-flash", "kimi-k2-6", "minimax-m3"] as const
+export const DESKTOP_MODELS = ["deepseek-v4-flash", "kimi-k2-6", "kimi-k2-7-code", "kimi-k3", "minimax-m3", "glm-5.2", "glm-5.1", "mimo-v2.5", "hy3", "gemini-2.5-flash", "meta/llama-3.3-70b-instruct", "orcarouter/auto", "stealth/ox-alpha"] as const
 export const DESKTOP_RUN_STATUSES = ["running", "stopping", "completed", "failed", "cancelled", "observation-stopped", "interrupted", "shutdown-unconfirmed", "awaiting-input"] as const
 export type DesktopRunStatus = typeof DESKTOP_RUN_STATUSES[number]
 export const desktopPreferencesSchema = z.object({
@@ -89,9 +92,13 @@ export const desktopSourceSchema = z.object({
 export const desktopTurnSchema = z.object({
   content: z.string().trim().min(1).max(20_000),
   clientMessageId: desktopIdSchema,
-  model: z.enum(DESKTOP_MODELS),
+  model: z.string().min(1).max(128),
+  provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).default("supercode"),
+  effort: z.string().min(1).max(32).optional(),
+  mode: z.enum(["chat", "plan", "agent"]).default("chat"),
   localWorktree: desktopWorktreeContextSchema.optional(),
   localAttachments: z.array(desktopSourceSchema).max(8).optional(),
+  userAttachments: desktopUserAttachmentsSchema.optional(),
 }).strict().refine((input) => !input.localAttachments?.length || Boolean(input.localWorktree), {
   message: "Project sources require a workspace binding",
 })

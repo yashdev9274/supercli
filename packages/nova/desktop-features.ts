@@ -24,11 +24,20 @@ export const desktopAgentInputSchema = z.object({
 export const desktopAgentEditSchema = desktopAgentInputSchema.pick({ name: true, description: true, instructions: true }).extend({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
 }).strict()
+export const desktopAutomationScheduleSchema = desktopWeeklyAutomationSchema.omit({ name: true, instructions: true }).extend({
+  index: z.number().int().min(0).max(9),
+}).strict()
+export const desktopAutomationTriggerSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  text: z.string().trim().min(1).max(24_000),
+  deliveryId: z.string().uuid(),
+}).strict()
 export const desktopAutomationEditSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   name: z.string().trim().min(1).max(160),
   instructions: z.string().trim().min(1).max(20_000),
   version: z.number().int().positive(),
+  schedules: z.array(desktopAutomationScheduleSchema).max(10).refine((items) => new Set(items.map((item) => item.index)).size === items.length).optional(),
 }).strict()
 export const desktopFeatureItemSchema = z.object({
   id: z.string().max(256),
@@ -39,6 +48,7 @@ export const desktopFeatureItemSchema = z.object({
   detail: z.string().max(1000).optional(),
   instructions: z.string().max(20_000).optional(),
   version: z.number().int().positive().optional(),
+  schedules: z.array(desktopAutomationScheduleSchema).max(10).optional(),
 })
 export const desktopFeatureResultSchema = z.object({
   state: z.enum(["ready", "sign-in-required", "unavailable"]),

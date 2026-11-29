@@ -1,4 +1,4 @@
-import { desktopAgentEditSchema, desktopAgentInputSchema, desktopAutomationEditSchema, desktopFeatureChangeSchema, desktopFeatureResultSchema, desktopFeatureSchema, desktopWeeklyAutomationSchema, type DesktopFeature, type DesktopFeatureResult } from "@super/nova/desktop-features"
+import { desktopAgentEditSchema, desktopAgentInputSchema, desktopAutomationEditSchema, desktopAutomationTriggerSchema, desktopFeatureChangeSchema, desktopFeatureResultSchema, desktopFeatureSchema, desktopWeeklyAutomationSchema, type DesktopFeature, type DesktopFeatureResult } from "@super/nova/desktop-features"
 
 type User = { id: string; email: string }
 type Context = { params: Promise<{ feature: string }> }
@@ -13,6 +13,7 @@ export function createDesktopFeatureHandlers(dependencies: {
   change?: (userId: string, feature: "agents" | "automations", input: ReturnType<typeof desktopFeatureChangeSchema.parse>) => Promise<unknown>
   editAgent?: (userId: string, input: ReturnType<typeof desktopAgentEditSchema.parse>) => Promise<unknown>
   editAutomation?: (userId: string, input: ReturnType<typeof desktopAutomationEditSchema.parse>) => Promise<unknown>
+  triggerAutomation?: (userId: string, input: ReturnType<typeof desktopAutomationTriggerSchema.parse>) => Promise<unknown>
 }) {
   return {
     async GET(request: Request, context: Context) {
@@ -35,20 +36,28 @@ export function createDesktopFeatureHandlers(dependencies: {
         const user = await dependencies.getUser(request.headers.get("authorization"))
         if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 })
         const feature = (await context.params).feature
-        if (feature !== "agents" && (feature !== "automations" || !dependencies.createWeekly)) return Response.json({ error: "Unsupported operation" }, { status: 404 })
+        if (feature !== "agents" && feature !== "automations") return Response.json({ error: "Unsupported operation" }, { status: 404 })
         let value: unknown
         try { value = await request.json() } catch { return Response.json({ error: "Invalid JSON" }, { status: 400 }) }
+        if (feature === "automations" && new URL(request.url).searchParams.get("action") === "trigger") {
+          const input = desktopAutomationTriggerSchema.safeParse(value)
+          if (!input.success) return Response.json({ error: "Invalid manual run" }, { status: 400 })
+          if (!dependencies.triggerAutomation) return Response.json({ error: "Unsupported operation" }, { status: 404 })
+          await dependencies.triggerAutomation(user.id, input.data)
+          return Response.json({ accepted: true }, { status: 202, headers: { "Cache-Control": "no-store" } })
+        }
         if (feature === "automations" && dependencies.createWeekly) {
           const input = desktopWeeklyAutomationSchema.safeParse(value)
           if (!input.success) return Response.json({ error: "Invalid schedule" }, { status: 400 })
           await dependencies.createWeekly(user.id, input.data)
           return Response.json({ created: true }, { status: 201 })
         }
+        if (feature === "automations") return Response.json({ error: "Unsupported operation" }, { status: 404 })
         const input = desktopAgentInputSchema.safeParse(value)
         if (!input.success) return Response.json({ error: "Invalid agent" }, { status: 400 })
         await dependencies.createAgent(user.id, input.data)
         return Response.json({ created: true }, { status: 201 })
-      } catch { return Response.json({ error: "Agent creation could not be confirmed. Refresh before retrying." }, { status: 503 }) }
+      } catch { return Response.json({ error: "Operation could not be confirmed. Refresh before retrying." }, { status: 503 }) }
     },
     async PATCH(request: Request, context: Context) {
       try {

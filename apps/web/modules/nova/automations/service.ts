@@ -1,4 +1,5 @@
 import prisma, { type Prisma } from "@super/db"
+import { desktopAutomationEditSchema } from "@super/nova/desktop-features"
 
 import { ensureUserOrganization } from "@/modules/integrations/lib/org"
 import {
@@ -111,12 +112,23 @@ export async function setAutomationStatus(userId: string, id: string, status: "a
   if (changed.count !== 1) throw automationError("Automation changed; refresh before retrying", 409)
 }
 
-/** Update only the desktop editor's fields, without overwriting concurrent trigger changes. */
-export async function editAutomationText(userId: string, input: { id: string; name: string; instructions: string; version: number }): Promise<void> {
-  const { member } = await getAutomation(userId, input.id, true)
+export async function editAutomationText(userId: string, raw: unknown): Promise<void> {
+  const input = desktopAutomationEditSchema.parse(raw)
+  const { member, row, dto } = await getAutomation(userId, input.id, true)
+  if (row.version !== input.version) throw automationError("Automation changed; refresh before retrying", 409)
+  let triggers: AutomationInput["triggers"] | undefined
+  if (input.schedules !== undefined) {
+    const schedules = input.schedules
+    const existing = dto.triggers.flatMap((trigger, index) => trigger.type === "schedule" ? [index] : [])
+    if (schedules.length !== existing.length || schedules.some((schedule) => !existing.includes(schedule.index))) throw automationError("Schedule triggers changed; refresh before retrying", 409)
+    triggers = dto.triggers.map((trigger, index) => {
+      const schedule = schedules.find((item) => item.index === index)
+      return schedule ? { type: "schedule", day: schedule.day, hour: schedule.hour, minute: schedule.minute, timezone: schedule.timezone } : trigger
+    })
+  }
   const changed = await prisma.novaAutomation.updateMany({
     where: { id: input.id, organizationId: member.organizationId, version: input.version },
-    data: { name: input.name, instructions: input.instructions, version: { increment: 1 } },
+    data: { name: input.name, instructions: input.instructions, ...(triggers ? { triggers } : {}), version: { increment: 1 } },
   })
   if (changed.count !== 1) throw automationError("Automation changed; refresh before retrying", 409)
 }

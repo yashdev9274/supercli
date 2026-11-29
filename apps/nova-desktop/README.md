@@ -36,7 +36,9 @@ General/Appearance settings persist the default cloud model, chat text size, Ent
 
 ## Features
 
-Desktop data pages read real hosted agents, automations, pull requests, connections, activity, usage and billing. Agents can be created or archived. Weekly automations are created paused, run as the authenticated user, and can be enabled or paused after confirmation. General automation triggers/editing, PR review details/actions, connection OAuth controls, provider credentials/settings, attachments and richer message rendering still need parity work. An unavailable route is shown as an error rather than an empty successful page.
+Desktop data pages read real hosted agents, automations, pull requests, connections, activity, usage and billing. Agents can be created or archived. Weekly automations are created paused, run as the authenticated user, and can be enabled or paused after confirmation. Existing weekly schedules can be edited and active automations can be run manually. Pull request details include bounded, read-only file diffs. Connection OAuth controls, provider credential management, document attachments and other Web features still need parity work. An unavailable route is shown as an error rather than an empty successful page.
+
+The composer supports Chat, Plan and project-bound Agent mode through the hosted turn engine. Agent file proposals require an explicit workspace preview and review before application. Users can attach selected text files and images and choose enabled hosted providers and models; credentials remain on the server. These features require the updated hosted desktop routes to be deployed. Provider connections are managed in Nova Web.
 
 ## Recovery and storage
 

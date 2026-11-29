@@ -1,0 +1,91 @@
+.message-content.nova-markdown {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #d6d6dc;
+  font-size: var(--chat-font-size, 13px);
+  line-height: 24px;
+}
+
+.nova-markdown p { margin: 0 0 12px; }
+.nova-markdown p:last-child { margin-bottom: 0; }
+.message-content.nova-markdown h1,
+.message-content.nova-markdown h2,
+.message-content.nova-markdown h3,
+.message-content.nova-markdown h4,
+.message-content.nova-markdown h5,
+.message-content.nova-markdown h6 {
+  color: #fff;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+.nova-markdown h1 { margin: 20px 0 12px; font-size: 18px; }
+.message-content.nova-markdown h2 { margin: 20px 0 10px; font-size: 16px; }
+.nova-markdown h3 { margin: 16px 0 8px; font-size: 15px; }
+.nova-markdown h4,
+.nova-markdown h5,
+.nova-markdown h6 { margin: 16px 0 8px; font-size: 14px; }
+.message-content.nova-markdown > :first-child { margin-top: 0; }
+.nova-markdown ul,
+.nova-markdown ol { margin: 0 0 12px; padding-left: 20px; }
+.nova-markdown ul { list-style: disc; }
+.nova-markdown ol { list-style: decimal; }
+.nova-markdown li { line-height: 24px; }
+.nova-markdown li + li { margin-top: 4px; }
+.nova-markdown li > ul,
+.nova-markdown li > ol { margin-bottom: 0; }
+.nova-markdown input[type="checkbox"] { accent-color: #2dd4bf; }
+.nova-markdown strong { color: #ececec; font-weight: 600; }
+.nova-markdown a { color: #2dd4bf; text-decoration: none; text-underline-offset: 2px; }
+.nova-markdown a:hover { text-decoration: underline; }
+.nova-markdown a:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
+.nova-markdown code {
+  border-radius: 4px;
+  background: #ffffff0f;
+  padding: 2px 4px;
+  color: #ededf0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+}
+.nova-markdown pre {
+  max-width: 100%;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border: 1px solid #ffffff14;
+  border-radius: 12px;
+  background: #151517;
+  padding: 14px;
+  white-space: pre;
+  overflow-wrap: normal;
+  line-height: 20px;
+}
+.nova-markdown pre code {
+  display: block;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: #d4d4d4;
+  white-space: inherit;
+}
+.nova-markdown-table {
+  max-width: 100%;
+  margin-bottom: 12px;
+  overflow-x: auto;
+  border: 1px solid #ffffff14;
+  border-radius: 12px;
+}
+.nova-markdown table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.nova-markdown thead { background: #ffffff0a; color: #c8c8c8; }
+.nova-markdown th,
+.nova-markdown td { border-bottom: 1px solid #ffffff14; padding: 8px 12px; }
+.nova-markdown th { font-weight: 500; }
+.nova-markdown td { color: #b8b8b8; }
+.nova-markdown blockquote {
+  margin: 0 0 12px;
+  border-left: 2px solid #ffffff1f;
+  padding-left: 12px;
+  color: #a0a0a0;
+}
+.nova-markdown hr { margin: 20px 0; border: 0; border-top: 1px solid #ffffff14; }
+.nova-markdown img { max-width: 100%; height: auto; border-radius: 8px; }

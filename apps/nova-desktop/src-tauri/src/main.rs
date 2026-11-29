@@ -249,10 +249,10 @@ fn service_request(
         .map_err(|_| "Could not request service status")?;
     let mut response = String::new();
     stream
-        .take(2_097_153)
+        .take(8_388_609)
         .read_to_string(&mut response)
         .map_err(|_| "Could not read service status")?;
-    if response.len() > 2_097_152 {
+    if response.len() > 8_388_608 {
         return Err("Service response was too large".into());
     }
     let (headers, body) = response
@@ -288,7 +288,7 @@ async fn graphql_request(
         return Err("Invalid GraphQL query".into());
     }
     let body = serde_json::json!({ "query": query, "variables": variables.unwrap_or_else(|| serde_json::json!({})) }).to_string();
-    if body.len() > 65_536 {
+    if body.len() > 8 * 1024 * 1024 {
         return Err("GraphQL request is too large".into());
     }
     let state = state.0.clone();
