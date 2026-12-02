@@ -60,7 +60,7 @@ export function EmptyHome({
     "--chat-text": text,
     "--chat-muted": `color-mix(in srgb, ${text} 65%, ${appearance.background})`,
     "--chat-border": `color-mix(in srgb, ${text} 8%, ${appearance.background})`,
-    "--chat-surface": `color-mix(in srgb, ${text} 3%, ${appearance.background})`,
+    "--chat-surface": `color-mix(in srgb, ${appearance.background} ${appearance.inputOpacity ?? 85}%, transparent)`,
     "--chat-hover": `color-mix(in srgb, ${text} 12%, ${appearance.background})`,
     backgroundColor: appearance.background,
     color: text,
@@ -85,7 +85,7 @@ export function EmptyHome({
 
   return (
     <div style={theme} className="relative isolate flex h-full min-h-0 flex-col">
-      <AsciiBackground color={appearance.ascii} />
+      <AsciiBackground color={appearance.ascii} image={appearance.image === "clouds" ? "/cloudy.png" : "/nova/ascii-night.webp"} appearance={appearance} />
       <ChatAppearancePicker appearance={appearance} onChange={update} />
       <div className="pointer-events-none relative z-[1] flex min-h-0 flex-1 flex-col items-center justify-center px-5 pb-8 text-center">
         <NovaIcon size="lg" alt="" className="mb-5 size-11" />
