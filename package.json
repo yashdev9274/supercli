@@ -36,7 +36,7 @@
     "db:studio:terminal": "bun run --cwd packages/db-terminal db:studio",
     "dev:api": "turbo dev --filter=api",
     "dev:terminal": "turbo dev --filter=supercode-cli-client",
-    "dev:terminal-server": "turbo dev --filter=supercode-cli-server",
+    "dev:terminal-server": "PORT=3004 bun run --cwd apps/supercode-cli/server dev",
     "dev:docs": "turbo dev --filter=docs",
     "dev:superdesign": "turbo dev --filter=superdesign",
     "build:superdesign": "turbo build --filter=superdesign",

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Check, Gift, Sparkles, X } from "lucide-react"
+import { Check, Sparkles, X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { NovaIcon } from "@/modules/nova-web/components/nova-icon"
@@ -93,9 +93,6 @@ export function ChoosePlanModal({
           <div className="mx-auto flex flex-col items-center gap-3">
             <div className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-b from-white/10 via-white/[0.04] to-transparent p-2 ring-1 ring-white/15">
               <NovaIcon size="md" alt="Supercode" />
-            </div>
-            <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-b from-emerald-500/20 to-emerald-500/5 ring-1 ring-emerald-500/30">
-              <Gift className="size-4 text-emerald-300" />
             </div>
           </div>
           <h2 className="mt-5 text-[22px] font-semibold tracking-tight">

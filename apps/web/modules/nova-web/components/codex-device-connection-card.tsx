@@ -135,7 +135,7 @@ export function CodexDeviceConnectionCard({ embedded = false, hideSummary = fals
             </> : null}
             <DropdownMenu>
               <DropdownMenuTrigger asChild><button type="button" aria-label="Connect provider" disabled={busy} className="flex size-7 items-center justify-center rounded-md bg-white/[0.06] text-[#a0a0a0] hover:bg-white/10 disabled:opacity-40"><Plus className="size-4" /></button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60 border-white/[0.08] bg-[#151517] p-1.5 text-[#ededed]">
+              <DropdownMenuContent align="end" className="nova-dropdown w-60 border-white/[0.08] bg-[#151517] p-1.5 text-[#ededed]">
                 <DropdownMenuLabel className="text-[12px] font-normal text-[#a1a1aa]">Subscriptions</DropdownMenuLabel>
                 <DropdownMenuItem disabled={connected || active} onSelect={() => void act({ action: "start" })} className="cursor-pointer text-[13px] focus:bg-white/5 focus:text-white"><span aria-hidden="true" className="flex size-4 items-center justify-center font-mono text-[#a1a1aa]">C</span>Codex</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent("nova:open-provider-connect", { detail: { provider: "cursor" } }))} className="cursor-pointer text-[13px] focus:bg-white/5 focus:text-white"><span aria-hidden="true" className="flex size-4 items-center justify-center font-mono text-[#a1a1aa]">C</span>Cursor Cloud Agents</DropdownMenuItem>

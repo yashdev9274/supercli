@@ -100,7 +100,7 @@ export type TurnStreamEvent =
   | { type: "finish"; reason: string; runId?: string; latestSequence?: number; model?: string }
 
 function effortHint(effort?: string | null): string {
-  switch ((effort ?? "high").toLowerCase()) {
+  switch ((effort ?? "low").toLowerCase()) {
     case "low":
       return "Keep answers short and decisive. Prefer one recommendation."
     case "medium":

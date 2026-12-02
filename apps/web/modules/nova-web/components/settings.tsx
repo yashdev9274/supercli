@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   Activity,
   ArrowLeft,
+  ChevronDown,
   Copy,
   Cpu,
   CreditCard,
@@ -18,11 +19,14 @@ import {
   Plus,
   Search,
   Settings2,
+  Trash2,
   UserRound,
   Wallet,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import {
   createLocalProjectFromGithub,
   listLocalProjects,
@@ -317,6 +321,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [newOpen, setNewOpen] = useState(false)
+  const [removing, setRemoving] = useState<LocalProjectDto | null>(null)
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -380,6 +385,18 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
     } finally {
       setBusy(false)
     }
+  }
+
+  async function removeProject(project: LocalProjectDto) {
+    setBusy(true)
+    setError(null)
+    try {
+      await requestJson(`/api/nova/local-projects/${encodeURIComponent(project.id)}`, { method: "DELETE" })
+      setProjects((current) => current.filter((item) => item.id !== project.id))
+      setRemoving(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove project")
+    } finally { setBusy(false) }
   }
 
   return (
@@ -529,17 +546,22 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
               <p className="text-right text-[12px] text-[#85858e]">
                 {relativeUpdated(project.lastUsedAt || project.updatedAt)}
               </p>
-              <button
-                type="button"
-                className="flex size-7 items-center justify-center rounded-md text-[#7c7c85] hover:bg-white/[0.05] hover:text-[#c8c8c8]"
-                aria-label="Project actions"
-              >
-                <MoreHorizontal className="size-3.5" />
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild><button type="button" aria-label={`Actions for ${project.displayName}`} disabled={busy} className="flex size-7 items-center justify-center rounded-md text-[#7c7c85] hover:bg-white/[0.05] hover:text-[#c8c8c8] focus-visible:outline-2 focus-visible:outline-neutral-400"><MoreHorizontal className="size-3.5" /></button></DropdownMenuTrigger>
+                <DropdownMenuContent className="nova-dropdown" align="end"><DropdownMenuItem onSelect={() => setRemoving(project)} className="text-red-300 focus:text-red-200"><Trash2 className="size-4" />Remove project</DropdownMenuItem></DropdownMenuContent>
+              </DropdownMenu>
             </div>
           ))
         )}
       </div>
+
+      <AlertDialog open={removing !== null} onOpenChange={(open) => { if (!open && !busy) setRemoving(null) }}>
+        <AlertDialogContent className="dark border-white/10 bg-[#19191c] text-[#ededf0]">
+          <AlertDialogHeader><AlertDialogTitle>Remove {removing?.displayName}?</AlertDialogTitle><AlertDialogDescription>This archives the project in Nova. Your repository and local files are not deleted.</AlertDialogDescription></AlertDialogHeader>
+          {error ? <p role="alert" className="text-xs text-red-300">{error}</p> : null}
+          <AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={(event) => { event.preventDefault(); if (removing) void removeProject(removing) }} className="bg-red-500 text-white hover:bg-red-600">{busy ? "Removing…" : "Remove project"}</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <button
         type="button"
@@ -593,6 +615,7 @@ function GeneralSection({
           description="What pressing Enter does mid-run; Newline keeps ⌘/Ctrl+Enter and ⌥/Alt+Enter sends"
           action={
             <Select
+              label="Enter behavior"
               value={prefs.enterBehavior}
               onChange={(value) => onChange({ enterBehavior: value as GeneralPrefs["enterBehavior"] })}
               options={[
@@ -608,6 +631,7 @@ function GeneralSection({
           description="What pressing ⌘/Ctrl+Enter does mid-run"
           action={
             <Select
+              label="Command Enter behavior"
               value={prefs.cmdEnterBehavior}
               onChange={(value) => onChange({ cmdEnterBehavior: value as GeneralPrefs["cmdEnterBehavior"] })}
               options={[
@@ -623,6 +647,7 @@ function GeneralSection({
           description="What pressing ⌥/Alt+Enter does mid-run"
           action={
             <Select
+              label="Alt Enter behavior"
               value={prefs.altEnterBehavior}
               onChange={(value) => onChange({ altEnterBehavior: value as GeneralPrefs["altEnterBehavior"] })}
               options={[
@@ -940,25 +965,20 @@ function Toggle({
 }
 
 function Select({
+  label,
   value,
   onChange,
   options,
 }: {
+  label: string
   value: string
   onChange: (value: string) => void
   options: Array<{ value: string; label: string }>
 }) {
   return (
-    <select
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="rounded-lg border border-white/[0.08] bg-[#151517] px-2.5 py-1.5 text-[12px] text-[#c8c8c8] outline-none"
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><button type="button" aria-label={label} className="flex h-9 min-w-32 items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-left text-[12px] text-[#d4d4d8] hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-neutral-400">{options.find((option) => option.value === value)?.label ?? value}<ChevronDown className="size-3.5 text-[#85858e]" /></button></DropdownMenuTrigger>
+      <DropdownMenuContent className="nova-dropdown w-40" align="end" sideOffset={6}><DropdownMenuRadioGroup value={value} onValueChange={onChange}>{options.map((option) => <DropdownMenuRadioItem key={option.value} value={option.value}>{option.label}</DropdownMenuRadioItem>)}</DropdownMenuRadioGroup></DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import Image from "next/image"
 import { Check, ChevronDown, Search } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 import { ChatGPTConnectionCard } from "@/modules/nova-web/components/chatgpt-connection-card"
 import { CodexDeviceConnectionCard } from "@/modules/nova-web/components/codex-device-connection-card"
@@ -54,10 +55,7 @@ export function ModelsSection({ provider, model, onUseModel }: {
             <Search aria-hidden="true" className="size-3.5 shrink-0 text-[#8a8a8a]" />
             <input aria-label="Search models" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search models or providers…" className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[#777]" />
           </label>
-          <select aria-label="Filter by provider" value={filter} onChange={(event) => setFilter(event.target.value as HarnessProvider | "all")} className="h-9 max-w-full rounded-lg border border-white/[0.08] bg-[#151517] px-3 text-[12px] outline-none focus-visible:outline-2 focus-visible:outline-neutral-400">
-            <option value="all">All providers</option>
-            {HARNESS_PROVIDERS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
+          <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Filter by provider" className="flex h-9 max-w-full items-center gap-3 rounded-lg border border-white/[0.08] bg-[#151517] px-3 text-[12px] text-[#d4d4d8] hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-neutral-400">{filter === "all" ? "All providers" : HARNESS_PROVIDERS.find((item) => item.id === filter)?.label ?? filter}<ChevronDown className="size-3.5 text-[#85858e]" /></button></DropdownMenuTrigger><DropdownMenuContent align="end" className="nova-dropdown w-52"><DropdownMenuRadioGroup value={filter} onValueChange={(value) => setFilter(value as HarnessProvider | "all")}><DropdownMenuRadioItem value="all">All providers</DropdownMenuRadioItem>{HARNESS_PROVIDERS.map((item) => <DropdownMenuRadioItem key={item.id} value={item.id}>{item.label}</DropdownMenuRadioItem>)}</DropdownMenuRadioGroup></DropdownMenuContent></DropdownMenu>
         </div>
         <div className="mt-3 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#151517] p-2">
           <table className="w-full min-w-[560px] text-left text-[12px]">

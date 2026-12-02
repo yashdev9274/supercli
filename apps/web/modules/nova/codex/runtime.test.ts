@@ -42,6 +42,20 @@ test("catalog reports malformed upstream data as an error", async () => {
   await expect(createCodexRuntime(context(), fetcher).catalog()).rejects.toThrow("invalid model catalog")
 })
 
+test("Codex defaults to low reasoning when supported and preserves an explicit high selection", async () => {
+  for (const effort of [undefined, "high"]) {
+    let selected: string | undefined
+    const fetcher = (async (url, init) => {
+      if (String(url).includes("/models?")) return Response.json({ models: [{ slug: "account-model", display_name: "Account Model", default_reasoning_effort: "high", supported_reasoning_efforts: [{ effort: "low" }, { effort: "high" }] }] })
+      selected = JSON.parse(String(init?.body)).reasoning?.effort
+      return Response.json({ status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello" }] }] })
+    }) as typeof fetch
+    const transport = await createCodexRuntime(context(), fetcher).prepare("account-model", effort)
+    for await (const event of transport({ token: "fixture", provider: "codex", model: "account-model", messages: [{ role: "user", content: "Hello" }] })) void event
+    expect(selected).toBe(effort ?? "low")
+  }
+})
+
 const completion = { status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello" }] }] }
 
 async function runResponse(response: Response): Promise<HarnessStreamEvent[]> {

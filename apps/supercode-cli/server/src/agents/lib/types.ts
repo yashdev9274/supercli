@@ -36,6 +36,9 @@ export interface GenerateOptions {
   onToolResult?: (params: { id?: string; toolName: string; args?: unknown; result?: unknown }) => void
   signal?: AbortSignal
   budget?: number
+  /** Reserve the last inference step for an evidence-based answer. */
+  finalAnswerOnLastStep?: boolean
+  maxToolCalls?: number
   parentAgent?: string
 }
 

@@ -112,7 +112,7 @@ export function SidebarThreads({ sessions, query, selectedId, preferences, onCha
                 </button>
                 {group.folder ? <DropdownMenu>
                   <DropdownMenuTrigger asChild><button type="button" aria-label={`Options for ${group.name}`} className="rounded p-1 text-[#777] opacity-0 hover:text-white focus:opacity-100 group-hover/caption:opacity-100 data-[state=open]:opacity-100"><MoreHorizontal className="size-3" /></button></DropdownMenuTrigger>
-                  <DropdownMenuContent className={sidebarMenuClass} align="start">
+                  <DropdownMenuContent className={cn("nova-dropdown", sidebarMenuClass)} align="start">
                     <DropdownMenuItem className={sidebarMenuItemClass} onSelect={() => onRenameFolder(group.id.slice(7), group.name)}><Pencil />Rename folder</DropdownMenuItem>
                     <DropdownMenuItem className={sidebarMenuItemClass} onSelect={() => onChange((current) => removeSidebarFolder(current, group.id.slice(7)))}><Trash2 />Remove folder</DropdownMenuItem>
                   </DropdownMenuContent>
@@ -159,10 +159,10 @@ export function SidebarThreads({ sessions, query, selectedId, preferences, onCha
                   </button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild><button type="button" aria-label={`Options for ${item.objective}`} className="mr-1 mt-1.5 shrink-0 rounded p-1 text-[#777] opacity-0 hover:text-white focus:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100"><MoreHorizontal className="size-3" /></button></DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className={sidebarMenuClass}>
+                    <DropdownMenuContent align="start" className={cn("nova-dropdown", sidebarMenuClass)}>
                       <DropdownMenuSub>
                         <DropdownMenuSubTrigger className={sidebarMenuItemClass}><Folder />Move to folder</DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent className={sidebarMenuClass}>
+                        <DropdownMenuSubContent className={cn("nova-dropdown", sidebarMenuClass)}>
                           <DropdownMenuItem className={sidebarMenuItemClass} onSelect={() => assign(item.id, null)}>No folder</DropdownMenuItem>
                           {preferences.folders.map((folder) => <DropdownMenuItem key={folder.id} className={sidebarMenuItemClass} onSelect={() => assign(item.id, folder.id)}>{folder.name}</DropdownMenuItem>)}
                         </DropdownMenuSubContent>

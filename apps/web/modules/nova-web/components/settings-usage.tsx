@@ -143,6 +143,17 @@ export function UsageSection({ loading, error, data, onRefresh }: {
           <div className="mt-2 flex justify-between text-[10px] text-[#737373]">{[daily[0], daily.length > 2 ? daily[Math.floor(daily.length / 2)] : undefined, daily.length > 1 ? daily[daily.length - 1] : undefined].filter(Boolean).map((day) => <span key={day!.date}>{dateLabel(`${day!.date}T00:00:00Z`)}</span>)}</div>
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-[#a0a0a0]">{CATEGORIES.map((category) => <span key={category.kind} className="inline-flex items-center gap-2"><span className={cn("size-2 rounded-sm", category.color)} />{category.label}</span>)}</div>
+        {available && daily.length > 0 ? <div className="mt-6 border-t border-white/[0.07] pt-5">
+          <div className="flex items-center justify-between gap-3"><h3 className="text-xs font-medium text-[#d6d6dc]">Daily credit activity</h3><span className="text-[10px] text-[#92929b]">Settled usage · {data?.periodLabel ?? "current period"}</span></div>
+          <div aria-label="Daily settled credit usage" className="mt-3 flex flex-wrap gap-1.5">
+            {daily.map((day) => {
+              const total = visibleCategories.reduce((sum, category) => sum + day[category.field], 0)
+              const intensity = total > 0 ? Math.max(0.2, total / maxDay) : 0
+              return <span key={day.date} role="img" aria-label={`${dateLabel(`${day.date}T00:00:00Z`)}: ${credits(total)} credits`} title={`${dateLabel(`${day.date}T00:00:00Z`)}: ${credits(total)} credits`} className="size-3.5 rounded-[4px] border border-white/[0.07]" style={{ backgroundColor: total ? `rgba(45, 212, 191, ${intensity})` : "rgba(255,255,255,0.04)" }} />
+            })}
+          </div>
+          <div className="mt-2 flex items-center justify-end gap-1.5 text-[10px] text-[#92929b]"><span>Less</span>{[0.08, 0.25, 0.5, 0.75, 1].map((opacity) => <span key={opacity} aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ backgroundColor: `rgba(45, 212, 191, ${opacity})` }} />)}<span>More</span></div>
+        </div> : null}
         {available && chartTotal === 0 ? <p className="mt-4 text-[12px] text-[#929292]">No settled {filter === "all" ? "credit" : CATEGORIES.find((category) => category.kind === filter)?.label.toLowerCase()} usage this period.</p> : null}
       </section>
 

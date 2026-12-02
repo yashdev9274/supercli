@@ -18,6 +18,10 @@ test("pure explain questions resolve to chat", () => {
   expect(result.mode).toBe("chat")
 })
 
+test("public web searches do not inherit Agent mode from the composer", () => {
+  expect(resolveNovaTurnMode({ message: "web search about concentrateai llm provider", explicitMode: "agent" }).mode).toBe("chat")
+})
+
 test("fix ui language resolves to agent", () => {
   const result = resolveNovaTurnMode({
     message: "fix the right sidebar and make it responsive",

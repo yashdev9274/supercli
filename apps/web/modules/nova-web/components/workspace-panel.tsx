@@ -1,5 +1,7 @@
 "use client"
 
+import { ArtifactCard } from "@/components/assistant-ui/elements/artifact-card"
+
 import { useEffect, useMemo, useState } from "react"
 import {
   Check,
@@ -467,12 +469,12 @@ function FilesPane({
   activePath?: string | null
 }) {
   const [query, setQuery] = useState("")
-  const paths = localProject?.paths ?? []
   const filtered = useMemo(() => {
+    const paths = localProject?.paths ?? []
     const q = query.trim().toLowerCase()
     if (!q) return paths
     return paths.filter((path) => path.toLowerCase().includes(q))
-  }, [paths, query])
+  }, [localProject?.paths, query])
   const tree = useMemo(() => buildTree(filtered.slice(0, 800)), [filtered])
 
   if (!localProject) {
@@ -498,7 +500,7 @@ function FilesPane({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search files"
-          className="mt-2 w-full rounded-md border border-white/[0.08] bg-[#0e0e10] px-2.5 py-1.5 text-[12.5px] text-[#ededf0] outline-none placeholder:text-[#777780] focus:border-[#2dd4bf]/40"
+          className="mt-2 w-full rounded-md border border-white/[0.08] bg-[#0e0e10] px-2.5 py-1.5 text-[12.5px] text-[#ededf0] outline-none placeholder:text-[#777780] focus:border-white/30"
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
@@ -907,7 +909,7 @@ export function WorkspacePanel({
             <p className="mb-4 text-[11px] leading-5 text-[#92929b]">Proposed file bodies, not a baseline diff. Apply changes from the conversation.</p>
             {fileProposals.length ? fileProposals.map((file) => (
               <button key={file.path} type="button" onClick={() => openFileTab(file.path)} className="mb-2 flex w-full items-center gap-2 rounded-lg border border-white/[0.08] px-3 py-2 text-left text-xs hover:bg-white/[0.04]">
-                <FileBadge path={file.path} /><ChevronRight className="ml-auto size-3" />
+                <ArtifactCard className="nova-ai max-w-none border-0 bg-transparent p-0" title={file.path.split("/").pop() || file.path} meta={`${file.language || "file"} · ${file.content.split("\n").length} lines · proposed`} />
               </button>
             )) : <p className="py-12 text-center text-xs text-[#92929b]">No changes yet</p>}
           </div>

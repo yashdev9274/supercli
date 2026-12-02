@@ -1,6 +1,6 @@
 "use client"
 
-import { Bot, CircleCheck, GitPullRequest, Home, Link2, MoreHorizontal, Settings2, Zap } from "lucide-react"
+import { Bot, CircleCheck, GitPullRequest, Home, Link2, MoreHorizontal, PanelLeft, Settings2, Zap } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { NovaIcon } from "./nova-icon"
@@ -16,14 +16,17 @@ const DESTINATIONS = [
   { href: "/more", label: "More", icon: MoreHorizontal, views: ["more"] },
 ]
 
-export function NavigationRail({ view, onNavigate }: {
+export function NavigationRail({ view, onNavigate, sidebarOpen, onToggleSidebar }: {
   view: WorkspaceView
   onNavigate: (href: string) => void
+  sidebarOpen?: boolean
+  onToggleSidebar?: () => void
 }) {
   return (
     <nav aria-label="Main navigation" className="hidden w-[54px] shrink-0 flex-col items-center border-r border-white/[0.06] bg-[#0c0c0d] py-3 md:flex">
-      <button type="button" onClick={() => onNavigate("/")} aria-label="Nova home" title="Nova home" className="mb-6 flex size-8 items-center justify-center rounded-lg transition hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-white/60">
-        <NovaIcon size="md" alt="" className="size-6" />
+      <button type="button" onClick={onToggleSidebar ?? (() => onNavigate("/"))} aria-label={onToggleSidebar ? sidebarOpen ? "Close sidebar" : "Open sidebar" : "Nova home"} aria-expanded={onToggleSidebar ? sidebarOpen : undefined} title={onToggleSidebar ? sidebarOpen ? "Close sidebar" : "Open sidebar" : "Nova home"} className="group relative mb-6 flex size-8 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-white/60">
+        <NovaIcon size="md" alt="" className={cn("size-6", onToggleSidebar && !sidebarOpen && "group-hover:opacity-0 group-focus-visible:opacity-0")} />
+        {onToggleSidebar && !sidebarOpen ? <PanelLeft aria-hidden="true" className="absolute size-4 text-[#d4d4d6] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" /> : null}
       </button>
       <div className="flex flex-col gap-2">
         {DESTINATIONS.map(({ href, label, icon: Icon, views }) => (

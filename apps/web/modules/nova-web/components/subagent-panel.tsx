@@ -3,6 +3,8 @@
 import { useEffect, useId, useState } from "react"
 import { Check, ChevronDown, ChevronRight, Circle, Laptop, Loader2, X } from "lucide-react"
 
+import { TaskCard } from "@/components/assistant-ui/elements/task-card"
+
 import { subagentElapsed, type WorkspaceSubagent } from "../subagents"
 
 function useSubagentClock(active: boolean) {
@@ -26,27 +28,20 @@ export function SubagentOverview({ children: agents, onOpen }: { children: Works
   const now = useSubagentClock(agents.some((child) => !child.endedAt))
   if (!agents.length) return null
   return (
-    <section className="rounded-xl border border-white/[0.08] bg-[#151517] p-3">
+    <section className="nova-ai rounded-xl border border-white/[0.08] bg-[#151517] p-3">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex w-full items-center gap-1.5 text-left text-[12.5px] font-medium text-[#c8c8c8]">
         {open ? <ChevronDown className="size-3.5 text-[#92929b]" /> : <ChevronRight className="size-3.5 text-[#92929b]" />}
         Subagents <span className="ml-1 text-[#92929b]">{agents.length}</span>
       </button>
       {open ? <ul id={id} className="mt-2 space-y-1">
         {agents.map((child) => <li key={child.key}>
-          <button type="button" onClick={() => onOpen(child)} aria-label={`Open Subagent ${child.index}: ${child.title}`} className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-white/[0.04]">
-            <Laptop aria-hidden="true" strokeWidth={1.5} className="mt-0.5 size-3.5 shrink-0 text-[#a1a1aa]" />
-            <span className="min-w-0 flex-1">
-              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-                <span className="shrink-0 font-medium text-[#d0d0d0]">Subagent {child.index}</span>
-                <span className="min-w-0 flex-1 truncate text-[#aaa]" title={child.title}>{child.title}</span>
-              </span>
-              <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#92929b]">
-                <span className="min-w-0 truncate" title={child.model || "Inherited model"}>{child.model || "Inherited model"}</span>
-                <span className="flex shrink-0 items-center gap-1.5 capitalize"><Status child={child} />{child.status} · {subagentElapsed(child, now)}</span>
-              </span>
-            </span>
-            <ChevronRight aria-hidden="true" className="mt-1 size-3 text-[#666]" />
-          </button>
+          <TaskCard className="max-w-none" label={`Subagent ${child.index} · ${child.title}`}
+            state={child.status === "queued" ? "waiting" : child.status} meta={child.model || "Inherited model"} elapsed={subagentElapsed(child, now)}
+            actions={<button type="button" onClick={() => onOpen(child)} aria-label={`Open Subagent ${child.index}: ${child.title}`}
+              className="flex w-full items-center justify-between rounded-lg py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
+              <span>Open task and transcript</span><ChevronRight className="size-3.5" />
+            </button>}
+          />
         </li>)}
       </ul> : null}
     </section>

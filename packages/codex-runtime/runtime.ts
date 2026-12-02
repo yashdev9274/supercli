@@ -75,7 +75,7 @@ export function createCodexRuntime(context: CodexCredentialContext, fetcher: typ
       if (error instanceof CodexError) throw error
       throw new CodexError(error instanceof Error ? error.message : "Invalid Codex selection", 400)
     }
-    const selectedEffort = effort ?? entry.defaultEffort
+    const selectedEffort = effort ?? (entry.efforts.includes("low") ? "low" : entry.defaultEffort)
     return async function* (input) {
       const budget = inferenceDeadline(input.signal)
       const deadline = budget.signal

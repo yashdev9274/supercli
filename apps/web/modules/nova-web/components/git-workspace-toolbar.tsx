@@ -295,7 +295,7 @@ export function GitWorkspaceToolbar({
             <ChevronDown className="size-3 shrink-0" />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className={`${panel} w-72`}>
+        <PopoverContent align="start" className={`nova-dropdown ${panel} w-72`}>
           <p className="px-2 py-1 text-[11px] text-[#888]">Machine</p>
           <button
             type="button"
@@ -344,7 +344,7 @@ export function GitWorkspaceToolbar({
               side="right"
               align="start"
               sideOffset={6}
-              className={`${panel} w-80`}
+              className={`nova-dropdown ${panel} w-80`}
             >
               <input
                 aria-label="Search worktrees"
@@ -453,7 +453,7 @@ export function GitWorkspaceToolbar({
             <span className="max-w-40 truncate">{branchLabel}</span>
           </button>
         </PopoverTrigger>
-        <PopoverContent align="end" className={`${panel} w-72`}>
+        <PopoverContent align="end" className={`nova-dropdown ${panel} w-72`}>
           <label className="flex items-center gap-2 border-b border-white/10 px-2 py-2">
             <Search className="size-3.5 shrink-0 text-[#888]" />
             <input

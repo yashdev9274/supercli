@@ -1,4 +1,4 @@
-import { terminalHarnessUrl } from "./client"
+import { fetchHarness } from "./request"
 
 export type ComposioTool = {
   name: string
@@ -18,7 +18,7 @@ export async function requestHarnessComposio<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const timeout = AbortSignal.timeout(120_000)
-  const response = await fetch(`${terminalHarnessUrl()}/api/composio/${action}`, {
+  const response = await fetchHarness(`/api/composio/${action}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,

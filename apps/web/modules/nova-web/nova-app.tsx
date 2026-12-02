@@ -1,8 +1,9 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { Menu, MessageSquare, PanelLeft, X } from "lucide-react"
+import { Menu, MessageSquare, X } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { eveCommand, resumeEveEvents, cancelEveTurn } from "./eve-client"
 
 import {
@@ -199,7 +200,17 @@ function mergeTimeline(
   return [...map.values()].sort((a, b) => a.sequence - b.sequence)
 }
 
-export function NovaApp({
+const subscribeHydration = () => () => {}
+const clientHydrated = () => true
+const serverHydrated = () => false
+
+export function NovaApp(props: NovaAppProps) {
+  const hydrated = useSyncExternalStore(subscribeHydration, clientHydrated, serverHydrated)
+  if (!hydrated) return <div className={props.embedded ? "h-full min-h-0 bg-[#0e0e10]" : "h-dvh min-h-[400px] bg-[#0c0c0d]"} role="status" aria-label="Loading Nova" />
+  return <NovaWorkspace {...props} />
+}
+
+function NovaWorkspace({
   initialSessions,
   user,
   initialSessionId = null,
@@ -295,8 +306,13 @@ export function NovaApp({
   const { ensure: ensureGitWorkspace, client: gitClient, requestPublish } = gitWorkspace
   const [model, setModel] = useState(DEFAULT_NOVA_MODEL)
   const [provider, setProvider] = useState<HarnessProvider>(DEFAULT_NOVA_PROVIDER)
-  const [effort, setEffort] = useState<NovaEffort>("high")
+  const [effort, setEffort] = useState<NovaEffort>("low")
   const [agentMode, setAgentMode] = useState<NovaAgentMode>(DEFAULT_NOVA_AGENT_MODE)
+  const modeChosenRef = useRef(false)
+  const chooseAgentMode = useCallback((mode: NovaAgentMode) => {
+    modeChosenRef.current = true
+    setAgentMode(mode)
+  }, [])
   const [streaming, setStreaming] = useState(false)
   const [streamingText, setStreamingText] = useState("")
   const [streamPhase, setStreamPhase] = useState<string | null>(null)
@@ -766,7 +782,7 @@ export function NovaApp({
       const resolved = resolveNovaTurnMode({
         message: content,
         explicitMode: isAgentChat ? "chat" : opts?.mode ?? agentMode,
-        lockExplicit: false,
+        lockExplicit: isAgentChat || modeChosenRef.current || Boolean(opts?.mode),
         hasProject: Boolean(activeProjectId),
         hasAttachments: (opts?.localAttachments?.length ?? 0) > 0 || packedAttachments.length > 0,
         hasConnectedApps: !isAgentChat,
@@ -986,8 +1002,8 @@ export function NovaApp({
   function handleModelChange(selection: { provider: HarnessProvider; model: string }) {
     const entry = selection.provider === "codex" ? codexCatalog.models.find((item) => item.id === selection.model) : null
     const nextEffort = entry
-      ? entry.efforts.includes(effort) ? effort : entry.defaultEffort ?? "high"
-      : effort === "none" || effort === "minimal" ? "high" : effort
+      ? entry.efforts.includes(effort) ? effort : entry.efforts.includes("low") ? "low" : entry.defaultEffort ?? "low"
+      : effort === "none" || effort === "minimal" ? "low" : effort
     setProvider(selection.provider)
     setModel(selection.model)
     setEffort(nextEffort)
@@ -1161,7 +1177,7 @@ export function NovaApp({
           onDraftChange={setDraft}
           onModelChange={handleModelChange}
           onEffortChange={handleEffortChange}
-          onModeChange={setAgentMode}
+          onModeChange={chooseAgentMode}
           onSubmit={submitFollowUp}
           onRefresh={() => {
             void loadSession(selectedId, true)
@@ -1187,7 +1203,7 @@ export function NovaApp({
             <Composer value={draft} onChange={setDraft} onSubmit={() => {
               if (draft.trim() || localFiles.length) void startThread(draft.trim() || "Please review the attached local files.", references, localFiles)
             }} disabled={isPending || Boolean(selectedId)} model={model} provider={provider} effort={effort} mode={agentMode}
-              onModelChange={handleModelChange} onEffortChange={handleEffortChange} onModeChange={setAgentMode}
+              onModelChange={handleModelChange} onEffortChange={handleEffortChange} onModeChange={chooseAgentMode}
               references={references} onReferencesChange={setReferences} localFiles={localFiles} onLocalFilesChange={setLocalFiles} projectLocked
               placeholder="Message your side thread…" />
           </div>
@@ -1202,7 +1218,7 @@ export function NovaApp({
           mode={agentMode}
           onModelChange={handleModelChange}
           onEffortChange={handleEffortChange}
-          onModeChange={setAgentMode}
+          onModeChange={chooseAgentMode}
           onProjectChange={(selection) => void applyProjectSelection(selection)}
           onManageProjects={() => openSettingsSection("projects")}
           localProject={localProject}
@@ -1241,21 +1257,9 @@ export function NovaApp({
 
   return (
     <main className="nova-workspace dark flex h-dvh min-h-[400px] overflow-hidden bg-[#0c0c0d] text-[#e8e8e8]">
-      <NavigationRail view={view} onNavigate={navigate} />
+      <NavigationRail view={view} onNavigate={navigate} sidebarOpen={desktopSidebarOpen} onToggleSidebar={() => toggleDesktopSidebar(!desktopSidebarOpen)} />
       {/* Desktop sidebar — flush left like Capy */}
-      {desktopSidebarOpen ? <div className="hidden md:flex">{sidebar}</div> : (
-        <div className="hidden w-11 shrink-0 flex-col items-center pt-2 md:flex">
-          <button
-            type="button"
-            aria-label="Open sidebar"
-            title="Open sidebar"
-            onClick={() => toggleDesktopSidebar(true)}
-            className="flex size-8 items-center justify-center rounded-md text-[#969696] hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/40"
-          >
-            <PanelLeft className="size-4" />
-          </button>
-        </div>
-      )}
+      {desktopSidebarOpen ? <div className="hidden md:flex">{sidebar}</div> : null}
 
       {/* Mobile drawer */}
       {sidebarOpen ? (
@@ -1271,7 +1275,7 @@ export function NovaApp({
       ) : null}
 
       {/* Main stage: inset rounded panel */}
-      <div className="relative flex min-w-0 flex-1 flex-col pb-0 pr-0 pt-0 md:py-2 md:pr-2">
+      <div className={cn("relative flex min-w-0 flex-1 flex-col pb-0 pr-0 pt-0 md:py-2 md:pr-2", !desktopSidebarOpen && "md:pl-2")}>
         <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden border-0 bg-[#0e0e10] md:rounded-xl md:border md:border-white/[0.08]">
           {/* Mobile top bar */}
           <div className="flex h-11 shrink-0 items-center border-b border-white/[0.05] px-3 md:hidden">
