@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { usePathname } from "next/navigation";
 import ProductsDropdown from "./products-dropdown";
 import { useEffect, useState } from "react";
+import { GithubStarLink } from "./github-star-link";
 
 const DOCS_URL =
   process.env.NEXT_PUBLIC_DOCS_URL || "http://localhost:3001/docs/intro";
@@ -272,14 +273,17 @@ const Navbar = () => {
                 const baseClasses =
                   "relative text-[15px] font-medium text-white after:absolute after:bottom-[-3px] after:left-0 after:h-px after:w-0 after:bg-foreground after:transition-[width] after:duration-200 hover:text-foreground hover:after:w-full";
 
-                return item.external ? (
+                return item.label === "GitHub" ? (
+                  <GithubStarLink key={item.label} className={`${baseClasses} transition-colors ease-[cubic-bezier(0.23,1,0.32,1)]`}>
+                    GitHub <GithubStars />
+                  </GithubStarLink>
+                ) : item.external ? (
                   <a
                     key={item.label}
                     href={item.href}
                     className={`${baseClasses} transition-colors ease-[cubic-bezier(0.23,1,0.32,1)]`}
                   >
                     {item.label}
-                    {item.label === "GitHub" && <GithubStars />}
                   </a>
                 ) : (
                   <Link
@@ -442,7 +446,16 @@ const Navbar = () => {
                       : "0ms",
                   }}
                 >
-                  {item.external ? (
+                  {item.label === "GitHub" ? (
+                    <GithubStarLink
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-3 px-5 py-4 rounded-xl text-[17px] text-foreground/80 hover:text-foreground hover:bg-accent/30 transition-[background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                    >
+                      <span className="text-primary/60 text-sm w-5">{String(i + 1).padStart(2, "0")}</span>
+                      GitHub
+                      <span className="ml-auto text-muted-foreground/40 text-sm">↗</span>
+                    </GithubStarLink>
+                  ) : item.external ? (
                     <a
                       href={item.href}
                       target="_blank"
