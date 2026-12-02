@@ -58,7 +58,7 @@ bun run dev:web                    # start the dashboard
 
 > **Dashboard / Nova Web** → http://localhost:3003 / http://nova.localhost:3003
 
-No database? Set one up later — `bun install` skips Prisma client generation gracefully when `DATABASE_URL` isn't set.
+Client generation runs during installation. If it fails, run `bun run db:generate:all` after installing dependencies to see the error.
 
 ---
 
@@ -248,7 +248,7 @@ bun run dev:terminal-server    # run the CLI dev loop
    ```bash
    bun install
    ```
-   Prisma client generation runs automatically if `DATABASE_URL` is configured, or skips gracefully if not.
+   The postinstall script attempts Prisma client generation. Run `bun run db:generate:all` to verify both clients were generated successfully.
 
 3. **Set up environment variables**
    ```bash
@@ -388,7 +388,6 @@ Run from the **repo root** unless otherwise noted.
 | `bun run dev:terminal` | Terminal web client only |
 | `bun run dev:terminal-server` | CLI agent dev loop |
 | `bun run dev:api` | API server only |
-| `bun run dev:video` | Remotion studio |
 | `bun run supercode` | Run the published CLI in dev mode |
 | `bun run supercode:prod` | Run the built CLI from `dist/` |
 
@@ -404,8 +403,8 @@ Run from the **repo root** unless otherwise noted.
 |--------|--------------|
 | `bun run db:generate` | Generate Prisma client (dashboard) |
 | `bun run db:migrate` | Deploy migrations (dashboard) |
-| `bun run db:terminal:generate` | Generate Prisma client (terminal) |
-| `bun run db:terminal:migrate` | Deploy migrations (terminal) |
+| `bun run db:generate:terminal` | Generate Prisma client (terminal) |
+| `bun run --cwd packages/db-terminal db:migrate` | Deploy migrations (terminal) |
 
 Create new migrations from the package directory:
 
@@ -427,8 +426,8 @@ cd -
 
 | Script | What it does |
 |--------|--------------|
-| `bun run test` | Run all tests across the monorepo |
-| `bun run lint` | Run ESLint across all packages |
+| `bun test` | Run Bun tests from the repository root |
+| `bun run lint` | Run workspace lint scripts (some are placeholders) |
 | `bun run typecheck` | Run TypeScript checks |
 
 ## Environment Variables
