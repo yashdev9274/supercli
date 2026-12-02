@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUpRight } from "lucide-react"
 
 import styles from "@/app/(landing)/nova-landing.module.css"
+import { GithubStarLink } from "./github-star-link"
 
 export default function HeroSection() {
   return (
@@ -40,12 +41,11 @@ export default function HeroSection() {
           >
             Start building <ArrowUpRight size={17} />
           </a>
-          <a
+          <GithubStarLink
             className={styles.secondaryButton}
-            href="https://github.com/yashdev9274/superCli"
           >
             Explore on GitHub <ArrowUpRight size={16} />
-          </a>
+          </GithubStarLink>
         </div>
       </div>
       <div className={styles.heroBottom}>
