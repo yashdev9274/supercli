@@ -1,27 +1,11 @@
 import prisma from "@super/db"
-import { z } from "zod"
+import type { z } from "zod"
+import { desktopBindingSchema as localWorktreeBindingSchema, desktopBindRequestSchema as bindLocalWorktreeSchema } from "@super/nova/desktop"
 import { githubSourceFromPolicy } from "./github-source"
 
 import { Prisma } from "../../../../../packages/db/src/generated"
 
-const opaqueIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
-
-export const localWorktreeBindingSchema = z.object({
-  workspaceId: opaqueIdSchema,
-  projectId: opaqueIdSchema,
-  sourceRef: z.string().max(512).refine(value => value === "" || (
-    !value.startsWith("/") && !value.startsWith("-") && !value.endsWith("/")
-    && !/[\s\\~^:?*\[\x00-\x1f\x7f]/.test(value)
-    && !value.includes("..") && !value.includes("@{") && !value.includes("//")
-    && !value.split("/").some(part => part.startsWith(".") || part.endsWith(".") || part.endsWith(".lock"))
-  )),
-  baseSha: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})?$/),
-  mode: z.enum(["current", "worktree"]),
-}).strict().refine(value => value.mode === "current" || (value.baseSha !== "" && value.sourceRef !== ""), {
-  message: "A worktree requires a source ref and base commit",
-})
-
-export const bindLocalWorktreeSchema = z.object({ binding: localWorktreeBindingSchema }).strict()
+export { localWorktreeBindingSchema, bindLocalWorktreeSchema }
 export type LocalWorktreeBinding = z.infer<typeof localWorktreeBindingSchema>
 
 export class LocalWorktreeBindingError extends Error {

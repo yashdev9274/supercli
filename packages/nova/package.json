@@ -5,7 +5,11 @@
   "main": "./index.ts",
   "types": "./index.ts",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./desktop": "./desktop.ts",
+    "./desktop-features": "./desktop-features.ts",
+    "./desktop-providers": "./desktop-providers.ts",
+    "./workspace-patch": "./workspace-patch.ts"
   },
   "scripts": {
     "build": "echo 'nova contracts are consumed as TypeScript source'",

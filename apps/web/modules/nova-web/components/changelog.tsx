@@ -43,7 +43,7 @@ const FEATURE_ICONS = {
   control: SlidersHorizontal,
 }
 
-const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2dd4bf]"
+const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"
 
 function ReleaseBanner({ compact = false }: { compact?: boolean }) {
   return (

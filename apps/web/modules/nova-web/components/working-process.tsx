@@ -1,9 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ChevronDown, ChevronRight } from "lucide-react"
+import { ChevronDown, ChevronRight, FileText, Pencil, Search, Wrench } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { RunActivity } from "@/components/assistant-ui/elements/run-activity"
+import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator"
+import { ToolTimeline } from "@/components/assistant-ui/elements/tool-timeline"
 import {
   formatWorkDuration,
   type WorkingStep,
@@ -137,17 +140,6 @@ function ChildLine({ child }: { child: WorkingStepChild }) {
   return <p className="text-[12.5px] leading-5 text-[#92929b]">{child.label}</p>
 }
 
-function WorkingDots() {
-  return (
-    <span className="inline-grid grid-cols-2 gap-[2px]" aria-hidden>
-      <span className="size-[3px] rounded-[0.5px] bg-[#5c5c5c] animate-pulse" style={{ animationDelay: "0ms" }} />
-      <span className="size-[3px] rounded-[0.5px] bg-[#5c5c5c] animate-pulse" style={{ animationDelay: "120ms" }} />
-      <span className="size-[3px] rounded-[0.5px] bg-[#5c5c5c] animate-pulse" style={{ animationDelay: "240ms" }} />
-      <span className="size-[3px] rounded-[0.5px] bg-[#5c5c5c] animate-pulse" style={{ animationDelay: "360ms" }} />
-    </span>
-  )
-}
-
 export function WorkedForLine({ ms, className }: { ms: number; className?: string }) {
   if (ms < 500) return null
   return (
@@ -182,13 +174,10 @@ export function WorkingProcess({
   /** Defaults to open while streaming, collapsed after (Capy-style). */
   defaultOpen?: boolean
 }) {
-  const [open, setOpen] = useState(defaultOpen ?? streaming)
+  const [disclosure, setDisclosure] = useState<{ phase: boolean; open: boolean } | null>(null)
+  const [timelineOpen, setTimelineOpen] = useState(false)
+  const open = disclosure?.phase === streaming ? disclosure.open : (defaultOpen ?? streaming)
   const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    // Auto-expand while live; collapse once the turn settles so the answer leads.
-    setOpen(defaultOpen ?? streaming)
-  }, [streaming, defaultOpen])
 
   useEffect(() => {
     if (!streaming || !workingSince) return
@@ -200,46 +189,29 @@ export function WorkingProcess({
 
   const end = streaming ? now : (workingUntil ?? now)
   const elapsed = workingSince ? Math.max(0, end - workingSince) : 0
-  const header = streaming
-    ? `Working for ${formatWorkDuration(elapsed)}`
-    : `Worked for ${formatWorkDuration(elapsed)}`
-
   return (
-    <div className="my-3 select-none rounded-xl border border-white/[0.08] bg-[#151517] px-3.5 py-3">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="group flex items-center gap-1 text-[12.5px] leading-5 text-[#92929b] transition hover:text-[#9a9a9a]"
-        aria-expanded={open}
-      >
-        <span>{header}</span>
-        {open ? (
-          <ChevronDown className="size-3.5 opacity-60 transition group-hover:opacity-90" />
-        ) : (
-          <ChevronRight className="size-3.5 opacity-60 transition group-hover:opacity-90" />
-        )}
-      </button>
-
-      {open ? (
-        <div className="mt-1.5 space-y-1 pl-0.5">
-          {steps.length === 0 && streaming ? (
-            <p className="flex items-center gap-2 text-[12.5px] leading-5 text-[#92929b]">
-              <span className="size-1 animate-pulse rounded-full bg-[#2dd4bf]/80" />
-              Starting…
-            </p>
-          ) : (
-            steps.map((step) => <StepLine key={step.id} step={step} />)
-          )}
-        </div>
-      ) : null}
-
-      {streaming ? (
-        <p className="mt-3 flex items-center gap-2 text-[12.5px] leading-5 text-[#85858e]">
-          <WorkingDots />
-          <span>{agentName} is working</span>
-        </p>
-      ) : null}
-    </div>
+    <RunActivity
+      className="nova-ai my-4 rounded-2xl border border-border bg-popover p-4"
+      status={streaming ? "running" : "complete"}
+      statusLabel={streaming ? "Working for" : "Worked for"}
+      durationLabel={formatWorkDuration(elapsed)}
+      open={open}
+      onOpenChange={(open) => setDisclosure({ phase: streaming, open })}
+      entries={steps.map((step) => ({
+        id: step.id,
+        kind: step.kind === "thinking" || step.kind === "status" ? "commentary" : "tool",
+        label: step.label,
+        content: <StepLine step={step} />,
+      }))}
+    >
+      {steps.some((step) => ["tool", "read", "write", "explore"].includes(step.kind)) ? <ToolTimeline
+        className="max-w-none" open={timelineOpen} onOpenChange={setTimelineOpen} streaming={streaming}
+        restingLabel="Tool timeline" activeLabel="Tool timeline" visibleSteps={steps.length}
+        steps={steps.filter((step) => ["tool", "read", "write", "explore"].includes(step.kind)).map((step) => ({ id: step.id, verb: step.label, chip: step.meta?.path ?? "", icon: step.kind === "read" ? FileText : step.kind === "write" ? Pencil : step.kind === "explore" ? Search : Wrench }))}
+        stats={steps.filter((step) => step.meta?.path && (step.meta.additions != null || step.meta.deletions != null)).map((step) => ({ file: step.meta!.path!, added: step.meta?.additions, removed: step.meta?.deletions }))}
+      /> : null}
+      {streaming ? <ThinkingIndicator label={`${agentName} is working`} /> : null}
+    </RunActivity>
   )
 }
 

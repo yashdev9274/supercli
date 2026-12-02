@@ -1,4 +1,4 @@
-import { canonicalAccess, classifyComposioTool } from "@super/agent-runtime"
+import { canonicalAccess, classifyComposioTool, responsePolicy } from "@super/agent-runtime"
 import { streamOriginalHarness, type BridgeInput } from "./bridge"
 import { createNovaSessionTools, type SessionAdapters } from "./session-tools"
 import {
@@ -102,15 +102,19 @@ export async function* streamHarnessAgent(input: {
 }): AsyncGenerator<HarnessAgentEvent> {
   input.signal?.throwIfAborted()
   const mode = (input.mode ?? "agent").toLowerCase()
+  const policy = responsePolicy(flattenHarnessContent(input.messages.findLast((message) => message.role === "user")?.content ?? ""), mode)
   const voiceReads = input.responseStyle === "voice" && mode === "chat" && !input.isolatedTools && !input.skipConnectedTools ? createVoiceReadTools(input.token, input.signal) : null
-  const catalog = input.isolatedTools || input.skipConnectedTools || voiceReads ? { tools: [] as ComposioTool[] } : await requestHarnessComposio<{ tools: ComposioTool[] }>("tools", input.token, {}, input.signal)
+  const catalog = input.isolatedTools || input.skipConnectedTools || voiceReads || policy.publicLookup ? { tools: [] as ComposioTool[] } : await requestHarnessComposio<{ tools: ComposioTool[] }>("tools", input.token, {}, input.signal)
   const available = new Map(catalog.tools.map((tool) => [tool.name, tool]))
   const ranked = preferTools(catalog.tools, mode).slice(0, MAX_TOOLS_TO_MODEL)
   const composioTools: HarnessChatTool[] = ranked.map((tool) => ({
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.parameters },
   }))
-  const extraTools = input.extraTools ?? []
+  const offeredExtraTools = input.extraTools ?? []
+  const extraTools = policy.publicLookup && policy.kind === "quick"
+    ? offeredExtraTools.filter((tool) => ["exa_search", "firecrawl_search", "contextdev_search"].includes(tool.function.name))
+    : offeredExtraTools
   const tools: HarnessChatTool[] = [...extraTools, ...composioTools, ...(voiceReads?.tools ?? [])]
   const toolkits = [...new Set(ranked.map((tool) => tool.toolkit).filter(Boolean))]
 
@@ -118,7 +122,7 @@ export async function* streamHarnessAgent(input: {
     ...input.messages,
     {
       role: "system",
-      content: `Nova host context: mode=${mode}. Available toolkits: ${toolkits.join(", ") || "none"}. Native capabilities: ${extraTools.map((tool) => tool.function.name).join(", ") || "none"}.
+      content: `Nova host context: mode=${mode}. ${policy.publicLookup ? "This is a public web lookup; connected-app discovery was skipped for this turn." : `Available toolkits: ${toolkits.join(", ") || "none"}.`} Native capabilities: ${extraTools.map((tool) => tool.function.name).join(", ") || "none"}.
 Execution target: ${input.isolatedTools ? "isolated cloud workspace; no laptop access or publication" : "web; no local filesystem or shell unless explicitly offered"}.
 Connected GitHub and native GitHub may authorize different repositories. Discover accessible repositories rather than guessing names. Public research uses server-managed providers independently of app connections; cite returned URLs. Attachments are snapshots, not shell access. Browser apply proposals require full path= file fences and explicit user application. Terminal interaction, global skill installation and automatic mode escalation are unavailable; report those limits instead of simulating them.`,
     },
@@ -161,7 +165,8 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
   yield* multiplexEvents<HarnessAgentEvent>(async function* (emit, signal) {
     const session = createNovaSessionTools({ ...bridge, signal }, { ...input, onSubagentEvent: emit })
     const execute = bridge.execute
-    const allTools = [...bridge.tools, ...session.tools]
+    const coordinationTools = policy.kind === "quick" ? session.tools.filter((tool) => tool.function.name === "question") : session.tools
+    const allTools = [...bridge.tools, ...coordinationTools]
     const frozen = await input.checkpoint?.({ messages: bridge.messages, tools: allTools, provider: bridge.provider, model: bridge.model, mode: bridge.mode })
     if (frozen && frozen.tools.some((tool) => !allTools.some((current) => current.function.name === tool.function.name && current.access === tool.access))) throw new Error("Checkpoint capabilities are no longer available")
     yield* streamOriginalHarness({

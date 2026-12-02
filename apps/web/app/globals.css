@@ -4,6 +4,112 @@
 @custom-variant dark (&:is(.dark *));
 @custom-variant hoverable (@media (hover: hover) and (pointer: fine));
 
+/* Portalled menus need their own Nova theme: they live outside the workspace. */
+.nova-dropdown {
+  color-scheme: dark;
+  --popover: #19191c;
+  --popover-foreground: #eeeeef;
+  --accent: rgba(255, 255, 255, 0.07);
+  --accent-foreground: #fff;
+  --muted-foreground: #a1a1aa;
+  --border: rgba(255, 255, 255, 0.1);
+  max-width: min(100vw - 24px, var(--radix-popper-available-width, 100vw));
+  max-height: min(520px, var(--radix-popper-available-height, 100vh));
+  overscroll-behavior: contain;
+  border-color: rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background-color: #19191c;
+  color: #eeeeef;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.nova-dropdown:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]) {
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.nova-dropdown :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="dropdown-menu-sub-trigger"]) {
+  min-height: 34px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.nova-dropdown :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="dropdown-menu-sub-trigger"])[data-highlighted] {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.nova-dropdown [data-slot="dropdown-menu-item"][data-variant="destructive"][data-highlighted] {
+  background: rgba(248, 113, 113, 0.1);
+  color: #fca5a5;
+}
+
+.nova-dropdown [data-slot="dropdown-menu-separator"] { background: rgba(255, 255, 255, 0.08); }
+.nova-dropdown [data-slot="dropdown-menu-label"] { color: #a1a1aa; font-size: 11px; }
+.nova-dropdown :is(button, input, select):focus-visible { outline: 2px solid #a1a1aa; outline-offset: -2px; }
+.nova-dropdown input:focus-visible { outline: none; box-shadow: none; }
+
+.nova-workspace select {
+  color-scheme: dark;
+  cursor: pointer;
+}
+.nova-workspace select:focus-visible { outline: 2px solid #a1a1aa; outline-offset: 2px; }
+.nova-workspace select:disabled { cursor: not-allowed; opacity: 0.5; }
+.nova-workspace option { background: #19191c; color: #eeeeef; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-dropdown { animation: none !important; }
+}
+
+/* assistant-ui Elements share Nova's palette, including custom chat appearance. */
+.nova-ai.nova-ai {
+  --background: var(--chat-bg, #0e0e10);
+  --foreground: var(--chat-text, #e8e8ed);
+  --popover: var(--chat-surface, #161618);
+  --border: var(--chat-border, rgba(255, 255, 255, 0.09));
+  --muted-foreground: var(--chat-muted, #9696a1);
+  --ring: #a1a1aa;
+  --destructive: #f87171;
+  color: var(--foreground);
+}
+
+.nova-ai button:focus-visible,
+.nova-ai summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.nova-ai button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.nova-ai [data-slot="task-card"] > button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.nova-ai [data-slot="thinking-indicator"] > span:first-child {
+  background-color: #2dd4bf;
+}
+
+.nova-ai [data-slot="collapsible-trigger"][data-state="open"] > svg:first-child {
+  transform: rotate(90deg);
+}
+
+.nova-ai .shimmer {
+  animation: nova-ai-presence 2s ease-in-out infinite;
+}
+
+@keyframes nova-ai-presence {
+  50% { opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-ai .shimmer { animation: none; }
+}
+
 :root {
   --background: oklch(1.0000 0 0);
   --foreground: oklch(0.2101 0.0318 264.6645);

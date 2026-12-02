@@ -5,6 +5,7 @@ import Image from "next/image"
 import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, Gauge, Loader2, RefreshCw } from "lucide-react"
 
+import { QuotaBanner } from "@/components/assistant-ui/elements/quota-banner"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { agentUsageSnapshotSchema } from "@/modules/nova/agent-usage/contracts"
@@ -53,7 +54,7 @@ export function AgentUsage({ userId, provider }: { userId: string; provider: str
           <ChevronDown className="size-3 opacity-60" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" sideOffset={10} className="dark max-h-[min(520px,var(--radix-popover-content-available-height))] w-[320px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border-white/[0.1] bg-[#1c1c1e] p-0 text-[#ededf0] shadow-2xl">
+      <PopoverContent side="top" align="end" sideOffset={10} className="nova-dropdown dark max-h-[min(520px,var(--radix-popover-content-available-height))] w-[320px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border-white/[0.1] bg-[#1c1c1e] p-0 text-[#ededf0] shadow-2xl">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <h2 className="text-[13px] font-medium">Agent usage</h2>
           <button type="button" aria-label="Refresh agent usage" disabled={isFetching} onClick={() => { void refetch() }} className="rounded-md p-1 text-[#92929b] hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-white/60 disabled:opacity-50">
@@ -75,11 +76,11 @@ export function AgentUsage({ userId, provider }: { userId: string; provider: str
                 <div className="space-y-4">
                   {agent.windows.map((window, index) => (
                     <div key={`${window.label}-${index}`}>
-                      <div className="mb-2 flex items-baseline justify-between gap-2 text-[12px]"><span>{window.label}</span><span className="tabular-nums text-[#a1a1aa]">{Math.round(window.remainingPercent)}% left</span></div>
-                      <div role="progressbar" aria-label={`${agent.label} ${window.label} remaining`} aria-valuenow={window.remainingPercent} aria-valuemin={0} aria-valuemax={100} className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
-                        <div style={{ width: `${window.remainingPercent}%` }} className={cn("h-full rounded-full", window.remainingPercent <= 10 ? "bg-amber-400" : "bg-emerald-400")} />
-                      </div>
-                      <p className="mt-2 text-[10px] leading-4 text-[#92929b]">{window.resetsAt ? `Resets ${new Date(window.resetsAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Reset time not provided"}</p>
+                      <p className="mb-2 text-xs text-[#c8c8ce]">{window.label}</p>
+                      <QuotaBanner className="nova-ai max-w-none" used={100 - Math.round(window.remainingPercent)} limit={100} unit="%"
+                        aria-label={`${agent.label} ${window.label} usage`}
+                        resetLabel={window.resetsAt ? `Resets ${new Date(window.resetsAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Reset time not provided"}
+                        upgradeLabel="" />
                     </div>
                   ))}
                 </div>

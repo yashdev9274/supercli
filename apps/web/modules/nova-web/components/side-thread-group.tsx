@@ -100,7 +100,7 @@ export function SideThreadGroup({ parentId, title, children, renderSideThread, o
               <DropdownMenuContent
                 align="end"
                 sideOffset={8}
-                className="w-64 max-w-[calc(100vw-1rem)] rounded-lg border-white/[0.08] bg-[#151517] p-1 text-[#bbb] shadow-xl"
+                className="nova-dropdown w-64 max-w-[calc(100vw-1rem)] rounded-lg border-white/[0.08] bg-[#151517] p-1 text-[#bbb] shadow-xl"
               >
                 <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium text-[#92929b]">Closed side threads</DropdownMenuLabel>
                 <DropdownMenuSeparator className="bg-white/[0.06]" />

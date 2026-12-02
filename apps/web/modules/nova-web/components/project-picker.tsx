@@ -236,7 +236,7 @@ export function ProjectPicker({
               setPanel("main")
             }
           }}
-          className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(320px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-white/[0.1] bg-[#1c1c1c] p-0 shadow-[0_16px_48px_rgba(0,0,0,0.55)]"
+          className="nova-dropdown flex max-h-[var(--radix-popover-content-available-height)] w-[min(320px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-white/[0.1] bg-[#1c1c1c] p-0 shadow-[0_16px_48px_rgba(0,0,0,0.55)]"
         >
           {/* Search */}
           <div className="shrink-0 border-b border-white/[0.06] px-2.5 py-2">

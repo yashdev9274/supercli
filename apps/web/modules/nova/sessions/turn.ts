@@ -49,6 +49,7 @@ import {
   MAX_NOVA_CONTEXT_ENTRIES,
 } from "@/modules/nova/runs/prompt"
 import { postSessionMessage } from "@/modules/nova/sessions/service"
+import { watchCancellation } from "@/modules/nova/sessions/desktop-cancellation"
 import { rememberAgentMemory, searchAgentMemory } from "@/modules/nova/agent-memory/service"
 import { resolveHarnessSelection } from "@/modules/nova-web/models"
 import { resolveNovaTurnMode } from "@/modules/nova-web/resolve-mode"
@@ -99,7 +100,7 @@ export type TurnStreamEvent =
   | { type: "finish"; reason: string; runId?: string; latestSequence?: number; model?: string }
 
 function effortHint(effort?: string | null): string {
-  switch ((effort ?? "high").toLowerCase()) {
+  switch ((effort ?? "low").toLowerCase()) {
     case "low":
       return "Keep answers short and decisive. Prefer one recommendation."
     case "medium":
@@ -540,17 +541,40 @@ export async function* runWebTurn(input: {
     return
   }
   const claim = await prisma.agentRun.updateMany({
-    where: { id: posted.runId, status: resumed ? "awaiting_input" : "queued", ...(resumed ? { version: resumed.version, cancellationAt: null } : {}) },
+    where: { id: posted.runId, status: resumed ? "awaiting_input" : "queued", cancellationAt: null, ...(resumed ? { version: resumed.version } : {}) },
     data: { status: "gathering_context", version: { increment: 1 } },
   })
   if (claim.count !== 1) {
+    // A newly queued turn has not started a provider or workspace yet. Resolve a
+    // cancellation that won the claim race without starting either of them.
+    // Paused runs may still own resources and must not be acknowledged here.
+    if (!resumed) {
+      const cancelled = await prisma.$transaction(async (tx) => {
+        const result = await tx.agentRun.updateMany({
+          where: { id: posted.runId, status: "queued", cancellationAt: { not: null } },
+          data: { status: "cancelled", completedAt: new Date(), version: { increment: 1 } },
+        })
+        if (result.count === 1) {
+          await tx.agentSession.updateMany({
+            where: { id: input.sessionId, activeRunId: posted.runId },
+            data: { activeRunId: null },
+          })
+        }
+        return result.count === 1
+      })
+      if (cancelled) {
+        yield { type: "finish", reason: "cancelled", runId: posted.runId }
+        return
+      }
+    }
     yield { type: "finish", reason: "replayed", runId: posted.runId }
     return
   }
   let workspace: Awaited<ReturnType<typeof openSandboxWorkspace>> | undefined
   let patchSaved = false
   const turnDeadline = AbortSignal.timeout(WORK_MS)
-  const turnSignal = AbortSignal.any([...(input.signal ? [input.signal] : []), turnDeadline])
+  const requestedCancellation = watchCancellation(async () => Boolean((await prisma.agentRun.findUnique({ where: { id: posted.runId }, select: { cancellationAt: true } }))?.cancellationAt))
+  const turnSignal = AbortSignal.any([...(input.signal ? [input.signal] : []), turnDeadline, requestedCancellation.signal])
 
   try {
     yield {
@@ -1112,6 +1136,7 @@ export async function* runWebTurn(input: {
       yield { type: "finish", reason: "error", runId: posted.runId }
     }
   } finally {
+    requestedCancellation.close()
     await workspace?.close().catch(() => console.warn("[nova/sandbox] stop deferred to recovery"))
   }
 }

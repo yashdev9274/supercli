@@ -95,7 +95,7 @@ export async function getActiveSubscription(userId: string) {
   return prisma.subscription.findFirst({
     where: { userId, status: { in: ["active", "trialing"] }, plan: { tier: "free" } },
     include: { plan: true },
-    orderBy: { createdAt: { sort: "desc" } },
+    orderBy: { createdAt: "desc" },
   })
 }
 

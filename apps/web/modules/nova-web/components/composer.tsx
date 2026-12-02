@@ -1,8 +1,8 @@
 "use client"
 
+import Image from "next/image"
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
-  ArrowUp,
   AtSign,
   AudioLines,
   Check,
@@ -14,11 +14,10 @@ import {
   Image as ImageIcon,
   Plus,
   Search,
-  Square,
   X,
-  Zap,
 } from "lucide-react"
 
+import { Composer as ElementComposer, ComposerToolbar, ComposerSend, ComposerAttachmentChip } from "@/components/assistant-ui/elements/composer"
 import { cn } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -60,6 +59,7 @@ import {
   modelChipLabel,
   modelsForProvider,
   NOVA_EFFORTS,
+  NOVA_AGENT_MODES,
   CODEX_EFFORT_LABELS,
   type HarnessProvider,
   type NovaAgentMode,
@@ -68,6 +68,7 @@ import {
 } from "@/modules/nova-web/models"
 
 import { useCodexCatalog } from "../codex-catalog"
+import { modelLogo, PROVIDER_LOGOS } from "../model-logos"
 import { codexModelEntries } from "../model-settings"
 import { MentionPicker, mentionOptionId, ReferenceIcon, useReferenceSearch } from "./mention-picker"
 import { useProviderConnectionStates } from "./provider-connections"
@@ -96,7 +97,7 @@ export function Composer({
   className,
   model = DEFAULT_NOVA_MODEL,
   provider = DEFAULT_NOVA_PROVIDER,
-  effort = "high",
+  effort = "low",
   mode = "agent",
   onModelChange,
   onEffortChange,
@@ -138,7 +139,11 @@ export function Composer({
   const machine = useMachineSettings()
   const pickerRef = useRef<HTMLDivElement>(null)
   const composingRef = useRef(false)
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
+  const [openMenu, setOpenMenu] = useState<"attach" | "model" | "effort" | "mode" | null>(null)
+  const attachMenuOpen = openMenu === "attach"
+  function setMenu(menu: "attach" | "model" | "effort" | "mode", open: boolean) {
+    setOpenMenu((current) => open ? menu : current === menu ? null : current)
+  }
   const [localFileBusy, setLocalFileBusy] = useState(false)
   const [localFileError, setLocalFileError] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -146,6 +151,8 @@ export function Composer({
   const sessionRef = useRef(0)
   const pendingCaretRef = useRef<{ value: string; caret: number } | null>(null)
   const [mention, setMention] = useState<MentionState | null>(null)
+  const [slashIndex, setSlashIndex] = useState(0)
+  const [slashDismissed, setSlashDismissed] = useState(false)
   const [referenceAnnouncement, setReferenceAnnouncement] = useState("")
   const pickerId = useId()
   const hintId = `${pickerId}-hint`
@@ -158,6 +165,10 @@ export function Composer({
   const optionCount = pickerOpen && mention.kind ? search.items.length : categories.length
   const activeIndex = Math.max(0, Math.min(mention?.activeIndex ?? 0, optionCount - 1))
   const canSend = (value.trim().length > 0 || localFiles.length > 0) && !disabled && !streaming && !localFileBusy
+  const slashCommands = [
+    { name: "/eve", description: "Run a read-only task in the background" },
+    { name: "/eve-resume", description: "Resume observing a background run" },
+  ].filter((command) => /^\/[a-z-]*$/i.test(value.trim()) && command.name.startsWith(value.trim().toLowerCase()))
   const codex = useCodexCatalog()
   const codexModel = codex.models.find((item) => item.id === model)
   const effortOptions = provider === "codex" ? CODEX_EFFORT_LABELS.filter((item) => codexModel?.efforts.includes(item.id)) : NOVA_EFFORTS
@@ -212,7 +223,7 @@ export function Composer({
   function openMention() {
     const textarea = textareaRef.current
     if (!referencesEnabled || !textarea) return
-    setAttachMenuOpen(false)
+    setOpenMenu(null)
     const range = parseMentionQuery(value, textarea.selectionStart, textarea.selectionEnd)
     const edit = range
       ? { value, caret: textarea.selectionStart }
@@ -227,7 +238,7 @@ export function Composer({
 
   async function ingestLocalFiles(picked: File[], source: "picker" | "paste" | "drop") {
     if (!localFilesEnabled || !onLocalFilesChange || picked.length === 0) return
-    setAttachMenuOpen(false)
+    setOpenMenu(null)
     setLocalFileError(null)
     setLocalFileBusy(true)
     try {
@@ -382,17 +393,26 @@ export function Composer({
   }
 
   return (
-    <div
+    <ElementComposer
+      data-streaming={streaming || undefined}
       onDragEnter={onComposerDragEnter}
       onDragLeave={onComposerDragLeave}
       onDragOver={onComposerDragOver}
       onDrop={onComposerDrop}
       className={cn(
-        "relative rounded-[20px] border border-[color:var(--chat-border,rgba(255,255,255,0.08))] bg-[var(--chat-surface,#161618)] transition focus-within:border-[color:var(--chat-border,rgba(255,255,255,0.16))]",
+        "nova-ai max-w-none rounded-[24px] border border-[color:var(--chat-border,rgba(255,255,255,0.10))] bg-[var(--chat-surface,#161618)] shadow-[0_8px_32px_rgba(0,0,0,0.12)] transition-colors focus-within:border-white/20",
         dragOver && "border-[#2dd4bf]/55 bg-[#2dd4bf]/[0.04] ring-1 ring-[#2dd4bf]/30",
         className,
       )}
     >
+      {slashCommands.length > 0 && !slashDismissed && !disabled && !streaming ? <div role="listbox" aria-label="Slash commands" className="absolute bottom-[calc(100%+8px)] left-0 z-40 w-80 max-w-full rounded-xl border border-white/10 bg-[#1a1a1c] p-1.5 shadow-xl">
+        {slashCommands.map((command, index) => <button type="button" role="option" aria-selected={index === Math.min(slashIndex, slashCommands.length - 1)} key={command.name}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => { onChange(`${command.name} `); textareaRef.current?.focus() }}
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-neutral-400">
+          <span className="font-mono text-xs text-[#d6d6dc]">{command.name}</span><span className="text-xs text-[#92929b]">{command.description}</span>
+        </button>)}
+      </div> : null}
       {dragOver ? (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[#0a0a0a]/55 text-[13px] font-medium text-[#d7f5ef]">
           Drop files, photos, or documents
@@ -413,6 +433,8 @@ export function Composer({
           aria-activedescendant={pickerOpen && optionCount > 0 ? mentionOptionId(pickerId, activeIndex) : undefined}
           aria-describedby={referencesEnabled ? hintId : undefined}
           onChange={(event) => {
+            setSlashDismissed(false)
+            setSlashIndex(0)
             onChange(event.target.value)
             syncMention(event.target, true)
           }}
@@ -424,6 +446,19 @@ export function Composer({
           }}
           onKeyDown={(event) => {
             if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+            if (!slashDismissed && slashCommands.length && !pickerOpen) {
+              if (event.key === "Escape") { event.preventDefault(); setSlashDismissed(true); return }
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault()
+                setSlashIndex((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + slashCommands.length) % slashCommands.length)
+                return
+              }
+              if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+                event.preventDefault()
+                onChange(`${slashCommands[Math.min(slashIndex, slashCommands.length - 1)].name} `)
+                return
+              }
+            }
             if (pickerOpen && mention) {
               if (event.key === "Escape") {
                 event.preventDefault()
@@ -491,6 +526,18 @@ export function Composer({
           {localFiles.map((file) => {
             const thumb = imageDataUrl(file)
             const KindIcon = file.kind === "image" ? ImageIcon : file.kind === "document" ? FileText : File
+            if (!thumb) return (
+              <li key={file.id} className="min-w-0">
+                <ComposerAttachmentChip
+                  attachment={{ name: file.name, meta: `${file.kind} · ${Math.max(1, Math.round(file.size / 1024))} KB`, state: "done", kind: "text" }}
+                  onRemove={localFilesEnabled ? () => {
+                    onLocalFilesChange?.(localFiles.filter((item) => item.id !== file.id))
+                    setReferenceAnnouncement(`${file.name} removed.`)
+                    textareaRef.current?.focus({ preventScroll: true })
+                  } : undefined}
+                />
+              </li>
+            )
             return (
               <li
                 key={file.id}
@@ -514,7 +561,7 @@ export function Composer({
                     setReferenceAnnouncement(`${file.name} removed.`)
                     textareaRef.current?.focus({ preventScroll: true })
                   }}
-                  className="flex size-6 shrink-0 items-center justify-center rounded text-[#8d8d8d] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2dd4bf] disabled:opacity-40"
+                  className="flex size-6 shrink-0 items-center justify-center rounded text-[#8d8d8d] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40"
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -535,7 +582,7 @@ export function Composer({
                   setReferenceAnnouncement(`${reference.label} removed.`)
                   textareaRef.current?.focus({ preventScroll: true })
                 }}
-                className="flex size-6 shrink-0 items-center justify-center rounded text-[#8d8d8d] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2dd4bf] disabled:opacity-40"
+                className="flex size-6 shrink-0 items-center justify-center rounded text-[#8d8d8d] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40"
               >
                 <X aria-hidden="true" className="size-3" />
               </button>
@@ -548,22 +595,22 @@ export function Composer({
       ) : null}
       <p role="status" aria-live="polite" className="sr-only">{referenceAnnouncement}</p>
 
-      <div className="relative flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
+      <ComposerToolbar className="relative flex-wrap justify-start gap-1.5 px-2.5 pb-2.5">
         <DropdownMenu open={attachMenuOpen && attachEnabled} onOpenChange={(open) => {
-          setAttachMenuOpen(open)
+          setMenu("attach", open)
           if (open) dismissMention()
         }}>
           <DropdownMenuTrigger asChild>
             <button ref={attachRef} type="button" disabled={!attachEnabled}
               aria-label="Attachments and machine size"
               title={`Machine size: ${machineSizeLabel(machine.size)}`}
-              className="flex size-7 items-center justify-center rounded-full bg-white/[0.035] text-[#999] hover:bg-white/[0.08] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2dd4bf] disabled:opacity-40">
+              className="flex size-7 items-center justify-center rounded-full bg-white/[0.035] text-[#999] hover:bg-white/[0.08] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40">
               <Plus className="size-4" strokeWidth={1.75} />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" collisionPadding={12}
             onCloseAutoFocus={(event) => event.preventDefault()}
-            className="dark min-w-[240px] rounded-xl border-white/10 bg-[#1a1a1a] text-[#d6d6d6] shadow-2xl">
+            className="nova-dropdown dark min-w-[240px] rounded-xl border-white/10 bg-[#1a1a1a] text-[#d6d6d6] shadow-2xl">
             {localFilesEnabled ? (
               <DropdownMenuItem onSelect={() => void handlePickLocalFiles()}>
                 <File className="size-3.5 text-[#2dd4bf]" />Files, photos, documents
@@ -582,7 +629,7 @@ export function Composer({
               </DropdownMenuSubTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuSubContent collisionPadding={12} sideOffset={6}
-                  className="dark max-h-[var(--radix-dropdown-menu-content-available-height)] w-[280px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border-white/10 bg-[#1a1a1a] text-[#d6d6d6] shadow-2xl">
+                  className="nova-dropdown dark max-h-[var(--radix-dropdown-menu-content-available-height)] w-[280px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border-white/10 bg-[#1a1a1a] text-[#d6d6d6] shadow-2xl">
                   <p className="px-3 py-2 text-[11px] text-[#999]">E2B cloud Agent workspaces only. Existing threads keep their machine and files.</p>
                   <DropdownMenuRadioGroup value={machine.size} onValueChange={(value) => {
                     const parsed = machineSizeSchema.safeParse(value)
@@ -619,48 +666,45 @@ export function Composer({
           chip={chip}
           disabled={streaming || modelLocked}
           onChange={onModelChange}
+          open={openMenu === "model"}
+          onOpenChange={(open) => setMenu("model", open)}
         />
 
         <EffortPicker
           value={effort}
           label={effortOptions.length ? effortMeta.label : "Default"}
           options={effortOptions}
-          showFast={provider !== "codex"}
           disabled={streaming || !effortOptions.length}
           onChange={onEffortChange}
+          open={openMenu === "effort"}
+          onOpenChange={(open) => setMenu("effort", open)}
         />
 
+        {onModeChange ? <DropdownMenu open={openMenu === "mode"} onOpenChange={(open) => setMenu("mode", open)}>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label={`Conversation mode: ${NOVA_AGENT_MODES.find((item) => item.id === mode)?.label ?? mode}`} disabled={disabled || streaming} className="rounded-lg focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40">
+              <Pill>{NOVA_AGENT_MODES.find((item) => item.id === mode)?.label ?? mode}</Pill>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={12} className="nova-dropdown dark w-64">
+            <DropdownMenuRadioGroup value={mode} onValueChange={(value) => onModeChange(value as NovaAgentMode)}>
+              {NOVA_AGENT_MODES.map((item) => <DropdownMenuRadioItem key={item.id} value={item.id} className="items-start py-2.5">
+                <span className="min-w-0"><span className="block text-[13px] text-[#e8e8ec]">{item.label}</span><span className="mt-0.5 block text-[11px] leading-4 text-[#92929b]">{item.description}</span></span>
+              </DropdownMenuRadioItem>)}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu> : null}
+
         <div className="ml-auto flex items-center gap-1.5">
-          <IconBtn label="Voice">
+          <IconBtn label="Voice input is not available in web yet" disabled>
             <AudioLines className="size-4" strokeWidth={1.75} />
           </IconBtn>
-          {streaming ? (
-            <button
-              type="button"
-              onClick={onStop}
-              className="flex size-8 items-center justify-center rounded-full bg-[#2a2a2a] text-white transition hover:bg-[#333] active:scale-[0.97]"
-              aria-label="Stop"
-            >
-              <Square className="size-3 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={!canSend}
-              onClick={onSubmit}
-              className={cn(
-                "flex size-8 items-center justify-center rounded-full transition active:scale-[0.97]",
-                canSend
-                  ? "bg-[#ededee] text-[#151517] hover:bg-white"
-                  : "bg-[var(--chat-hover,#2a2a2a)] text-[var(--chat-muted,#555)]",
-              )}
-              aria-label="Send"
-            >
-              <ArrowUp className="size-4" strokeWidth={2.25} />
-            </button>
-          )}
+          <ComposerSend streaming={streaming} idle={!canSend}
+            disabled={streaming ? !onStop : !canSend}
+            onClick={streaming ? onStop : onSubmit}
+            className="disabled:cursor-not-allowed disabled:opacity-40" />
         </div>
-      </div>
+      </ComposerToolbar>
       {pickerOpen && mention ? (
         <MentionPicker
           id={pickerId}
@@ -684,7 +728,7 @@ export function Composer({
           localFolderBusy={localFileBusy}
         />
       ) : null}
-    </div>
+    </ElementComposer>
   )
 }
 
@@ -705,7 +749,7 @@ function IconBtn({ children, label, buttonRef, disabled, onClick, onMouseDown }:
       onMouseDown={onMouseDown}
       aria-label={label}
       title={label}
-      className="flex size-8 items-center justify-center rounded-lg text-[var(--chat-muted,#6b6b6b)] transition hover:bg-[var(--chat-hover,rgba(255,255,255,0.04))] hover:text-[var(--chat-text,#c8c8c8)] focus-visible:outline-2 focus-visible:outline-[#2dd4bf] disabled:opacity-40"
+      className="flex size-8 items-center justify-center rounded-lg text-[var(--chat-muted,#6b6b6b)] transition hover:bg-[var(--chat-hover,rgba(255,255,255,0.04))] hover:text-[var(--chat-text,#c8c8c8)] focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40"
     >
       {children}
     </button>
@@ -732,75 +776,41 @@ function EffortPicker({
   disabled,
   onChange,
   options = NOVA_EFFORTS,
-  showFast = true,
+  open,
+  onOpenChange,
 }: {
   value: NovaEffort
   label: string
   options?: Array<{ id: NovaEffort; label: string }>
-  showFast?: boolean
   disabled?: boolean
   onChange?: (effort: NovaEffort) => void
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [fast, setFast] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useDismiss(ref, open, () => setOpen(false))
-
   return (
-    <div ref={ref} className="relative">
-      <button type="button" disabled={disabled} onClick={() => setOpen((v) => !v)} className="disabled:opacity-50">
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild><button type="button" aria-label={`Reasoning effort: ${label}`} disabled={disabled} className="rounded-lg focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-50">
         <Pill open={open}>{label}</Pill>
-      </button>
-      {open ? (
-        <Panel className="left-0 w-48">
+      </button></DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={12} className="nova-dropdown dark w-48">
           <div className="px-2.5 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.08em] text-[#5c5c5c]">
             Reasoning
           </div>
-          {options.map((item) => (
-            <button
+          <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange?.(next as NovaEffort)}>{options.map((item) => (
+            <DropdownMenuRadioItem
               key={item.id}
-              type="button"
-              onClick={() => {
-                onChange?.(item.id)
-                setOpen(false)
-              }}
+              value={item.id}
               className={cn(
                 "flex h-8 w-full items-center px-2.5 text-left text-[13px] text-[#c8c8c8] transition hover:bg-white/[0.05]",
                 item.id === value && "text-white",
               )}
             >
               <span className="flex-1">{item.label}</span>
-              {item.id === value ? <Check className="size-3.5 text-[#2dd4bf]" /> : null}
-            </button>
-          ))}
-          {showFast ? <><div className="my-1 border-t border-white/[0.06]" />
-          <div className="px-2.5 pb-1 pt-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#5c5c5c]">
-            Modes
-          </div>
-          <button
-            type="button"
-            onClick={() => setFast((v) => !v)}
-            className="flex h-9 w-full items-center gap-2 px-2.5 text-left text-[13px] text-[#c8c8c8]"
-          >
-            <Zap className="size-3.5 opacity-70" />
-            <span className="flex-1">Fast</span>
-            <span
-              className={cn(
-                "relative h-5 w-9 rounded-full transition",
-                fast ? "bg-[#2dd4bf]" : "bg-[#333]",
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute top-0.5 size-4 rounded-full bg-white transition",
-                  fast ? "left-[18px]" : "left-0.5",
-                )}
-              />
-            </span>
-          </button></> : null}
-        </Panel>
-      ) : null}
-    </div>
+            </DropdownMenuRadioItem>
+          ))}</DropdownMenuRadioGroup>
+
+        </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -812,6 +822,8 @@ export function ModelPicker({
   onChange,
   effort,
   onEffortChange,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   provider: HarnessProvider
   model: string
@@ -820,8 +832,11 @@ export function ModelPicker({
   onChange?: (selection: { provider: HarnessProvider; model: string }) => void
   effort?: NovaEffort
   onEffortChange?: (effort: NovaEffort) => void
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
   const [query, setQuery] = useState("")
   const [activeProvider, setActiveProvider] = useState<HarnessProvider | "all">(provider === "codex" ? "codex" : "all")
   const codex = useCodexCatalog()
@@ -834,7 +849,8 @@ export function ModelPicker({
   const codexModel = codex.models.find((item) => item.id === model)
   const effortOptions = provider === "codex" ? CODEX_EFFORT_LABELS.filter((item) => codexModel?.efforts.includes(item.id)) : NOVA_EFFORTS
   function changeOpen(nextOpen: boolean) {
-    setOpen(nextOpen)
+    if (controlledOpen === undefined) setInternalOpen(nextOpen)
+    onOpenChange?.(nextOpen)
     if (!nextOpen) setQuery("")
     else setActiveProvider(provider)
   }
@@ -867,21 +883,21 @@ export function ModelPicker({
   }
 
   function openProviderSettings() {
-    setOpen(false)
+    changeOpen(false)
     window.location.href = "/settings?section=models"
   }
 
   function pick(entry: NovaModelEntry) {
     if (!providerReady(entry.provider)) return
     onChange?.({ provider: entry.provider, model: entry.id })
-    setOpen(false)
+    changeOpen(false)
     setQuery("")
   }
 
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>
-        <button type="button" disabled={disabled} aria-label={`Select model: ${chip}`} className="rounded-lg focus-visible:outline-2 focus-visible:outline-[#2dd4bf] disabled:opacity-50">
+        <button type="button" disabled={disabled} aria-label={`Select model: ${chip}`} className="rounded-lg focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-50">
           <Pill open={open}>
             <Cpu className="size-3.5 opacity-80" strokeWidth={1.75} />
             <span className="truncate">{chip}</span>
@@ -890,7 +906,7 @@ export function ModelPicker({
       </PopoverTrigger>
       <PopoverContent side="top" align="start" sideOffset={8} collisionPadding={12}
         aria-label="Select model"
-        className="dark flex h-[min(420px,var(--radix-popover-content-available-height))] w-[520px] max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border-white/10 bg-[#1a1a1a] p-0 text-[#e8e8e8] shadow-[0_20px_60px_rgba(0,0,0,0.55)]">
+        className="nova-dropdown dark flex h-[min(420px,var(--radix-popover-content-available-height))] w-[520px] max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border-white/10 bg-[#1a1a1a] p-0 text-[#e8e8e8] shadow-[0_20px_60px_rgba(0,0,0,0.55)]">
           {/* Provider rail */}
           <div className="w-[120px] shrink-0 overflow-y-auto overscroll-contain border-r border-white/[0.06] bg-[#141414] py-2 sm:w-[156px]">
             <ProviderRailItem
@@ -992,7 +1008,7 @@ export function ModelPicker({
                 <p className="px-3 py-6 text-center text-[12px] text-[#5c5c5c]">No models match</p>
               ) : null}
             </div>
-            {effort && onEffortChange ? <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-3 py-2 text-[11px] text-[#999]"><span>Effort</span><select aria-label="Agent effort" value={effort} onChange={(event) => onEffortChange(event.target.value as NovaEffort)} className="h-7 min-w-28 rounded-md border border-white/10 bg-[#303030] px-2 text-[12px] text-[#e8e8e8] outline-none focus:border-[#2dd4bf]">{(effortOptions.length ? effortOptions : NOVA_EFFORTS).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div> : null}
+            {effort && onEffortChange ? <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-3 py-2 text-[11px] text-[#999]"><span>Effort</span><select aria-label="Agent effort" value={effort} onChange={(event) => onEffortChange(event.target.value as NovaEffort)} className="h-7 min-w-28 rounded-md border border-white/10 bg-[#303030] px-2 text-[12px] text-[#e8e8e8] outline-none focus:border-white/30">{(effortOptions.length ? effortOptions : NOVA_EFFORTS).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div> : null}
             <div className="shrink-0 border-t border-white/[0.06] px-3 py-2 text-[10px] leading-4 text-[#888]">
               <div className="flex items-center justify-between gap-2"><span>{HARNESS_PROVIDERS.length} providers · Subscription & cloud models</span><button type="button" onClick={openProviderSettings} className="text-[#aaa] hover:text-white">Manage providers</button></div>
             </div>
@@ -1018,7 +1034,7 @@ function ProviderRailItem({
       aria-pressed={!!active}
       title={label}
       className={cn(
-        "flex h-9 w-full items-center gap-2 px-3 text-left text-[12px] transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2dd4bf]",
+        "flex h-9 w-full items-center gap-2 px-3 text-left text-[12px] transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-400",
         active ? "bg-white/[0.06] text-white" : "text-[#8a8a8a] hover:bg-white/[0.03] hover:text-[#c8c8c8]",
       )}
     >
@@ -1039,20 +1055,19 @@ function ModelRow({
   onClick: () => void
   disabled?: boolean
 }) {
+  const logo = modelLogo(entry)
+  const providerLogo = PROVIDER_LOGOS[entry.provider]
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2dd4bf] disabled:cursor-not-allowed disabled:opacity-45",
+        "flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-400 disabled:cursor-not-allowed disabled:opacity-45",
         active && "bg-white/[0.05]",
       )}
     >
-      {entry.provider === "codex" ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src="/logos/models/openai.svg" alt="" className="size-3.5 shrink-0 invert" />
-      ) : <Cpu className="size-3.5 shrink-0 text-[#6b6b6b]" strokeWidth={1.75} />}
+      <Image src={logo.src} width={16} height={16} unoptimized alt="" className={cn("size-4 shrink-0 object-contain", logo.monochrome && "brightness-0 invert")} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[12.5px] text-[#e4e4e4]">{entry.label}</span>
         <span className="mt-0.5 block truncate text-[11px] text-[#888]">
@@ -1060,38 +1075,8 @@ function ModelRow({
           {entry.cost ? ` · ${entry.cost}` : ""}
         </span>
       </span>
+      {providerLogo && providerLogo.src !== logo.src ? <span title={`Served by ${entry.provider}`} className="flex size-6 shrink-0 items-center justify-center rounded-md bg-white/[0.05]"><Image src={providerLogo.src} width={14} height={14} unoptimized alt="" className={cn("size-3.5 object-contain", providerLogo.monochrome && "brightness-0 invert")} /></span> : null}
       {active ? <Check className="size-3.5 shrink-0 text-[#2dd4bf]" /> : null}
     </button>
   )
-}
-
-function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div
-      className={cn(
-        "absolute bottom-[calc(100%+8px)] z-40 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1a1a1a] py-1 shadow-[0_20px_50px_rgba(0,0,0,0.55)]",
-        className,
-      )}
-    >
-      {children}
-    </div>
-  )
-}
-
-function useDismiss(ref: React.RefObject<HTMLElement | null>, open: boolean, onDismiss: () => void) {
-  useEffect(() => {
-    if (!open) return
-    function onPointer(event: MouseEvent) {
-      if (!ref.current?.contains(event.target as Node)) onDismiss()
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onDismiss()
-    }
-    document.addEventListener("mousedown", onPointer)
-    document.addEventListener("keydown", onKey)
-    return () => {
-      document.removeEventListener("mousedown", onPointer)
-      document.removeEventListener("keydown", onKey)
-    }
-  }, [onDismiss, open, ref])
 }

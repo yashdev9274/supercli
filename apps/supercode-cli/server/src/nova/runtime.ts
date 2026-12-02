@@ -10,7 +10,7 @@ const modelsSchema = z.object({ data: z.array(z.object({
   model: z.string().min(1).max(200), displayName: z.string().max(200), hidden: z.boolean().optional(),
 })).max(1000), nextCursor: z.string().nullable().optional() })
 export type LocalStatus = { account: { email: string | null; planType: string } | null; login: "idle" | "pending" | "succeeded" | "failed"; workspace: string; readOnly: true; profile: CodexProfileMode }
-export type LocalEvent = { type: "text"; content: string } | { type: "thread"; id: string } | { type: "finish"; reason: "completed" | "interrupted" | "failed" }
+export type LocalEvent = { type: "text"; content: string } | { type: "status"; phase: string; message: string } | { type: "thread"; id: string } | { type: "finish"; reason: "completed" | "interrupted" | "failed" }
 export const turnInput = z.object({
   content: z.string().trim().min(1).max(32_000), model: z.string().min(1).max(200),
   thread: z.string().uuid().optional(),
@@ -140,6 +140,7 @@ export class LocalCodexRuntime {
         if (this.threads.size >= 100) throw new Error("Restart companion to create more threads")
         const started = z.object({ thread: z.object({ id: z.string() }) }).parse(await this.rpc.request("thread/start", {
           cwd: this.workspace, model: input.model, sandbox: "read-only", approvalPolicy: "on-request",
+          ephemeral: true,
           config: { mcp_servers: {}, web_search: "disabled" },
           developerInstructions: "Read-only Nova session. Do not modify files, request elevated permissions, or use external integrations.",
         }))
@@ -179,6 +180,23 @@ export class LocalCodexRuntime {
           if (parsed.success) { turnId = parsed.data.turn.id; if (this.active) this.active.turn = turnId }
         }
         if (turnId && params.turnId && params.turnId !== turnId) return
+        if (message.method === "item/started") {
+          const item = z.object({ item: z.object({ type: z.string().max(100) }) }).safeParse(params)
+          if (item.success) emit({ type: "status", phase: "tool", message: `Local Codex · ${item.data.item.type}` })
+        }
+        if (message.method === "item/completed") {
+          const item = z.object({ item: z.object({
+            type: z.literal("commandExecution"), command: z.string(),
+            status: z.string().max(100), exitCode: z.number().int().nullable().optional(),
+          }) }).safeParse(params)
+          if (item.success) {
+            // Treat command text as untrusted display data, never as executable input.
+            const command = item.data.item.command.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 1000)
+            const status = item.data.item.status.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)
+            const exit = item.data.item.exitCode == null ? "" : ` · exit ${item.data.item.exitCode}`
+            emit({ type: "status", phase: "tool-result", message: `Command: ${command}\n${status}${exit}` })
+          }
+        }
         if (message.method === "item/agentMessage/delta" && typeof params.delta === "string") {
           bytes += Buffer.byteLength(params.delta)
           if (bytes > 2_097_152) { abort(); return }
@@ -197,7 +215,7 @@ export class LocalCodexRuntime {
       signal.throwIfAborted()
       const result = z.object({ turn: z.object({ id: z.string() }) }).parse(await this.rpc.request("turn/start", {
         threadId: native, input: [{ type: "text", text: input.content }], model: input.model,
-        cwd: this.workspace, approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" },
+        cwd: this.workspace, approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly", networkAccess: false },
       }))
       turnId = result.turn.id
       if (this.active) this.active.turn = turnId

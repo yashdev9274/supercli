@@ -1,17 +1,23 @@
 "use client"
 
-import { useState } from "react"
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
   Activity,
   AtSign,
-  Check,
   CircleDot,
   ShieldCheck,
   X,
 } from "lucide-react"
 
+import { ApprovalCard as ElementApprovalCard } from "@/components/assistant-ui/elements/approval-card"
+import { ErrorState } from "@/components/assistant-ui/elements/error-state"
+import { ComposerAttachmentChip } from "@/components/assistant-ui/elements/composer"
+import { MessageActions } from "@/components/assistant-ui/elements/message-actions"
+import { Sources } from "@/components/assistant-ui/elements/sources"
+import { CodeBlock } from "@/components/nova/code-block"
+import { CodeDiff, type DiffLine } from "@/components/assistant-ui/elements/code-diff"
 import { cn } from "@/lib/utils"
 import { stripProposalTrailer } from "@/modules/nova-web/apply-proposals"
 import { NovaIcon } from "@/modules/nova-web/components/nova-icon"
@@ -28,6 +34,71 @@ export function NovaMark({ size = "md" }: { size?: "sm" | "md" }) {
       <NovaIcon size={size === "sm" ? "sm" : "md"} alt="" className={size === "sm" ? "size-6" : "size-7"} />
     </div>
   )
+}
+
+function MessageActionRow({ content, messageType = "response", className }: { content: string; messageType?: "message" | "response"; className?: string }) {
+  const [copied, setCopied] = useState(false)
+  const [copyError, setCopyError] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(messageType === "response" ? stripProposalTrailer(content) : content)
+      setCopied(true)
+      setCopyError(false)
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setCopyError(true)
+    }
+  }
+
+  return <div className={cn("nova-ai", className)}>
+    <MessageActions copied={copied} messageType={messageType} onCopy={() => void copy()} />
+    {copyError ? <p role="status" className="text-xs text-amber-300">Could not copy. Select the message and copy it manually.</p> : null}
+  </div>
+}
+
+function AssistantMessage({ content, createdAt }: { content: string; createdAt: string }) {
+  const [sourcesOpen, setSourcesOpen] = useState(false)
+  const sources = Array.from(new Map(
+    [...stripProposalTrailer(content).replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`]*`/g, "").matchAll(/(?<!!)\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)]
+      .map((match) => [match[2], { title: match[1], url: match[2] }]),
+  ).values())
+
+  return (
+    <article data-slot="assistant-message" className="nova-ai group/message py-4">
+      <MarkdownBody content={content} />
+      {sources.length ? <Sources className="mt-4 max-w-none" label="Referenced links" sources={sources} open={sourcesOpen} onOpenChange={setSourcesOpen} layout="list" /> : null}
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <MessageActionRow content={content} />
+        <time dateTime={createdAt} className="text-[10px] tabular-nums text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100" title={createdAt}>
+          {Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString().slice(11, 16) + " UTC" : ""}
+        </time>
+      </div>
+    </article>
+  )
+}
+
+function codeText(node: ReactNode): string {
+  return Children.toArray(node).map((child) => {
+    if (typeof child === "string" || typeof child === "number") return String(child)
+    return isValidElement<{ children?: ReactNode }>(child) ? codeText(child.props.children) : ""
+  }).join("")
+}
+
+function MarkdownCode({ children }: { children?: ReactNode }) {
+  const child = Children.toArray(children)[0]
+  const language = isValidElement<{ className?: string }>(child)
+    ? child.props.className?.replace("language-", "")
+    : undefined
+  const code = codeText(children).replace(/\n$/, "")
+  if (language === "diff" && code.length <= 100_000) {
+    const lines: DiffLine[] = code.split("\n").map((line) => ({ kind: line.startsWith("+") && !line.startsWith("+++") ? "added" : line.startsWith("-") && !line.startsWith("---") ? "removed" : "context", text: /^[+-](?![+-]{2})/.test(line) ? line.slice(1) : line }))
+    const filename = code.match(/^\+\+\+\s+(?:b\/)?(.+)$/m)?.[1] ?? "Changes"
+    return <CodeDiff className="nova-ai mb-4 max-w-none" filename={filename} lines={lines} additions={lines.filter((line) => line.kind === "added").length} deletions={lines.filter((line) => line.kind === "removed").length} cycle={0} />
+  }
+  return <CodeBlock className="mb-4 rounded-2xl" code={code} language={language} />
 }
 
 function MarkdownBody({ content }: { content: string }) {
@@ -65,11 +136,7 @@ function MarkdownBody({ content }: { content: string }) {
               </code>
             )
           },
-          pre: ({ children }) => (
-            <pre className="mb-3 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#151517] p-3.5">
-              {children}
-            </pre>
-          ),
+          pre: MarkdownCode,
           table: ({ children }) => (
             <div className="mb-3 overflow-x-auto rounded-xl border border-white/[0.08]">
               <table className="w-full border-collapse text-left text-[13px]">{children}</table>
@@ -121,14 +188,15 @@ export function HarnessQuestionCard({
   const data = activity.data as HarnessInteractionData | null
   const questions = data?.payload?.args?.questions ?? []
   const [selected, setSelected] = useState<Record<number, string[]>>({})
+  const [written, setWritten] = useState<Record<number, string>>({})
   if (activity.status !== "pending" || data?.kind !== "question" || questions.length === 0) return null
 
-  const answer = (index: number) => (selected[index] ?? []).join(", ")
-  const complete = questions.every((question, index) => question.options?.length ? Boolean(answer(index)) : true)
+  const answer = (index: number) => written[index]?.trim() || (selected[index] ?? []).join(", ")
+  const complete = questions.every((_, index) => Boolean(answer(index)))
   return (
     <article className="my-3 max-w-[620px] rounded-xl border border-white/[0.08] bg-[#151517] p-4">
       <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-white">Nova has a question</p>
           {questions.map((question, index) => (
             <div key={`${question.question}-${index}`} className={cn(index ? "mt-4" : "mt-2")}>
@@ -143,6 +211,7 @@ export function HarnessQuestionCard({
                         key={option.label}
                         type="button"
                         disabled={deciding}
+                        aria-pressed={active}
                         onClick={() => setSelected((current) => {
                           const currentValues = current[index] ?? []
                           const next = question.multiple
@@ -159,10 +228,14 @@ export function HarnessQuestionCard({
                   })}
                 </div>
               ) : null}
+              <textarea aria-label={`Your answer: ${question.question}`} value={written[index] ?? ""}
+                disabled={deciding} onChange={(event) => setWritten((current) => ({ ...current, [index]: event.target.value }))}
+                placeholder={question.options?.length ? "Or write your own answer…" : "Your answer…"}
+                rows={2} className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[13px] text-[#e3e3e3] outline-none focus:border-white/30" />
             </div>
           ))}
         </div>
-        <span className="text-[#92929b]">×</span>
+        <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 px-2 py-1 text-[10px] text-[#92929b]">Input needed</span>
       </div>
       <div className="flex items-center justify-end gap-2">
         <button type="button" disabled={deciding} onClick={() => onSubmit(activity, questions.map((_, index) => answer(index) || "Skipped"))} className="rounded-lg px-3 py-1.5 text-[12px] text-[#9a9a9a] hover:bg-white/[0.05]">Skip</button>
@@ -177,9 +250,13 @@ export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId
     const fromUser = entry.role === "user"
     if (fromUser) {
       return (
-        <article className="flex justify-end py-3">
-          <div className="max-w-[min(560px,85%)] rounded-xl border border-white/[0.08] bg-[#202023] px-4 py-2.5 text-[13px] leading-6 text-[#ececf0]">
+        <article data-slot="user-message" className="flex justify-end py-4">
+          <div className="max-w-[min(560px,85%)]">
+          <div className="rounded-xl border border-white/[0.08] bg-[#202023] px-4 py-2.5 text-[13px] leading-6 text-[#ececf0]">
             <div className="whitespace-pre-wrap">{entry.content}</div>
+            {entry.localAttachments?.length ? <ul aria-label="Attached files" className="nova-ai mt-3 flex flex-wrap gap-2">
+              {entry.localAttachments.map((file) => <li key={file.id}><ComposerAttachmentChip attachment={{ name: file.name, meta: `${file.kind} · ${Math.max(1, Math.round(file.size / 1024))} KB`, state: "done", kind: file.kind === "image" ? "image" : "text" }} /></li>)}
+            </ul> : null}
             {entry.references?.length ? (
               <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Attached references">
                 {entry.references.map((reference) => (
@@ -191,17 +268,24 @@ export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId
               </div>
             ) : null}
           </div>
+          <MessageActionRow content={entry.content} messageType="message" className="mt-2 flex flex-col items-end" />
+          </div>
         </article>
       )
     }
     return (
-      <article className="py-3">
-        <MarkdownBody content={entry.content} />
-      </article>
+      <AssistantMessage content={entry.content} createdAt={entry.createdAt} />
     )
   }
 
-  const isError = entry.type === "error"
+  if (entry.type === "error") return <ErrorState className="nova-ai my-4 max-w-none" title={entry.title || "Something went wrong"} detail={entry.body || "The run could not finish. You can send a new message to continue."} retrying={false} />
+
+  if ((entry.type as string) === "tool_result" && (entry.status === "failed" || entry.status === "denied")) return <details data-slot="tool-fallback" className="nova-ai my-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] px-4 py-3">
+    <summary className="cursor-pointer text-xs font-medium text-amber-200">{entry.title || "Tool"} {entry.status === "denied" ? "was denied" : "failed"}</summary>
+    {entry.body ? <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-[#b8b8bf]">{entry.body}</p> : null}
+  </details>
+
+  const isError = false
   const isApproval = entry.type === "approval_request"
   const isResponse = entry.type === "response"
 
@@ -211,9 +295,7 @@ export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId
 
   if (isResponse && entry.body) {
     return (
-      <article className="py-3">
-        <MarkdownBody content={entry.body} />
-      </article>
+      <AssistantMessage content={entry.body} createdAt={entry.createdAt} />
     )
   }
 
@@ -222,21 +304,14 @@ export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId
     return null
   }
 
-  // Quiet Capy-style tool lines instead of heavy cards for routine tool results.
   if (entry.type === "action" || entry.type === "result" || entry.type === "plan") {
-    const title = entry.title?.trim()
-    const body = entry.body?.trim()
     return (
-      <article className="py-0.5">
-        <p className="text-[12.5px] leading-5 text-[#92929b]">
-          {title ? <span className="text-[#a1a1aa]">{title}</span> : null}
-          {title && body ? <span className="text-[#777780]"> · </span> : null}
-          {body ? <span>{body}</span> : null}
-          {!title && !body ? (
-            <span className="capitalize">{entry.type.replaceAll("_", " ")}</span>
-          ) : null}
-        </p>
-      </article>
+      <details data-slot="tool-call" className="nova-ai my-3 rounded-2xl border border-border bg-popover px-4 py-3">
+        <summary className="cursor-pointer text-[13px] text-muted-foreground focus-visible:outline-2 focus-visible:outline-neutral-400">
+          {entry.title || (entry.type === "plan" ? "Agent plan" : "Tool activity")}
+        </summary>
+        {entry.body ? <div className="mt-3"><MarkdownBody content={entry.body} /></div> : null}
+      </details>
     )
   }
 
@@ -281,7 +356,7 @@ export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId
 export function StreamingBubble({ text }: { text: string; phase?: string | null }) {
   if (!text) return null
   return (
-    <article className="py-2">
+    <article aria-label="Nova is responding" aria-busy="true" className="nova-ai py-4">
       <div className="relative">
         <MarkdownBody content={text} />
         <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-[#2dd4bf]/80 align-middle" />
@@ -302,47 +377,21 @@ export function ApprovalCard({
   onDecision: (approval: ApprovalRequest, decision: "approved" | "denied") => void
 }) {
   return (
-    <div className="rounded-xl border border-orange-400/20 bg-orange-400/[0.04] p-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[12px] font-medium text-orange-200/90">
-            <ShieldCheck className="size-3.5" />
-            Approval required
-          </div>
-          <p className="mt-2 text-[12px] font-medium capitalize text-[#c8c8c8]">
-            {approval.capability.replaceAll("_", " ")}
-          </p>
-          {approval.mutation ? (
-            <>
-              <p className="mt-1 truncate font-mono text-[10px] text-[#85858e]">
-                {approval.mutation.tool} · {JSON.stringify(approval.mutation.target)}
-              </p>
-              <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-[12px] leading-5 text-[#a0a0a0]">
-                {approval.mutation.text}
-              </p>
-            </>
-          ) : null}
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={deciding}
-            onClick={() => onDecision(approval, "denied")}
-            className="h-8 rounded-lg border border-white/[0.08] px-3 text-[12px] text-[#a0a0a0] transition hover:bg-white/[0.04] disabled:opacity-50"
-          >
-            Deny
-          </button>
-          <button
-            type="button"
-            disabled={deciding}
-            onClick={() => onDecision(approval, "approved")}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-[#2dd4bf] px-3 text-[12px] font-medium text-[#0a0a0a] transition hover:bg-[#5eead4] disabled:opacity-50 active:scale-[0.98]"
-          >
-            <Check className="size-3.5" />
-            Approve
-          </button>
-        </div>
-      </div>
-    </div>
+    <ElementApprovalCard
+      className="nova-ai max-w-none border-amber-400/20"
+      state={approval.status === "pending" ? "request" : approval.status === "approved" ? "done" : "denied"}
+      statusLabel={approval.status === "pending" ? undefined : approval.status.charAt(0).toUpperCase() + approval.status.slice(1)}
+      title="Approval required"
+      subtitle={approval.capability.replaceAll("_", " ")}
+      icon={<ShieldCheck className="size-4 text-amber-300" />}
+      command={approval.mutation?.tool}
+      description={approval.mutation?.text}
+      details={approval.mutation ? [{ label: "Target", value: JSON.stringify(approval.mutation.target) }] : undefined}
+      disabled={deciding}
+      aria-busy={deciding}
+      allowOnceLabel={deciding ? "Saving decision…" : "Approve once"}
+      onAllowOnce={() => onDecision(approval, "approved")}
+      onDeny={() => onDecision(approval, "denied")}
+    />
   )
 }

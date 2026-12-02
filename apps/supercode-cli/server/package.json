@@ -47,6 +47,7 @@
     "node": ">=20.19.0"
   },
   "dependencies": {
+    "@super/nova": "workspace:*",
     "@super/agent-runtime": "workspace:*",
     "@ai-sdk/google": "^3.0.80",
     "@ai-sdk/mcp": "^2.0.10",
@@ -72,6 +73,7 @@
     "dodopayments": "^2.43.0",
     "eve": "^0.22.5",
     "express": "^5.1.0",
+    "graphql": "^16.14.0",
     "marked": "^18.0.4",
     "marked-terminal": "^7.3.0",
     "open": "^11.0.0",

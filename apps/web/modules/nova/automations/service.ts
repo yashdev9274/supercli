@@ -1,4 +1,5 @@
 import prisma, { type Prisma } from "@super/db"
+import { desktopAutomationEditSchema } from "@super/nova/desktop-features"
 
 import { ensureUserOrganization } from "@/modules/integrations/lib/org"
 import {
@@ -103,6 +104,33 @@ export async function saveAutomation(userId: string, raw: unknown, id?: string) 
 export async function deleteAutomation(userId: string, id: string): Promise<void> {
   const { member } = await getAutomation(userId, id, true)
   await prisma.novaAutomation.delete({ where: { id, organizationId: member.organizationId } })
+}
+
+export async function setAutomationStatus(userId: string, id: string, status: "active" | "paused"): Promise<void> {
+  const { member, row } = await getAutomation(userId, id, true)
+  const changed = await prisma.novaAutomation.updateMany({ where: { id, organizationId: member.organizationId, version: row.version }, data: { status, version: { increment: 1 } } })
+  if (changed.count !== 1) throw automationError("Automation changed; refresh before retrying", 409)
+}
+
+export async function editAutomationText(userId: string, raw: unknown): Promise<void> {
+  const input = desktopAutomationEditSchema.parse(raw)
+  const { member, row, dto } = await getAutomation(userId, input.id, true)
+  if (row.version !== input.version) throw automationError("Automation changed; refresh before retrying", 409)
+  let triggers: AutomationInput["triggers"] | undefined
+  if (input.schedules !== undefined) {
+    const schedules = input.schedules
+    const existing = dto.triggers.flatMap((trigger, index) => trigger.type === "schedule" ? [index] : [])
+    if (schedules.length !== existing.length || schedules.some((schedule) => !existing.includes(schedule.index))) throw automationError("Schedule triggers changed; refresh before retrying", 409)
+    triggers = dto.triggers.map((trigger, index) => {
+      const schedule = schedules.find((item) => item.index === index)
+      return schedule ? { type: "schedule", day: schedule.day, hour: schedule.hour, minute: schedule.minute, timezone: schedule.timezone } : trigger
+    })
+  }
+  const changed = await prisma.novaAutomation.updateMany({
+    where: { id: input.id, organizationId: member.organizationId, version: input.version },
+    data: { name: input.name, instructions: input.instructions, ...(triggers ? { triggers } : {}), version: { increment: 1 } },
+  })
+  if (changed.count !== 1) throw automationError("Automation changed; refresh before retrying", 409)
 }
 
 export async function rotateAutomationWebhook(userId: string, id: string) {

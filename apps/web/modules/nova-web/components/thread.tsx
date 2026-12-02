@@ -8,6 +8,7 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { EmptyState, EmptyStateGreeting, EmptyStateSuggestion, EmptyStateSuggestions } from "@/components/assistant-ui/elements/empty-state"
 import { Composer } from "@/modules/nova-web/components/composer"
 import {
   ApprovalCard,
@@ -147,7 +148,8 @@ export function ThreadView({
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(() => Date.now())
-  const [showJump, setShowJump] = useState(false)
+  const [jump, setJump] = useState<{ sessionId: string; visible: boolean } | null>(null)
+  const showJump = jump?.sessionId === session.id && jump.visible
 
   const sessionApprovals = approvals.filter(
     (approval) => approval.sessionId === session.id && approval.status === "pending",
@@ -161,8 +163,8 @@ export function ThreadView({
   }, [streaming, workingSince])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth", block: "end" })
-  }, [timeline.length, streamingText, streaming, sessionApprovals.length])
+    if (!showJump) bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" })
+  }, [session.id, timeline.length, streamingText, streaming, sessionApprovals.length, showJump])
 
   const visibleTimeline = useMemo(() => {
     return timeline.filter((entry) => {
@@ -171,7 +173,7 @@ export function ThreadView({
       // Working/tool noise lives in WorkingProcess, not as separate timeline cards.
       if (entry.type === "acknowledgement" && entry.status === "working") return false
       if (entry.type === "action" || entry.type === "result") return false
-      if ((entry.type as string) === "tool_result") return false
+      if ((entry.type as string) === "tool_result") return entry.status === "failed" || entry.status === "denied"
       if (entry.type === "plan" && !entry.body) return false
       return true
     })
@@ -185,11 +187,12 @@ export function ThreadView({
     const el = scrollRef.current
     if (!el) return
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight
-    setShowJump(distance > 180)
+    const visible = distance > 180
+    setJump((current) => current?.sessionId === session.id && current.visible === visible ? current : { sessionId: session.id, visible })
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#0e0e10]">
+    <div className="nova-ai dark flex h-full min-h-0 flex-col bg-[#0e0e10]">
       {/* Capy-like thin header */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/[0.08] bg-[#0e0e10] px-5">
         <span
@@ -347,11 +350,27 @@ export function ThreadView({
                     <StreamingBubble text={streamingText} phase={streamPhase} />
                   </div>
                 ) : null}
+                {!streaming && !draft.trim() && (() => {
+                  const last = visibleTimeline.at(-1)
+                  const isAnswer = last && (last.kind === "message" && last.role === "assistant" || last.kind === "activity" && last.type === "response")
+                  const lastQuestion = [...visibleTimeline].reverse().find((entry) => entry.kind === "message" && entry.role === "user")
+                  if (!isAnswer || !lastQuestion || lastQuestion.kind !== "message") return null
+                  const question = lastQuestion.content.trim().slice(0, 160)
+                  if (!question) return null
+                  const prompts = [`Explain the key points in more detail.`, `What are the next steps based on your answer?`, `Summarize your answer to: ${question}`]
+                  return <div aria-label="Follow-up suggestions" className="mt-4 flex flex-wrap gap-2">{prompts.map((prompt) => <button key={prompt} type="button" onClick={() => onDraftChange(prompt)} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-left text-xs text-[#b7b7bf] transition hover:border-[#2dd4bf]/40 hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400">{prompt}</button>)}</div>
+                })()}
               </>
             ) : (
-              <div className="py-16 text-center text-[13px] text-[#777780]">
-                Send a message to start this thread.
-              </div>
+              <EmptyState className="mx-auto py-16">
+                <EmptyStateGreeting>What shall we work on?</EmptyStateGreeting>
+                <p className="-mt-4 text-center text-[13px] leading-6 text-muted-foreground">Bring a question, a task, or a little context. {agentName} will take it from here.</p>
+                <EmptyStateSuggestions>
+                  {(chatOnly ? ["Help me think through an idea", "Summarize what you can help with"] : ["Explore this project", "Help me fix a bug", "Plan a new feature"]).map((prompt, index) => (
+                    <EmptyStateSuggestion key={prompt} index={index} onClick={() => onDraftChange(prompt)}>{prompt}</EmptyStateSuggestion>
+                  ))}
+                </EmptyStateSuggestions>
+              </EmptyState>
             )}
             <div ref={bottomRef} className="h-6" />
           </div>

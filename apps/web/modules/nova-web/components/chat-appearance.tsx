@@ -60,7 +60,7 @@ export function ChatAppearancePicker({ appearance, onChange }: {
           Appearance
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} className="w-72 rounded-2xl p-4">
+      <PopoverContent align="end" sideOffset={8} className="nova-dropdown w-72 rounded-2xl p-4">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-medium">Chat appearance</h2>
           <button type="button" aria-label="Reset chat appearance" title="Reset appearance" onClick={() => onChange(DEFAULT_CHAT_APPEARANCE)} className="rounded-md p-1.5 hover:bg-muted focus-visible:outline-2">

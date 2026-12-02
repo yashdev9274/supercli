@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import type { CodexProfileMode } from "./profile"
 
 export type NativeMessage = { id?: number | string; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown }
@@ -6,6 +6,11 @@ export interface CodexRpc {
   request(method: string, params: unknown): Promise<unknown>
   subscribe(listener: (message: NativeMessage) => void): () => void
   close(): void
+  waitForExit?(): Promise<void>
+}
+
+export class CodexShutdownError extends Error {
+  constructor() { super("Local agent shutdown could not be confirmed; inspect its processes before retrying") }
 }
 
 export class StdioCodex implements CodexRpc {
@@ -15,13 +20,23 @@ export class StdioCodex implements CodexRpc {
   private buffer = ""
   private closed = false
   private ready: Promise<void>
+  private didExit = false
+  private hardKill: ReturnType<typeof setTimeout> | undefined
+  private treeKillConfirmed = process.platform !== "win32"
 
-  constructor(private readonly process: ChildProcessWithoutNullStreams, private readonly timeout = 30_000) {
+  constructor(private readonly process: ChildProcessWithoutNullStreams, private readonly timeout = 30_000, private readonly processGroup = false) {
     process.stdout.setEncoding("utf8")
     process.stdout.on("data", (chunk: string) => this.receive(chunk))
     process.stderr.resume()
     process.on("error", () => this.close())
-    process.on("exit", () => this.close())
+    process.on("close", () => {
+      this.didExit = true
+      if (!process.pid) this.treeKillConfirmed = true
+      this.close()
+      for (const listener of this.listeners) listener({ method: "nova/processExited" })
+      this.listeners.clear()
+      if (this.hardKill && !this.groupAlive()) clearTimeout(this.hardKill)
+    })
     process.stdin.on("error", () => this.close())
     this.ready = this.sendRequest("initialize", {
       clientInfo: { name: "nova_local", title: "Nova Local", version: "0.1.0" },
@@ -93,12 +108,42 @@ export class StdioCodex implements CodexRpc {
       pending.reject(new Error("Codex stopped or timed out"))
     }
     this.pending.clear()
-    for (const listener of this.listeners) listener({ method: "nova/processExited" })
-    this.listeners.clear()
     this.buffer = ""
-    this.process.kill("SIGTERM")
-    const kill = setTimeout(() => this.process.kill("SIGKILL"), 2000)
-    kill.unref()
+    const pid = this.process.pid
+    if (this.processGroup && pid && process.platform === "win32" && !this.didExit) {
+      // Restrict tree termination to this app-owned child PID. No shell or user arguments.
+      execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 5000, windowsHide: true }, (error) => {
+        this.treeKillConfirmed = !error
+      })
+    }
+    if (!this.processGroup || process.platform !== "win32") this.signal("SIGTERM")
+    this.hardKill = setTimeout(() => this.signal("SIGKILL"), this.processGroup && process.platform === "win32" ? 6000 : 2000)
+    this.hardKill.unref()
+  }
+
+  private signal(signal: "SIGTERM" | "SIGKILL"): void {
+    try {
+      if (this.processGroup && this.process.pid && process.platform !== "win32") process.kill(-this.process.pid, signal)
+      else if (!this.didExit) this.process.kill(signal)
+    } catch { /* waitForExit reports unconfirmed shutdown if the owned process remains. */ }
+  }
+
+  private groupAlive(): boolean {
+    if (!this.processGroup || !this.process.pid || process.platform === "win32") return false
+    try { process.kill(-this.process.pid, 0); return true }
+    catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH" }
+  }
+
+  async waitForExit(): Promise<void> {
+    const deadline = Date.now() + 8000
+    while (Date.now() < deadline) {
+      if (this.didExit && !this.groupAlive() && (!this.processGroup || this.treeKillConfirmed)) {
+        if (this.hardKill) clearTimeout(this.hardKill)
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    throw new CodexShutdownError()
   }
 }
 
@@ -120,5 +165,5 @@ export function spawnCodex(profile: string, cwd: string, mode: CodexProfileMode 
   for (const key of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG"]) {
     if (process.env[key]) env[key] = process.env[key]
   }
-  return new StdioCodex(spawn("codex", codexLaunchArgs(mode), { cwd, env, stdio: ["pipe", "pipe", "pipe"], shell: false }))
+  return new StdioCodex(spawn("codex", codexLaunchArgs(mode), { cwd, env, stdio: ["pipe", "pipe", "pipe"], shell: false, detached: process.platform !== "win32", windowsHide: true }), 30_000, true)
 }

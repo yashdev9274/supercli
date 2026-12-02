@@ -1,0 +1,11 @@
+.provider-settings { display: grid; gap: 14px; max-width: 760px; }
+.provider-settings-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.provider-settings h3 { margin: 0 0 8px; font-size: 15px; }
+.provider-settings p { margin: 0; line-height: 1.6; color: var(--muted, #8b8b8b); font-size: 13px; }
+.provider-settings-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.provider-settings-fields label { display: grid; gap: 8px; font-size: 12px; }
+.provider-settings select { width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border, #303030); border-radius: 6px; background: var(--surface, #1d1d1d); color: inherit; font: inherit; }
+.provider-settings-models { grid-column: 1 / -1; font-size: 12px; }
+.provider-settings-models ul { margin: 8px 0; padding-left: 18px; max-height: 240px; overflow: auto; line-height: 1.8; }
+.provider-settings-models small { color: var(--muted, #8b8b8b); }
+.provider-settings-help { max-width: 68ch; }

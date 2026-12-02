@@ -128,8 +128,18 @@ export async function runAgent(
           pushReasoningDelta((c.text ?? c.delta) as string)
         }
       },
-      prepareStep: async ({ messages: currentMessages }) => {
+      prepareStep: async ({ messages: currentMessages, stepNumber }) => {
         if (opts.signal?.aborted) return undefined
+        if (opts.finalAnswerOnLastStep && (stepNumber >= budget - 1 || fullToolCalls.length >= (opts.maxToolCalls ?? Infinity))) {
+          return {
+            toolChoice: "none" as const,
+            activeTools: [],
+            messages: [...currentMessages, {
+              role: "system" as const,
+              content: "Finish now using the evidence and work already completed. No more tools are available for this response. Answer the user's actual question, cite available sources, and clearly state any missing evidence or unfinished work. Never invent findings or claim unperformed actions.",
+            }],
+          }
+        }
         if (stopForRepetition) {
           return {
             toolChoice: "none" as const,

@@ -1,6 +1,4 @@
 #!/usr/bin/env bun
-import os from "os"
-import path from "path"
 import chalk from "chalk"
 import open from "open"
 import { z } from "zod"
@@ -36,9 +34,9 @@ import {
 } from "../utils/tui"
 
 import { getSupercodeServerUrl } from "src/lib/load-env"
+import { TOKEN_FILE } from "../../lib/token-paths"
 const CLIENT_ID = process.env.GITHUB_CLIENT_ID
-export const CONFIG_DIR = path.join(os.homedir(), ".better-auth")
-export const TOKEN_FILE = path.join(CONFIG_DIR, "token.json")
+export { CONFIG_DIR, TOKEN_FILE } from "../../lib/token-paths"
 
 type AuthError = Record<string, unknown> | null | undefined
 

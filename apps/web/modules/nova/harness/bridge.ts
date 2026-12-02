@@ -1,6 +1,7 @@
 import { validateArguments } from "@super/agent-runtime"
 import { InteractionPending, type createDurableJournal } from "./durable"
-import { terminalHarnessUrl, streamHarnessChat, type HarnessChatMessage, type HarnessChatTool, type HarnessStreamEvent } from "./client"
+import { streamHarnessChat, type HarnessChatMessage, type HarnessChatTool, type HarnessStreamEvent } from "./client"
+import { fetchHarness } from "./request"
 import { multiplexEvents } from "./event-stream"
 
 const VERSION = "nova-cli-harness/1"
@@ -75,7 +76,7 @@ async function* streamBridge(input: BridgeInput, emit: (event: BridgeEvent) => P
   if (!input.token) throw new Error("A CLI session is required to authorize the original harness bridge")
   const imageBridge = prepareBridgeImages(input.messages)
   const headers = { Authorization: `Bearer ${input.token}`, "Content-Type": "application/json", Accept: "application/x-ndjson" }
-  const response = await fetch(`${terminalHarnessUrl()}/api/nova/harness/turn`, {
+  const response = await fetchHarness("/api/nova/harness/turn", {
     method: "POST", headers, signal: input.signal, cache: "no-store", redirect: "error",
     body: JSON.stringify({ version: VERSION, mode: input.mode, messages: prepareBridgeMessages(imageBridge.messages), tools: input.tools, budget: input.budget ?? 30 }),
   })
@@ -150,7 +151,7 @@ async function* streamBridge(input: BridgeInput, emit: (event: BridgeEvent) => P
       input.signal?.throwIfAborted()
       error = failure instanceof Error ? failure.message.slice(0, 1000) : "Handoff failed"
     }
-    const result = await fetch(`${terminalHarnessUrl()}/api/nova/harness/${encodeURIComponent(runId)}/reply`, {
+    const result = await fetchHarness(`/api/nova/harness/${encodeURIComponent(runId)}/reply`, {
       method: "POST", headers, body: JSON.stringify({ id, hash: event.hash, value: value ?? null, ...(error ? { error } : {}) }),
       signal: input.signal, cache: "no-store", redirect: "error",
     })
