@@ -3,6 +3,15 @@ import { describe, expect, test } from "bun:test"
 import { contrastingText, DEFAULT_CHAT_APPEARANCE, parseChatAppearance } from "./chat-appearance"
 
 describe("chat appearance", () => {
+  test("restores and bounds background adjustments", () => {
+    const appearance = parseChatAppearance(JSON.stringify({ effect: "image", brightness: 250, blur: -1, imageOpacity: 55, bottomFade: 30, overlayOpacity: 20, inputOpacity: 70 }))
+    expect(appearance).toMatchObject({ effect: "image", brightness: 200, blur: 0, imageOpacity: 55, bottomFade: 30, overlayOpacity: 20, inputOpacity: 70 })
+    expect(parseChatAppearance(JSON.stringify({ effect: "unknown", brightness: "100" }))).toEqual(DEFAULT_CHAT_APPEARANCE)
+  })
+  test("restores a selected bundled background and ignores unknown images", () => {
+    expect(parseChatAppearance(JSON.stringify({ image: "clouds" })).image).toBe("clouds")
+    expect(parseChatAppearance(JSON.stringify({ image: "https://example.com/image" })).image).toBeUndefined()
+  })
   test("uses defaults for missing or corrupt preferences", () => {
     for (const raw of [null, "bad json", "null", "42"]) {
       expect(parseChatAppearance(raw)).toEqual(DEFAULT_CHAT_APPEARANCE)

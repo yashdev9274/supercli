@@ -69,14 +69,14 @@ export function ChatAppearancePicker({ appearance, onChange }: {
         </div>
         <div className="mb-4 flex gap-2">
           {CHAT_APPEARANCE_PRESETS.map((preset) => (
-            <button key={preset.name} type="button" title={preset.name} aria-label={`${preset.name} color preset`} aria-pressed={appearance.background === preset.background && appearance.ascii === preset.ascii} onClick={() => onChange({ background: preset.background, ascii: preset.ascii, text: null })} style={{ backgroundColor: preset.background, color: preset.ascii }} className="flex size-9 items-center justify-center rounded-full border border-current/30 font-mono text-sm transition hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 aria-pressed:ring-ring aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover">
+            <button key={preset.name} type="button" title={preset.name} aria-label={`${preset.name} color preset`} aria-pressed={appearance.background === preset.background && appearance.ascii === preset.ascii} onClick={() => onChange({ ...appearance, background: preset.background, ascii: preset.ascii, text: null })} style={{ backgroundColor: preset.background, color: preset.ascii }} className="flex size-9 items-center justify-center rounded-full border border-current/30 font-mono text-sm transition hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 aria-pressed:ring-ring aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover">
               #
             </button>
           ))}
         </div>
+        <fieldset className="mb-4"><legend className="mb-2 text-xs text-muted-foreground">Background image</legend><div className="grid grid-cols-2 gap-2">{([{ id: "night", label: "Night sky", src: "/nova/ascii-night.webp" }, { id: "clouds", label: "Clouds", src: "/cloudy.png" }] as const).map((item) => <button key={item.id} type="button" aria-pressed={(appearance.image ?? "night") === item.id} onClick={() => onChange({ ...appearance, image: item.id })} className="overflow-hidden rounded-lg border border-white/10 text-left text-xs text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white aria-pressed:ring-2 aria-pressed:ring-white/60"><span aria-hidden="true" className="block h-16 bg-cover bg-center" style={{ backgroundImage: `url(${item.src})` }} /><span className="block px-2 py-1.5">{item.label}</span></button>)}</div></fieldset>
         <div className="space-y-3">
           <ColorPicker label="Background" value={appearance.background} onChange={(background) => onChange({ ...appearance, background })} />
-          <ColorPicker label="ASCII animation" value={appearance.ascii} onChange={(ascii) => onChange({ ...appearance, ascii })} />
           <ColorPicker label="Text" value={text} onChange={(color) => onChange({ ...appearance, text: color })} />
           <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
             <input type="checkbox" checked={appearance.text === null} onChange={(event) => onChange({ ...appearance, text: event.target.checked ? null : text })} className="size-3.5 accent-current" />
