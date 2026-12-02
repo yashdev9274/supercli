@@ -10,6 +10,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   typecheck:
     name: TypeScript Check
@@ -20,6 +23,7 @@ jobs:
         with:
           bun-version: 1.2.21
       - run: bun install --frozen-lockfile
+      - run: bun run db:generate:all
       - run: bun run typecheck
 
   lint:
@@ -31,6 +35,7 @@ jobs:
         with:
           bun-version: 1.2.21
       - run: bun install --frozen-lockfile
+      - run: bun run db:generate:all
       - run: bun run lint
 
   test:
@@ -42,8 +47,5 @@ jobs:
         with:
           bun-version: 1.2.21
       - run: bun install --frozen-lockfile
-      - run: bun run db:generate
-        env:
-          DATABASE_URL: postgresql://localhost:5432/supercode
-        continue-on-error: true
+      - run: bun run db:generate:all
       - run: bun test

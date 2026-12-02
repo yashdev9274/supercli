@@ -1,284 +1,80 @@
 # Contributing to Supercode
 
-Thank you for your interest in contributing! This guide will help you get the repo running locally and navigate the codebase.
+Thanks for helping improve Supercode. This repository contains several applications and shared packages; contributions to documentation, tests, accessibility, reliability, and all application areas are welcome.
 
-## Quick Start
+## Before you start
+
+- Small bug fixes, documentation, and focused maintenance changes are welcome directly as pull requests.
+- For a new application or provider, a large feature, an architectural change, a new service dependency, or a breaking change, open an issue first and agree on the approach with a maintainer before investing in implementation.
+- Search existing issues and pull requests for related work. Describe what you plan to do so others can coordinate with you. Do not include secrets or personal data in reports.
+- Report vulnerabilities privately using [the security policy](.github/SECURITY.md). Follow the [code of conduct](.github/CODE_OF_CONDUCT.md).
+
+## Setup
+
+The root pins Bun 1.2.21 in `package.json` and `.bun-version`; `.node-version` specifies Node 22. Some applications have additional requirements: check their own README and CI workflow. In particular, Nova Desktop's preview workflow currently uses Bun 1.4.5, and Nova Agent documents Node 24 or newer. Native macOS applications require Xcode.
+
+For dashboard development:
 
 ```bash
-# 1. Prerequisites: Git, Bun 1.2+, Docker Desktop (recommended)
 git clone https://github.com/yashdev9274/supercli.git
 cd supercli
-
-# 2. Install dependencies (Bun is pinned to v1.2.21 — run via bunx if needed)
 bun install
-
-# 3. Set up environment
+bun run db:generate:all
 cp apps/web/.env.example apps/web/.env.local
-
-# 4. Start PostgreSQL (Docker) — or use any PostgreSQL provider
+# Set DATABASE_URL and the authentication settings in apps/web/.env.local.
 docker compose up -d
-
-# 5. Run database migrations
 bun run db:migrate
-
-# 6. Start the dashboard
 bun run dev:web
-# → http://localhost:3003
 ```
 
-## Prerequisites
+The dashboard runs at http://localhost:3003. Docker supplies local PostgreSQL; an existing PostgreSQL instance also works. Configure GitHub OAuth and other credentials only for the features you need. The web development command also runs generation and migration. Never commit `.env.local` or real credentials.
 
-| Tool | Version | Purpose |
-|------|---------|---------|
-| [Bun](https://bun.sh) | 1.2.21 (pinned) | Runtime & package manager |
-| [Docker Desktop](https://docker.com) | Latest | Local PostgreSQL (optional) |
-| Git | Any | Version control |
+The postinstall script attempts to generate database clients but logs failures as warnings. Run `bun run db:generate:all` explicitly after installation and after schema changes so failures are visible. Dashboard migrations use the web environment; for terminal migrations configure `DATABASE_URL_TERMINAL` and run `bun run --cwd packages/db-terminal db:migrate`.
 
-The project's `packageManager` field in `package.json` pins Bun to 1.2.21. Bun automatically uses the right version when installed via the official installer.
+## Find your application
 
-If you use an external PostgreSQL provider (Neon, Supabase, Railway), skip Docker and set your `DATABASE_URL` in `apps/web/.env.local`.
+Commands are run from the repository root. The table identifies directories in this checkout, not a promise that every application is production-ready. Consult the linked README or package scripts for prerequisites and current limitations.
 
-## Project Structure
+| Area | Directory | Start or build | Focused checks / details |
+| --- | --- | --- | --- |
+| Dashboard and Nova Web | `apps/web` | `bun run dev:web` | `bun run --cwd apps/web typecheck`; `bun run --cwd apps/web lint` |
+| CLI agent and server | `apps/supercode-cli/server` | `bun run supercode` or `bun run dev:terminal-server` | `bun test path/to/file.test.ts`; [server README](apps/supercode-cli/server/README.md) |
+| Terminal web client | `apps/supercode-cli/client` | `bun run dev:terminal` | `bun run --cwd apps/supercode-cli/client typecheck`; [client README](apps/supercode-cli/client/README.md) |
+| Nova Desktop | `apps/nova-desktop` | `bun run --cwd apps/nova-desktop tauri dev` | [Desktop README](apps/nova-desktop/README.md); desktop preview CI includes native and sidecar checks |
+| Supercode Desktop | `apps/supercode-desktop` | Generate the Xcode project as described in its README | [Desktop README](apps/supercode-desktop/README.md); macOS/Xcode required |
+| Jarvis | `apps/jarvis` | Build the Jarvis Xcode scheme | [Jarvis README](apps/jarvis/ReadMe.md); macOS/Xcode required |
+| Nova Agent | `apps/nova-agent` | `bun run --cwd apps/nova-agent dev` | `bun run --cwd apps/nova-agent test`; [agent README](apps/nova-agent/README.md) |
+| API | `apps/api` | `bun run dev:api` | `bun run --cwd apps/api typecheck` |
+| Docs site | `apps/docs` | `bun run dev:docs` | `bun run --cwd apps/docs typecheck` |
+| Marketplace | `apps/marketplace` | `bun run dev:marketplace` | `bun run --cwd apps/marketplace typecheck`; [README](apps/marketplace/README.md) |
+| Superdesign | `apps/superdesign` | `bun run dev:superdesign` | `bun run --cwd apps/superdesign typecheck` |
 
-```
-supercli/
-├── apps/
-│   ├── web/                          # Dashboard → supercli.com
-│   ├── docs/                         # MDX documentation site
-│   ├── supercode-cli/
-│   │   ├── client/                   # Terminal web UI
-│   │   └── server/                   # AI CLI agent (published as `supercode`)
-│   ├── api/                          # Shared API server (scaffolded)
-│   └── video/                        # Remotion video generation
-├── packages/
-│   ├── db/                           # Prisma schema + client (dashboard)
-│   ├── db-terminal/                  # Prisma schema + client (terminal CLI)
-│   ├── auth/                         # Better-Auth configuration
-│   ├── ui/                           # Shared UI components
-│   ├── sdk/                          # Internal SDK
-│   ├── claude-sdk/                   # Claude/Antrop provider wrapper
-│   ├── embeddings-sdk/               # Embeddings provider wrapper
-│   └── skills/                       # Shared AI agent skills
-├── scripts/
-│   ├── postinstall.ts                # Runs after bun install
-│   └── setup.ts                      # Automated setup wizard
-└── package.json                      # Root workspace config
-```
+`packages/` contains shared code: agent, provider, Codex and Nova runtimes; auth, billing, secrets and WhatsApp integrations; dashboard, design and UI components; SDKs and skills; and the `db`, `db-terminal` and `superdesign-db` database packages. Check each package's `package.json` and README where present before changing its public interface. Changes to shared packages can affect several applications.
 
-## Available Scripts
-
-Run from the **repo root** unless noted.
-
-### Development
-
-| Command | What it starts |
-|---------|---------------|
-| `bun run dev` | All dev servers (Turborepo) |
-| `bun run dev:web` | Dashboard and Nova Web (port 3003) |
-| `bun run dev:docs` | Docs site (port 3001) |
-| `bun run dev:terminal` | Terminal web client |
-| `bun run dev:terminal-server` | CLI agent dev loop |
-| `bun run dev:api` | API server |
-| `bun run dev:video` | Remotion studio |
-| `bun run supercode` | Run the CLI in dev mode |
-
-### Quality
-
-| Command | What it checks |
-|---------|---------------|
-| `bun run check` | lint + typecheck + test (mirrors CI) |
-| `bun run lint` | ESLint across all packages |
-| `bun run typecheck` | TypeScript type checking |
-| `bun test` | Run all tests |
-
-### Database
-
-| Command | What it does |
-|---------|-------------|
-| `bun run db:generate` | Generate Prisma client (dashboard) |
-| `bun run db:migrate` | Deploy migrations (dashboard) |
-| `bun run db:generate:terminal` | Generate Prisma client (terminal) |
-| `bun run db:studio:terminal` | Open Prisma Studio (terminal) |
-
-Create migrations from the package directory:
+## Checks
 
 ```bash
-cd packages/db
-bunx prisma migrate dev --name your_migration_name
-cd -
+bun run db:generate:all       # generate the dashboard and terminal Prisma clients
+bun test path/to/file.test.ts # focused Bun test
+bun run lint                 # workspace lint scripts
+bun run typecheck            # workspace typecheck scripts
+bun test                     # root Bun test discovery
 ```
 
-The terminal CLI has its **own** database schema under `packages/db-terminal/`.
+`bun run check` runs lint, typecheck and root Bun test discovery sequentially. CI runs these as separate jobs and explicitly generates both Prisma clients. Turbo runs scripts only where workspaces define them; some lint and typecheck scripts are currently placeholders. Passing these commands therefore does not mean every application, native target, or integration was checked. Run the relevant application-specific checks as well, and state any limitations in the PR. Desktop workflows run additional platform-specific checks.
 
-## Environment Variables
+When modifying `packages/db/prisma/schema.prisma` or `packages/db-terminal/prisma/schema.prisma`, create and review the appropriate migration and regenerate the corresponding client. Do not run a migration against a database you do not intend to change.
 
-Copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the values.
+## Pull requests
 
-The template is annotated with dependency tiers:
-- **🔴 Required** — app won't start without it
-- **🟡 Required for feature** — needed for auth, AI, etc.
-- **⚪ Optional** — skip if you don't need the feature
+1. Create a descriptive branch, for example `fix/terminal-auth` or `docs/desktop-setup`.
+2. Keep the change focused. Add tests for meaningful behavior and update documentation when the workflow or interface changes.
+3. Run the relevant checks. In the PR, list the actual commands and results and explain any checks you could not run.
+4. Link the issue or discussion, describe the problem and solution, and include before/after screenshots for UI changes or a short recording when interaction or motion matters.
+5. Respond to review feedback. Maintainers may ask to narrow a change, request more evidence, or close work that does not fit the project's direction; an early issue helps avoid wasted effort.
 
-Example for local development:
+Use the existing code style and conventions in the area you change. Conventional commits such as `fix(cli): handle expired sessions` are encouraged. Do not commit generated secrets or unrelated changes.
 
-```env
-DATABASE_URL="postgresql://postgres:postgres@localhost:5432/postgres"
-BETTER_AUTH_SECRET="your-secret"          # openssl rand -hex 32
-BETTER_AUTH_URL="http://localhost:3003"
-GITHUB_CLIENT_ID="your-github-client-id"  # from github.com/settings/developers
-GITHUB_CLIENT_SECRET="your-github-secret"
-```
+## Maintainers
 
-## Development Workflow
-
-### 1. Pick an Issue
-
-Check [open issues](https://github.com/yashdev9274/supercli/issues) — good first issues are tagged. Comment to let others know you're working on it.
-
-### 2. Create a Branch
-
-```bash
-git checkout -b feat/your-feature-name
-```
-
-Branch naming:
-- `feat/` — new features
-- `fix/` — bug fixes
-- `docs/` — documentation
-- `refactor/` — code refactoring
-
-### 3. Make Changes
-
-- Follow the code style (see below)
-- Add tests for new functionality
-- Keep changes scoped to the issue
-
-### 4. Run Checks
-
-```bash
-bun run check
-```
-
-This runs linting, TypeScript checks, and tests — same checks as CI.
-
-### 5. Commit
-
-```bash
-git add .
-git commit -m "feat(scope): concise description"
-```
-
-Format: `<type>(<scope>): <subject>`
-
-Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`
-
-### 6. Push and Create a PR
-
-```bash
-git push origin feat/your-feature-name
-```
-
-PR requirements:
-- Clear description of changes
-- Reference related issues
-- Pass all CI checks
-- Screenshots for UI changes
-
-## Code Style
-
-- **No semicolons** at end of statements
-- **Double quotes** for strings
-- **2-space indentation**
-- **Trailing commas** in multi-line objects/arrays
-
-### Imports (grouped by category)
-
-```typescript
-import { useState } from "react"
-import { useRouter } from "next/navigation"
-
-import { useQuery } from "@tanstack/react-query"
-import { z } from "zod"
-
-import { Button } from "@/components/ui/button"
-import { auth } from "@super/auth"
-
-import { LocalComponent } from "./local-component"
-```
-
-### Components
-
-- **Server Components by default** (Next.js App Router)
-- `'use client'` only when hooks or browser APIs are needed
-- Destructure props in function parameters
-- Use `cn()` from `@/lib/utils` for conditional Tailwind classes
-- Follow CVA (class-variance-authority) pattern for variants
-
-### Naming
-
-| Type | Convention | Example |
-|------|-----------|---------|
-| Components | PascalCase | `Button.tsx` |
-| Non-component files | kebab-case | `utils.ts` |
-| Functions | camelCase | `getSession` |
-| Types/Interfaces | PascalCase | `UserSession` |
-| Constants | UPPER_SNAKE_CASE | `MAX_RETRIES` |
-
-## Database Changes
-
-Both databases share one PostgreSQL instance but have separate schemas.
-
-### Dashboard Schema (`packages/db/`)
-
-```bash
-cd packages/db
-# Edit prisma/schema.prisma
-bunx prisma migrate dev --name your_migration_name
-bun run db:generate
-cd -
-```
-
-### Terminal Schema (`packages/db-terminal/`)
-
-```bash
-cd packages/db-terminal
-# Edit prisma/schema.prisma
-bunx prisma migrate dev --name your_migration_name
-bun run db:generate
-cd -
-```
-
-## Testing
-
-Uses Bun's built-in test runner. Test files use `.test.ts` convention and sit next to the code they test.
-
-```bash
-# Run all tests
-bun test
-
-# Single file
-bun test path/to/file.test.ts
-
-# Watch mode
-bun test --watch
-```
-
-```typescript
-import { test, expect, describe } from "bun:test"
-
-describe("my feature", () => {
-  test("works correctly", () => {
-    expect(1 + 1).toBe(2)
-  })
-})
-```
-
-## Need Help?
-
-- Open a [GitHub issue](https://github.com/yashdev9274/supercli/issues)
-- Ask in existing discussions
-- Tag maintainers on your PR
-
----
-
-Thank you for contributing!
+See [the maintainer playbook](.github/MAINTAINING.md) for triage, review, ownership, CI and release practices. For help, use an existing issue or [Discussions](https://github.com/yashdev9274/supercli/discussions).

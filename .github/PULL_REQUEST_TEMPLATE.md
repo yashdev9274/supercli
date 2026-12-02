@@ -1,8 +1,8 @@
 ## Description
 
-Please include a summary of the change and which issue is fixed.
+Describe the problem, the change, and its effect on users or contributors. For non-trivial changes, link the issue or discussion where the approach was agreed.
 
-Fixes #(issue)
+Related issue: #
 
 ## Type of change
 
@@ -14,17 +14,14 @@ Fixes #(issue)
 
 ## How Has This Been Tested?
 
-Please describe the tests that you ran to verify your changes.
+List the commands you ran and their results, including focused tests. Explain any checks you could not run and why. For UI changes, add before/after screenshots; include a recording for motion or interaction changes.
 
-- [ ] `bun test` passes
-- [ ] `bun run typecheck` passes
-- [ ] `bun run lint` passes (if applicable)
+- [ ] Relevant tests and checks are described above
 
 ## Checklist:
 
 - [ ] My code follows the project's style guidelines
 - [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I have made corresponding changes to the documentation
+- [ ] I have updated documentation where needed
 - [ ] My changes generate no new warnings
-- [ ] I have added tests that prove my fix is effective or that my feature works
+- [ ] I have added appropriate tests or explained why they are not needed

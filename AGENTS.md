@@ -12,7 +12,7 @@ bun run typecheck    # Run TypeScript checks across all packages
 # Individual app/package commands
 bun run dev:web      # Start only web app (Next.js)
 bun run dev:api      # Start only API app
-bun run dev:cli      # Start only CLI app
+bun run supercode    # Run the CLI from source
 
 # Package-specific commands (run from package directory)
 cd packages/db && bun run db:generate    # Generate Prisma client
@@ -92,18 +92,10 @@ bun test --watch
 
 ### Monorepo Structure
 ```
-apps/
-  web/           # Next.js 16 web app (main)
-  api/           # API app (scaffolded)
-  supercode-cli/ # CLI app (scaffolded)
-packages/
-  db/            # Prisma database client
-  auth/          # Better-Auth authentication
-  secrets/       # Infisical secrets wrapper (@super/secrets)
-  ui/            # Shared UI components (empty)
-  sdk/           # SDK package (empty)
-  config/        # Shared config (empty)
-  dashboard/     # Dashboard components
+apps/             # Web, CLI, desktop, docs, API, and other applications
+packages/         # Shared runtimes, database clients, SDKs, and components
+
+See CONTRIBUTING.md for the application and package inventory.
 ```
 
 ### Environment Variables
@@ -123,7 +115,7 @@ packages/
 - Run: `bun run lint` (from root) or `bun run lint` (from web directory)
 
 ### Git
-- Branch naming: `supercli-#<issue-number>`
+- Use a descriptive branch name, such as `fix/short-description` or `feat/short-description`
 - No pre-commit hooks configured yet
 
 ## Key Dependencies
