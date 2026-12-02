@@ -118,3 +118,8 @@ cortex-sdk.md
 
 # local dev plan
 docs
+
+# Nova Desktop generated build artifacts
+/apps/nova-desktop/src-tauri/target/
+/apps/nova-desktop/src-tauri/gen/
+/apps/nova-desktop/src-tauri/binaries/
