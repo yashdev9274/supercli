@@ -165,5 +165,5 @@ export function spawnCodex(profile: string, cwd: string, mode: CodexProfileMode 
   for (const key of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG"]) {
     if (process.env[key]) env[key] = process.env[key]
   }
-  return new StdioCodex(spawn("codex", codexLaunchArgs(mode), { cwd, env, stdio: ["pipe", "pipe", "pipe"], shell: false, detached: process.platform !== "win32", windowsHide: true }), 30_000, true)
+  return new StdioCodex(spawn(process.env.NOVA_CODEX_EXECUTABLE || "codex", codexLaunchArgs(mode), { cwd, env, stdio: ["pipe", "pipe", "pipe"], shell: false, detached: process.platform !== "win32", windowsHide: true }), 30_000, true)
 }

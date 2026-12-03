@@ -27,7 +27,7 @@ export function NovaLogin() {
       })
     } catch (signInError) {
       console.error("Nova sign in error:", signInError)
-      setError("Could not connect to the Supercode authentication server.")
+      setError(signInError instanceof Error ? signInError.message : "Could not connect to the Supercode authentication server.")
       setIsLoading(false)
     }
   }

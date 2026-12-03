@@ -1,3 +1,4 @@
+import { novaClientPlatform } from "@super/nova/client-platform"
 import { z } from "zod"
 
 import type { LocalAttachment } from "@/modules/nova/attachments/contracts"
@@ -130,6 +131,7 @@ export class GitWorkspaceClient {
     return `nova:git-pairing:${this.userId}`
   }
   get connected() {
+    if (novaClientPlatform()) return true
     return Boolean(
       this.pairing && Date.parse(this.pairing.expiresAt) > Date.now(),
     )
@@ -188,6 +190,13 @@ export class GitWorkspaceClient {
   }
 
   async request<T>(path: string, input: unknown): Promise<T> {
+    const platform = novaClientPlatform()
+    if (platform) {
+      const response = await platform.workspaceRequest(path, input)
+      const payload = await response.json()
+      if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "Local workspace unavailable")
+      return payload as T
+    }
     if (!this.connected || !this.pairing)
       throw new Error(
         "Pair the local workspace companion before continuing. Your worktree has not been changed.",

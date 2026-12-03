@@ -14,6 +14,8 @@ import {
   X,
 } from "lucide-react"
 
+import { openNovaExternal } from "@super/nova/client-platform"
+
 import { cn } from "@/lib/utils"
 import { requestJson } from "@/modules/nova-web/api"
 import type { ConnectorStatus } from "@/modules/nova-web/types"
@@ -172,7 +174,8 @@ export function ConnectionsView({
         },
       )
       if (result.redirectUrl) {
-        window.location.href = result.redirectUrl
+        await openNovaExternal(result.redirectUrl)
+        setBusySlug(null)
         return
       }
       if (result.connectedAccountId && !result.error) {

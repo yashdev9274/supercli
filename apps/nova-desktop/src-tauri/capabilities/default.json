@@ -1,7 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "main-window",
-  "description": "Core window access for Nova",
-  "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-show", "core:window:allow-set-focus"]
+  "identifier": "nova-main",
+  "description": "Only the authenticated local Nova window can request native dialogs and HTTPS links.",
+  "webviews": [
+    "main"
+  ],
+  "local": false,
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:47831/*"
+    ]
+  },
+  "permissions": [
+    "allow-choose-folder",
+    "allow-open-external",
+    "allow-capture-screen",
+    "allow-start-local-codex"
+  ]
 }

@@ -1,5 +1,5 @@
-dist/
 node_modules/
+dist/
 src-tauri/target/
-src-tauri/gen/
 src-tauri/binaries/
+src-tauri/native/

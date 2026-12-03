@@ -1,6 +1,6 @@
 [package]
 name = "nova-desktop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [build-dependencies]
@@ -8,10 +8,12 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
-tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
-tauri-plugin-deep-link = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+url = "2"
 getrandom = "0.3"
-keyring = { version = "=3.6.3", features = ["apple-native", "windows-native"] }
+base64 = "0.22"
+rfd = "0.17"
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
+tauri-plugin-single-instance = "=2.5.5"

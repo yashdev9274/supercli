@@ -1,4 +1,8 @@
+import { novaClientPlatform } from "@super/nova/client-platform"
+
 export async function captureScreen(): Promise<File> {
+  const native = novaClientPlatform()?.captureScreen
+  if (native) return native()
   if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Screen capture is unavailable in this browser")
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
   const video = document.createElement("video")

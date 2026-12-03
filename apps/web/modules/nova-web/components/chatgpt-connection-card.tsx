@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
+import { novaClientPlatform } from "@super/nova/client-platform"
+
 import { isLocalNova, LocalCodexClient, type LocalCodexStatus } from "@/modules/nova-web/codex-local"
 
 type Message = { role: "user" | "assistant"; content: string }
@@ -12,6 +14,7 @@ const browserOrigin = () => window.location.origin
 const serverOrigin = () => null
 
 export function ChatGPTConnectionCard() {
+  const bundled = Boolean(novaClientPlatform()?.connectLocalCodex)
   const origin = useSyncExternalStore(subscribeOrigin, browserOrigin, serverOrigin)
   const [port, setPort] = useState("43127")
   const [code, setCode] = useState("")
@@ -72,8 +75,10 @@ export function ChatGPTConnectionCard() {
 
   async function pair() {
     if (!origin || !confirmed) return
-    const next = new LocalCodexClient(Number(port), origin)
-    await next.pair(code)
+    const native = novaClientPlatform()?.connectLocalCodex
+    const connection = native ? await native() : { port: Number(port), code }
+    const next = new LocalCodexClient(connection.port, origin)
+    await next.pair(connection.code)
     setCode("")
     clientRef.current = next
     setClient(next)
@@ -129,6 +134,7 @@ export function ChatGPTConnectionCard() {
         <p className="mt-3 text-[12px] text-[#a1a1aa]">The local companion is available only in locally hosted Nova. For a backend-held login without a companion, use Connect Codex above.</p>
       ) : !client ? (
         <div className="mt-4 space-y-3 text-[12px]">
+          {bundled ? <p>Choose a workspace to use the bundled Codex runtime with a separate Nova login.</p> : <>
           <p>Install the Codex CLI and run <code>codex login</code> if needed, then run this in your workspace:</p>
           <code className="block overflow-x-auto rounded bg-black/20 p-2">supercode nova connect --origin {origin}</code>
           <p className="text-[#a1a1aa]">Uses CODEX_HOME or ~/.codex by default. For a separate Nova account, add <code>--profile isolated</code>. Restart the companion to get a fresh code after a reload or disconnect. Pairing expires after one hour.</p>
@@ -136,8 +142,9 @@ export function ChatGPTConnectionCard() {
             <label>Port<input aria-label="Companion port" type="number" min={1024} max={65535} value={port} onChange={(event) => setPort(event.target.value)} className="ml-2 w-24 rounded border border-white/[0.08] bg-black/20 p-2" /></label>
             <label>Pairing code<input aria-label="Pairing code" type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} className="ml-2 rounded border border-white/[0.08] bg-black/20 p-2" /></label>
           </div>
+          </>}
           <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />Allow this Nova tab to control local Codex and read the companion’s selected workspace.</label>
-          <button type="button" disabled={busy || !confirmed || !code} onClick={() => void action(pair)} className={buttonClass}>Detect & pair local Codex</button>
+          <button type="button" disabled={busy || !confirmed || (!bundled && !code)} onClick={() => void action(pair)} className={buttonClass}>Detect & pair local Codex</button>
         </div>
       ) : (
         <div className="mt-4 space-y-3 text-[12px]">
