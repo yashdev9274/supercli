@@ -2,7 +2,7 @@ import { realpath, stat } from "node:fs/promises"
 import { isAbsolute } from "node:path"
 import { randomUUID } from "node:crypto"
 import { workspacePatchChangesSchema } from "@super/nova/workspace-patch"
-import { desktopBindingResultSchema, desktopBindInputSchema, desktopEditInputSchema, desktopFilePathSchema, desktopIdSchema, desktopPublishInputSchema, desktopSourceSchema, desktopWorktreeContextSchema, type DesktopBinding, type DesktopEditPreview, type DesktopSource } from "@super/nova/desktop"
+import { desktopBindingResultSchema, desktopBindInputSchema, desktopEditInputSchema, desktopFilePathSchema, desktopIdSchema, desktopPublishInputSchema, desktopWorktreeContextSchema, type DesktopBinding, type DesktopEditPreview } from "@super/nova/desktop"
 
 import { desktopApi, type DesktopApiOptions } from "./desktop-api"
 import { desktopAuth } from "./desktop-auth"
@@ -53,6 +53,18 @@ export function createDesktopWorkspaces(options: DesktopApiOptions & { home?: st
   return {
     clear() { roots.clear(); edits.clear(); publications.clear(); patches.clear() },
     access: requiredWorkspace,
+    async agentFiles(sessionId: string, workspaceId: string) {
+      const workspace = await requiredWorkspace(sessionId)
+      if (workspace.id !== workspaceId) throw new Error("Workspace identity changed")
+      return engine().files(workspace.id)
+    },
+    async agentRead(sessionId: string, workspaceId: string, path: string) {
+      desktopFilePathSchema.parse(path)
+      const workspace = await requiredWorkspace(sessionId)
+      if (workspace.id !== workspaceId) throw new Error("Workspace identity changed")
+      const text = await engine().read(workspace.id, path)
+      return text
+    },
     async previewPatch(value: { sessionId: string; changes: unknown }) {
       const changes = workspacePatchChangesSchema.parse(value.changes)
       const token = await patchToken()
@@ -184,23 +196,10 @@ export function createDesktopWorkspaces(options: DesktopApiOptions & { home?: st
       const workspace = await localWorkspace(sessionId)
       if (!workspace) return {}
       const git = engine()
-      // Keep the path index complete within its contract; never silently omit paths.
-      const paths = await git.files(workspace.id, 4000)
+      // A bounded preview only; list_files discovers the full workspace on demand.
+      const paths = (await git.files(workspace.id)).slice(0, 4000)
       const localWorktree = desktopWorktreeContextSchema.parse({ sourceRef: workspace.sourceRef, baseSha: workspace.baseSha, paths })
-      const words = content.toLowerCase().split(/[^a-z0-9_./-]+/).filter((word) => word.length > 2)
-      const candidates = paths.filter((path) => path.length <= 200).map((path) => ({
-        path,
-        score: words.reduce((score, word) => score + (path.toLowerCase().includes(word) ? 10 : 0), 0) + (/^(README\.md|package\.json|Cargo\.toml)$/i.test(path) ? 3 : 0),
-      })).sort((a, b) => b.score - a.score || a.path.localeCompare(b.path)).slice(0, 24)
-      const localAttachments: DesktopSource[] = []
-      for (const { path } of candidates) {
-        if (localAttachments.length === 8) break
-        const text = await git.read(workspace.id, path)
-        const size = Buffer.byteLength(text)
-        if (!text.trim() || text.length > 32_000 || size > 32_000) continue
-        localAttachments.push(desktopSourceSchema.parse({ id: `source-${localAttachments.length}`, kind: "text", name: path, mediaType: "text/plain", size, text }))
-      }
-      return { localWorktree, localAttachments }
+      return { localWorktree, localAttachments: [] }
     },
   }
 }

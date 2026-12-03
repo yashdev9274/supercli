@@ -118,6 +118,7 @@ function humanizeStatus(message: string): string | null {
   const raw = message.trim()
   if (!raw) return null
   const lower = raw.toLowerCase()
+  if (lower === "cli harness running") return null
 
   if (lower === "request accepted" || lower === "accepted") return "Accepted request"
   if (lower.includes("plan_gate") || lower.includes("plan limits")) return "Checking plan limits"

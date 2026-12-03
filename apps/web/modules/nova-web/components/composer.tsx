@@ -12,6 +12,7 @@ import {
   File,
   FileText,
   Image as ImageIcon,
+  Monitor,
   Plus,
   Search,
   X,
@@ -24,6 +25,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal
 import { MACHINE_SIZES, isPremiumMachineSize, machineSizeLabel, machineSizeSchema } from "@/modules/nova/sandbox/machine-sizes"
 import { useMachineSettings } from "@/modules/nova-web/machine-settings"
 import { imageDataUrl, type LocalAttachment } from "@/modules/nova/attachments/contracts"
+import { captureScreen } from "@/modules/nova-web/screen-capture"
 import type { NovaReference, ReferenceKind } from "@/modules/nova/references/contracts"
 import {
   filesFromClipboard,
@@ -166,6 +168,7 @@ export function Composer({
   const activeIndex = Math.max(0, Math.min(mention?.activeIndex ?? 0, optionCount - 1))
   const canSend = (value.trim().length > 0 || localFiles.length > 0) && !disabled && !streaming && !localFileBusy
   const slashCommands = [
+    { name: "/computer-use", description: "Use this computer to complete a task" },
     { name: "/eve", description: "Run a read-only task in the background" },
     { name: "/eve-resume", description: "Resume observing a background run" },
   ].filter((command) => /^\/[a-z-]*$/i.test(value.trim()) && command.name.startsWith(value.trim().toLowerCase()))
@@ -235,6 +238,17 @@ export function Composer({
     if (edit.value !== value) onChange(edit.value)
   }
 
+
+  async function handleCaptureScreen() {
+    try {
+      setLocalFileError(null)
+      const file = await captureScreen()
+      await ingestLocalFiles([file], "picker")
+    } catch (error) {
+      if (error instanceof Error && error.name === "NotAllowedError") return
+      setLocalFileError(error instanceof Error ? error.message : "Could not capture the screen")
+    }
+  }
 
   async function ingestLocalFiles(picked: File[], source: "picker" | "paste" | "drop") {
     if (!localFilesEnabled || !onLocalFilesChange || picked.length === 0) return
@@ -616,6 +630,9 @@ export function Composer({
                 <File className="size-3.5 text-[#2dd4bf]" />Files, photos, documents
               </DropdownMenuItem>
             ) : null}
+            {localFilesEnabled ? <DropdownMenuItem onSelect={() => void handleCaptureScreen()}>
+              <Monitor className="size-3.5 text-[#2dd4bf]" />Capture screen
+            </DropdownMenuItem> : null}
             {referencesEnabled ? (
               <DropdownMenuItem onSelect={openMention}>
                 <AtSign className="size-3.5" />Mention @

@@ -7,7 +7,10 @@ declare module "bun:test" {
   type TestFn = () => void | Promise<void>
 
   export const describe: (name: string, fn: () => void | Promise<void>) => void
-  export const test: (name: string, fn?: TestFn) => void
+  export const test: {
+    (name: string, fn?: TestFn, timeout?: number): void
+    skipIf(condition: boolean): (name: string, fn?: TestFn, timeout?: number) => void
+  }
   export const it: (name: string, fn?: TestFn) => void
   // Loosely-typed expect so any matcher in any test file resolves.
   // Tests still rely on runtime behavior — this is purely a TS shim.

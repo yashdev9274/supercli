@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { isAbsolute } from "node:path"
 import { z } from "zod"
 import { NovaWorkspaceGit } from "./git"
+import { LocalComputer } from "../cua/computer"
 
 const MAX_BODY = 2 * 1024 * 1024
 const SESSION_MS = 60 * 60 * 1000
@@ -173,6 +174,7 @@ export function startWorkspaceCompanion(options: {
   let attempts = 0
   let windowStart = Date.now()
   const sessions = new Map<string, { origin: string; expiresAt: number }>()
+  const computer = new LocalComputer()
   let boundPort = port
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -234,6 +236,10 @@ export function startWorkspaceCompanion(options: {
       }
       try {
         switch (url.pathname) {
+          case "/computer/status": return reply(computer.status())
+          case "/computer/enable": return reply(await computer.enable())
+          case "/computer/disable": return reply(await computer.disable())
+          case "/computer/call": return reply(await computer.call(body))
           case "/projects": z.object({}).strict().parse(body); return reply({ projects: await service.listProjects() })
           case "/lookup": return reply({ workspace: await service.lookup(z.object({ threadId: id }).strict().parse(body).threadId) })
           case "/clone": {
@@ -272,6 +278,7 @@ export function startWorkspaceCompanion(options: {
         }
       } catch (error) {
         if (error instanceof z.ZodError) return reply({ error: "Invalid request" }, 400)
+        if (url.pathname.startsWith("/computer/")) return reply({ error: "Computer connection failed. Check Cua Driver installation, permissions, and whether computer use is enabled." }, 409)
         return reply({ error: error instanceof Error && SAFE_WORKSPACE_ERRORS.has(error.message) ? error.message : "Workspace operation failed" }, 409)
       }
     },
@@ -280,5 +287,5 @@ export function startWorkspaceCompanion(options: {
     },
   })
   boundPort = server.port!
-  return { server, code, stop() { sessions.clear(); codeUsed = true; server.stop(true) } }
+  return { server, code, stop() { void computer.disable(); sessions.clear(); codeUsed = true; server.stop(true) } }
 }

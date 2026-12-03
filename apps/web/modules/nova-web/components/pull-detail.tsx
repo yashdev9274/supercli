@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Loader2 } from "lucide-react"
+import { ArrowLeft, Code2, FileDiff, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -37,6 +37,25 @@ function hasCompletedReview(review: {
     return false
   }
   return true
+}
+
+function githubPullUrl(
+  fullName: string | undefined,
+  prNumber: number | undefined,
+): string | null {
+  if (!fullName || !prNumber || !Number.isInteger(prNumber) || prNumber < 1) {
+    return null
+  }
+
+  const parts = fullName.split("/")
+  if (
+    parts.length !== 2
+    || parts.some((part) => !part || part === "." || part === ".." || !/^[\w.-]+$/.test(part))
+  ) {
+    return null
+  }
+
+  return `https://github.com/${parts.map(encodeURIComponent).join("/")}/pull/${prNumber}`
 }
 
 export function PullDetailView({
@@ -115,6 +134,7 @@ export function PullDetailView({
       || stalePending
       || !review.review?.trim()
     )
+  const pullUrl = githubPullUrl(review?.repository.fullName, review?.prNumber)
 
   if (!isLoading && !review) {
     return (
@@ -143,15 +163,41 @@ export function PullDetailView({
           Pulls
         </button>
         {isLoading ? (
-          <span className="flex items-center gap-1.5 text-[12px] text-[#85858e]">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] text-[#85858e]">
             <Loader2 className="size-3.5 animate-spin" />
             Loading review…
           </span>
         ) : (
-          <span className="truncate text-[12px] text-[#a0a0a0]">
+          <span className="min-w-0 flex-1 truncate text-[12px] text-[#a0a0a0]">
             {review?.repository.fullName}#{review?.prNumber}
           </span>
         )}
+        {pullUrl ? (
+          <div className="flex shrink-0 items-center gap-1">
+            <a
+              href={pullUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open pull request on GitHub (opens in a new tab)"
+              title="Open pull request on GitHub"
+              className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[#a0a0a0] transition hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/40"
+            >
+              <Code2 aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">Code</span>
+            </a>
+            <a
+              href={`${pullUrl}/files`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open changed files on GitHub (opens in a new tab)"
+              title="Open changed files on GitHub"
+              className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[#a0a0a0] transition hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/40"
+            >
+              <FileDiff aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">Files</span>
+            </a>
+          </div>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">
         <PrWorkspace

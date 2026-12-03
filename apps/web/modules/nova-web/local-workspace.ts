@@ -376,6 +376,12 @@ export function setVirtualProjectIndex(input: {
   paths: string[]
   repositoryFullName?: string | null
 } | null) {
+  // A folder handle belongs to its project, not to whichever thread was last open.
+  if (memoryState && memoryState.projectId !== input?.projectId) {
+    memoryState = null
+    memoryHandle = null
+    pathHandleCache = new Map()
+  }
   virtualProject = input
     ? {
         projectId: input.projectId,

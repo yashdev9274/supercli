@@ -9,6 +9,8 @@ import { desktopTurns } from "./desktop-turns"
 import { desktopLocalTasks } from "./desktop-local-tasks"
 import { desktopLocalApprovals } from "./desktop-local-approvals"
 import { desktopPreferences } from "./desktop-preferences"
+import { desktopComputer } from "./cua/desktop-computer"
+import { desktopComputerLink } from "./cua/computer-link"
 
 const PROTOCOL_VERSION = DESKTOP_PROTOCOL_VERSION
 
@@ -50,7 +52,7 @@ export async function startDesktopService(secret: string, options: { listSession
       reply(200, { credential: desktopAuth.credential() })
       return
     }
-    if (request.method === "POST" && ["/graphql", "/projects/grant", "/local-tasks/preview", "/local-tasks/start", "/preferences/import-preview"].includes(request.url ?? "")) {
+    if (request.method === "POST" && ["/graphql", "/projects/grant", "/local-tasks/preview", "/local-tasks/start", "/preferences/import-preview", "/computer/link-preview", "/computer/link-approve"].includes(request.url ?? "")) {
       if (request.headers["content-type"] !== "application/json") {
         reply(415, { errors: [{ message: "Expected application/json" }] })
         return
@@ -66,6 +68,11 @@ export async function startDesktopService(secret: string, options: { listSession
             chunks.push(bytes)
           }
           const input: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+          if (request.url === "/computer/link-preview" || request.url === "/computer/link-approve") {
+            try { reply(200, request.url.endsWith("preview") ? await desktopComputerLink.preview(input) : await desktopComputerLink.approve(input)) }
+            catch { reply(409, { error: "Computer connection request expired or was denied" }) }
+            return
+          }
           if (request.url === "/preferences/import-preview") {
             try { reply(200, await desktopPreferences.previewImport(input)) }
             catch { reply(409, { error: "This legacy model is unsupported or preferences are unavailable" }) }
@@ -128,6 +135,7 @@ export async function startDesktopService(secret: string, options: { listSession
     port,
     protocolVersion: PROTOCOL_VERSION,
     close: async () => {
+      await desktopComputer.stop()
       desktopTurns.disconnect()
       desktopLocalTasks.close()
       server.closeAllConnections()

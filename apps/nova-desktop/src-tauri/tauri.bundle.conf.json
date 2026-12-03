@@ -2,6 +2,7 @@
   "bundle": {
     "active": true,
     "externalBin": ["binaries/nova-service"],
+    "resources": { "resources/cua-driver/": "cua-driver/" },
     "targets": "all",
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
     "shortDescription": "Nova coding workspace",

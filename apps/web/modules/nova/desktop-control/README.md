@@ -1,6 +1,30 @@
 # Desktop control broker
 
-No OS execution is provided. All HTTP routes return 503 until the broker, device consent and end-to-end execution are integrated and verified. The proposed endpoints below require TLS at the deployment edge. Browser operations require a same-origin request and an authenticated user; device operations use signed proofs. No user ID is accepted from a request body as authority. The backend does not import or execute any Cua adapter.
+## Direct Nova desktop connection
+
+### Connect this Mac with a different Nova account
+
+Web settings can issue a five-minute `nova-computer://connect?code=…` link for the authenticated web account. The URL contains a random one-time capability, stored only as a domain-separated hash in `DesktopControlEnrollment`. Nova desktop previews the account over its configured HTTPS origin, then shows a native Allow/Don’t allow dialog. Only the native parent's private authenticated service endpoint can redeem the local approval receipt. Approval generates a separate Ed25519 key, signs the enrollment, and persists it with private file permissions in `~/.nova/desktop/linked-computer.json`. Desktop login credentials are unchanged and no desktop sign-in is needed for this connection.
+
+Enrollment consumes the capability atomically at the database clock, rechecks the requesting membership, and registers a `cua-enable-requested` device and `DesktopControlDevice` ownership record. This explicitly approved connection takes precedence over automatic desktop-account discovery. Its signed heartbeats/claims/results use `/api/desktop/nova/computer/linked-device`; that endpoint requires a valid current signature, an existing approved link, active membership, and the original web owner. It cannot register new devices. Nonce replay protection and run ownership checks are shared with the authenticated device route. The generic signed broker remains disabled.
+
+The native GUI requests macOS Accessibility permission after link approval. Stop blocks further work; Disconnect revokes the device, removes it from discovery, and cancels pending calls. Relinking requires a new native approval. Linked access persists independently of desktop account sign-in/out until disconnected; exiting Nova stops all computer work. One approved web link is active on a Mac at a time. Permission dialogs and app protocol registration still require platform verification on a signed installed build.
+
+### Automatic discovery for the desktop account
+
+Nova desktop owns the Cua Driver connection. After desktop sign-in, its runtime automatically registers an account-scoped computer identity and heartbeats to `/api/desktop/nova/computer/device`. No repository grant, workspace companion, or pairing code is involved. Native bootstrap starts the agent, shutdown stops it, and sign-out aborts current computer work. An independently approved web link can reconnect without the desktop login.
+
+Nova Web lists the account's computers through `/api/nova/computer-use`. A single online desktop is selected automatically; multiple desktops require an explicit selection. Enable and Stop request a state change and the settings page waits for a desktop heartbeat to confirm it. Stale heartbeats mark the computer offline. Starting a task uses `/computer-use <task>` and binds that run to the selected desktop. The desktop defaults to `https://nova.supercodeai.tech`; set `NOVA_WEB_URL` to an HTTPS origin or a loopback HTTP origin for a development server.
+
+The native agent stores an Ed25519 identity per account under `~/.nova/desktop/computers` with private file permissions; it never stores the login bearer token there. Device messages require both the current desktop bearer credential and a signed timestamp/nonce/payload. The server rechecks device ownership, membership, the active run, deadlines and device enablement. Claims transition pending work atomically before local execution; claimed or uncertain actions are never replayed. Only signed desktop messages can complete computer calls; the previous browser execution relay returns 410.
+
+Cua starts only after Enable in direct embedded MCP mode, without launching the standalone CuaDriver.app. Packaged Nova supplies its bundled runtime through an absolute `CUA_DRIVER_PATH` from the native host. Checkout development can use the provisioned runtime, an explicit `CUA_DRIVER_PATH`, the installed driver on PATH, or the default installation location. Users do not install a separate driver; macOS Accessibility permission belongs to the embedding Nova app. The current tools provide accessibility observations and bounded background window actions. Permission prompts still belong to the user. Stop blocks new command claims immediately and requests native cancellation; an action already delivered to an application can be partial. Screenshots and foreground takeover are not exposed in this integration.
+
+The paired workspace companion retains its optional legacy computer endpoints for compatibility, but Nova Web no longer uses them. The signed broker described below remains a separate disabled protocol.
+
+## Proposed signed broker
+
+All signed-broker HTTP routes return 503 until that broker, device consent and end-to-end execution are integrated and verified. The proposed endpoints below require TLS at the deployment edge. Browser operations require a same-origin request and an authenticated user; device operations use signed proofs. No user ID is accepted from a request body as authority. The hosted backend does not import or execute any Cua adapter.
 
 All endpoints are POST, accept bounded strict JSON and return `Cache-Control: no-store`. Browser endpoints under `/api/nova/desktop-control` are `/enrollments` (`{ organizationId }`), `/devices/list` (`{ organizationId }`), `/devices/revoke` (`{ organizationId, deviceId }`), and `/commands` (`{ organizationId, deviceId, sessionId, runId, invocationId, expiresAt }`, with an ISO timestamp). `/enroll` accepts the enrollment proof below. `/device/poll`, `/device/claim`, `/device/start`, and `/device/complete` accept device proofs. User-selected organizations are always checked against an active membership. Endpoint errors are generic.
 

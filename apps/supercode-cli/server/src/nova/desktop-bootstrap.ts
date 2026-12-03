@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { startDesktopService } from "./desktop-service"
 import { desktopAuth } from "./desktop-auth"
+import { desktopComputer } from "./cua/desktop-computer"
 
 /** Read one bounded bootstrap message from the native parent's private stdin pipe. */
 async function readBootstrap(): Promise<string> {
@@ -43,6 +44,7 @@ export async function runDesktopService(): Promise<void> {
     throw new Error("Invalid desktop bootstrap")
   }
   const service = await startDesktopService(secret)
+  desktopComputer.start()
   process.stdout.write(`${JSON.stringify({ type: "ready", port: service.port, protocolVersion: service.protocolVersion })}\n`)
   let stopping = false
   const stop = () => {

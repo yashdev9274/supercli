@@ -11,6 +11,7 @@ import { desktopPreferences } from "./desktop-preferences"
 import { desktopLocalTasks } from "./desktop-local-tasks"
 import { desktopReviews } from "./desktop-reviews"
 import { desktopProviders } from "./desktop-providers"
+import { desktopComputer } from "./cua/desktop-computer"
 
 const schema = buildSchema(`
   type NovaSession {
@@ -220,7 +221,7 @@ export async function executeDesktopGraphql(input: unknown, options: {
       triggerAutomation: ({ input }: { input: unknown }) => { limit(); return desktopFeatures.triggerAutomation(input) },
       createWeeklyAutomation: ({ input }: { input: unknown }) => { limit(); return desktopFeatures.createWeekly(input) },
       changeFeature: ({ name, input }: { name: string; input: unknown }) => { limit(); return desktopFeatures.change(name, input) },
-      signOut: () => { limit(); desktopTurns.disconnect(); desktopLocalTasks.close(); desktopWorkspaces.clear(); return desktopAuth.signOut() },
+      signOut: () => { limit(); void desktopComputer.disconnect(); desktopTurns.disconnect(); desktopLocalTasks.close(); desktopWorkspaces.clear(); return desktopAuth.signOut() },
       importCliLogin: () => { limit(); return desktopAuth.importCli() },
       decideApproval: ({ input }: { input: unknown }) => { limit(); return (options.decideApproval ?? decideDesktopApproval)(input) },
       projects: () => { limit(); return workspaces.projects() },

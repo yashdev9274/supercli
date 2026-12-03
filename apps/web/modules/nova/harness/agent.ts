@@ -140,7 +140,7 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
     mode: mode === "chat" || mode === "plan" ? mode : "agent",
     tools: tools.map((schema) => ({
       ...schema,
-      access: voiceReads?.tools.some((tool) => tool.function.name === schema.function.name) ? "read" as const : extraTools.some((tool) => tool.function.name === schema.function.name)
+      access: schema.function.name === "computer_run_steps" ? "write" as const : ["computer_list_apps", "computer_list_windows", "computer_get_window_state"].includes(schema.function.name) ? "read" as const : voiceReads?.tools.some((tool) => tool.function.name === schema.function.name) ? "read" as const : extraTools.some((tool) => tool.function.name === schema.function.name)
         ? canonicalAccess(schema.function.name)
         : classifyComposioTool(schema.function.name, available.get(schema.function.name)?.requiresApproval) === "read" ? "read" as const : "write" as const,
     })),

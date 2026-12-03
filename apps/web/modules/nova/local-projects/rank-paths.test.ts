@@ -66,3 +66,12 @@ test("never selects node_modules paths when better options exist", () => {
   const ranked = rankProjectPaths(PATHS, "fix react import", 6)
   expect(ranked.every((item) => !item.path.includes("node_modules"))).toBe(true)
 })
+
+test("PR button requests include the pull views despite many unrelated Nova components", () => {
+  const unrelated = Array.from({ length: 60 }, (_, index) => `apps/web/modules/nova-web/components/account-${index}.tsx`)
+  const views = ["pulls", "pull-detail"].map((name) => `apps/web/modules/nova-web/components/${name}.tsx`)
+  for (const objective of ["lets update this </> and file button and make it functional in nova web pull request", "fix the PR buttons in nova web"]) {
+    const selected = rankProjectPaths([...unrelated, ...PATHS, ...views], objective).map((file) => file.path)
+    for (const path of views) expect(selected).toContain(path)
+  }
+})

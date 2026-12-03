@@ -301,6 +301,8 @@ export async function* streamTurn(
     executionRuntime?: "legacy" | "eve"
     observationSignal?: AbortSignal
     localWorktree?: WorktreeContext
+    computerUse?: boolean
+    computerDeviceId?: string
   },
 ): AsyncGenerator<TurnEvent> {
   if (options?.executionRuntime === "eve") {
@@ -318,6 +320,8 @@ export async function* streamTurn(
       effort: options?.effort,
       machineSize: options?.machineSize,
       localWorktree: options?.localWorktree,
+      computerUse: options?.computerUse,
+      computerDeviceId: options?.computerDeviceId,
       mode: options?.mode,
       // Local workspace ids are attached as localAttachments client-side; never send them as GitHub refs.
       references: options?.references

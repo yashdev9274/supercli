@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "sidecar:build": "bun scripts/build-sidecar.ts",
     "sidecar:smoke": "bun scripts/smoke-sidecar.ts",
-    "package": "bun run sidecar:build && tauri build --config src-tauri/tauri.bundle.conf.json",
+    "computer:provision": "bun scripts/provision-computer.ts",
+    "package": "bun run computer:provision && bun run sidecar:build && tauri build --config src-tauri/tauri.bundle.conf.json",
     "tauri": "tauri"
   },
   "dependencies": {

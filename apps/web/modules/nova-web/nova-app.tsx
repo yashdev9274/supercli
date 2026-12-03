@@ -75,13 +75,17 @@ import {
   tickWorkingSteps,
   type WorkingStep,
 } from "@/modules/nova-web/working-steps"
+import { serveWorkspaceReads } from "@super/nova/workspace-reader"
+import { NovaComputerClient } from "./computer-client"
+import { computerUseCommand } from "./computer-command"
 import {
   getActiveLocalProjectId,
+  getLocalWorkspace,
+  readLocalWorkspaceFile,
   restoreLocalWorkspace,
   setVirtualProjectIndex,
   type LocalWorkspaceState,
 } from "@/modules/nova-web/local-workspace"
-import { packLocalProjectForTurn } from "@/modules/nova-web/project-pack"
 import { useGitWorkspace } from "@/modules/nova-web/use-git-workspace"
 import { workspacePublishIntent } from "@/modules/nova-web/git-workspace"
 import { GitWorkspaceControls } from "@/modules/nova-web/components/git-workspace-controls"
@@ -315,6 +319,8 @@ function NovaWorkspace({
   }, [])
   const [streaming, setStreaming] = useState(false)
   const [streamingText, setStreamingText] = useState("")
+  const [streamingUpdates, setStreamingUpdates] = useState<string[]>([])
+  const [streamingToolStarted, setStreamingToolStarted] = useState(false)
   const [streamPhase, setStreamPhase] = useState<string | null>(null)
   const [workingSteps, setWorkingSteps] = useState<WorkingStep[]>([])
   const [workingSince, setWorkingSince] = useState<number | null>(null)
@@ -459,9 +465,6 @@ function NovaWorkspace({
         paths: project.paths ?? [],
         repositoryFullName: project.repositoryFullName,
       })
-      if (!project.repositoryFullName) {
-        void restoreLocalWorkspace(project.id).catch(() => undefined)
-      }
     } else if (!embedded) {
       setVirtualProjectIndex(null)
     }
@@ -720,6 +723,8 @@ function NovaWorkspace({
     turnStartedRef.current = sessionId
     setStreaming(true)
     setStreamingText("")
+    setStreamingUpdates([])
+    setStreamingToolStarted(false)
     setStreamPhase("Starting…")
     setWorkingSteps([])
     workingStepsRef.current = []
@@ -731,17 +736,39 @@ function NovaWorkspace({
     setDraft("")
     setReferences([])
     setLocalFiles([])
+    let pendingStreamText = ""
+    const workspaceReader = new AbortController()
+    let workspaceReaderTask: Promise<void> | undefined
     try {
       const canary = eveCommand(content)
+      const computerCommand = computerUseCommand(content)
       eveRunRef.current = Boolean(canary)
       if (canary) eveObserverRef.current = new AbortController()
       if (canary && (opts?.references?.length || opts?.localAttachments?.length)) throw new Error("Eve canary is text-only; remove attachments and references")
-      const localGitWorkspace = !canary && !embedded && !isAgentChat && !session?.githubSource
+      const computerClient = new NovaComputerClient(user.id)
+      const computerStatus = (computerCommand || opts?.resumeRunId) && !canary && !embedded
+        ? await computerClient.status().catch(() => null)
+        : null
+      if (computerCommand && !computerStatus?.enabled) {
+        openSettingsSection("computer-use")
+        throw new Error("Open Nova desktop and sign in with this account, then enable your computer in Computer use settings. No pairing code is required.")
+      }
+      const computerUse = Boolean((computerCommand || opts?.resumeRunId) && computerStatus?.enabled)
+      const localGitWorkspace = !canary && !computerUse && !embedded && !isAgentChat && !session?.githubSource
         ? await ensureGitWorkspace(sessionId)
         : null
+      if (localGitWorkspace) {
+        workspaceReaderTask = serveWorkspaceReads({
+          sessionId, workspaceId: localGitWorkspace.id, runId: () => activeRunIdRef.current,
+          signal: workspaceReader.signal,
+          request: (path, init) => fetch(`/api/nova${path}`, { ...init, cache: "no-store" }),
+          files: () => gitClient.files(localGitWorkspace.id),
+          read: (path) => gitClient.read(localGitWorkspace.id, path),
+        })
+      }
       // Ensure the session is bound to the active project before the turn runs.
-      const activeProjectId = isAgentChat ? null : embedded ? localProject?.id ?? null : getActiveLocalProjectId() || localProject?.id || null
-      if (!canary && !embedded && activeProjectId && !activeProjectId.startsWith("local-")) {
+      const activeProjectId = isAgentChat ? null : localProject?.id ?? null
+      if (!canary && !computerUse && !embedded && activeProjectId && !activeProjectId.startsWith("local-")) {
         try {
           await bindSessionLocalProject(sessionId, activeProjectId)
         } catch {
@@ -750,32 +777,30 @@ function NovaWorkspace({
       }
 
       // Show packing progress immediately (Capy-style live log while work continues).
-      setStreamPhase(canary ? "Submitting read-only Eve turn…" : "Packing project files…")
+      setStreamPhase(canary ? "Submitting read-only Eve turn…" : computerUse ? "Connecting to Nova desktop…" : "Connecting workspace…")
       setWorkingSteps((steps) => {
-        const next = reduceWorkingSteps(steps, { type: "status", message: canary ? "Eve canary · no local files or writes" : "Packing project files" })
+        const next = reduceWorkingSteps(steps, { type: "status", message: canary ? "Eve canary · no local files or writes" : computerUse ? "Connecting to Nova desktop" : "Connecting workspace" })
         workingStepsRef.current = next
         return next
       })
-      const packedAttachments = canary || isAgentChat
-        ? []
-        : localGitWorkspace
-          ? await gitClient.pack(localGitWorkspace, content, opts?.localAttachments ?? [])
-        : localProject?.repositoryFullName || session?.githubSource
-          ? opts?.localAttachments ?? []
-        : embedded && getActiveLocalProjectId() !== activeProjectId
-          ? opts?.localAttachments ?? []
-          : await packLocalProjectForTurn(content, opts?.localAttachments ?? [])
-      if (packedAttachments.length > (opts?.localAttachments?.length ?? 0)) {
-        const added = packedAttachments.length - (opts?.localAttachments?.length ?? 0)
-        setWorkingSteps((steps) => {
-          const next = reduceWorkingSteps(steps, {
-            type: "status",
-            message: `Packed ${added} local project file${added === 1 ? "" : "s"}`,
-          })
-          workingStepsRef.current = next
-          return next
+      if (!canary && !computerUse && !embedded && !isAgentChat && !localGitWorkspace && localProject && !localProject.repositoryFullName && !session?.githubSource) {
+        const restored = await restoreLocalWorkspace(localProject.id)
+        if (!restored) throw new Error(`Cannot read the local folder “${localProject.displayName}”. Reopen it from the project picker and allow folder access, then retry.`)
+        workspaceReaderTask = serveWorkspaceReads({
+          sessionId, workspaceId: `project:${localProject.id}`, runId: () => activeRunIdRef.current,
+          signal: workspaceReader.signal,
+          request: (path, init) => fetch(`/api/nova${path}`, { ...init, cache: "no-store" }),
+          files: async () => getLocalWorkspace()?.entries.map((entry) => entry.path) ?? [],
+          read: async (path) => {
+            if (getActiveLocalProjectId() !== localProject.id) throw new Error("Workspace changed")
+            const result = await readLocalWorkspaceFile(path)
+            if (!result.ok || result.attachment.text === undefined) throw new Error("File unavailable")
+            return result.attachment.text
+          },
         })
       }
+      // Only user-picked attachments belong to the message. Workspace sources are read on demand.
+      const packedAttachments = canary || isAgentChat ? [] : opts?.localAttachments ?? []
 
       const clientMessageId = crypto.randomUUID()
       // Auto-pick chat vs agent vs plan from the message (connected apps / file work → agent).
@@ -787,8 +812,8 @@ function NovaWorkspace({
         hasAttachments: (opts?.localAttachments?.length ?? 0) > 0 || packedAttachments.length > 0,
         hasConnectedApps: !isAgentChat,
       })
-      const turnMode = canary ? "chat" : resolved.mode
-      if (resolved.auto && turnMode !== agentMode) {
+      const turnMode = computerCommand ? "agent" : canary ? "chat" : resolved.mode
+      if ((computerCommand || resolved.auto) && turnMode !== agentMode) {
         setAgentMode(turnMode)
       }
       setStreamPhase(
@@ -806,7 +831,7 @@ function NovaWorkspace({
         workingStepsRef.current = next
         return next
       })
-      const events = canary?.resume ? resumeEveEvents(sessionId, canary.runId, eveObserverRef.current?.signal) : streamTurn(sessionId, canary?.content ?? content, {
+      const events = canary?.resume ? resumeEveEvents(sessionId, canary.runId, eveObserverRef.current?.signal) : streamTurn(sessionId, computerCommand?.content ?? canary?.content ?? content, {
         clientMessageId,
         model: opts?.model ?? model,
         provider: opts?.provider ?? provider,
@@ -815,6 +840,8 @@ function NovaWorkspace({
         mode: turnMode,
         references: opts?.references ?? [],
         localAttachments: packedAttachments,
+        computerUse,
+        computerDeviceId: computerUse ? computerStatus?.deviceId ?? undefined : undefined,
         localWorktree: localGitWorkspace ? { sourceRef: localGitWorkspace.sourceRef, baseSha: localGitWorkspace.baseSha, paths: (await gitClient.files(localGitWorkspace.id)).slice(0, 4_000) } : undefined,
         resumeRunId: opts?.resumeRunId,
         executionRuntime: canary ? "eve" : "legacy",
@@ -823,6 +850,15 @@ function NovaWorkspace({
       for await (const event of events) {
         if (abortRef.current) break
         if (event.type === "status") {
+          if (event.phase === "tool") {
+            setStreamingToolStarted(true)
+            const update = pendingStreamText.trim()
+            if (update) {
+              setStreamingUpdates((current) => [...current, update])
+              pendingStreamText = ""
+              setStreamingText("")
+            }
+          }
           if (event.runId) activeRunIdRef.current = event.runId
           setStreamPhase(event.message)
           setWorkingSteps((steps) => {
@@ -837,7 +873,8 @@ function NovaWorkspace({
           )
           setSyncCursor((value) => Math.max(value, event.latestSequence))
         } else if (event.type === "text") {
-          setStreamingText((value) => value + event.content)
+          pendingStreamText += event.content
+          setStreamingText(pendingStreamText)
           setStreamPhase(null)
           setWorkingSteps((steps) => {
             const next = reduceWorkingSteps(steps, { type: "text" })
@@ -937,8 +974,13 @@ function NovaWorkspace({
       }
       await Promise.all([loadSharedState(), pullSync(sessionId)])
     } catch (turnError) {
-      if (!eveObserverRef.current?.signal.aborted) setError(turnError instanceof Error ? turnError.message : "Turn failed")
+      if (!eveObserverRef.current?.signal.aborted) {
+        setError(turnError instanceof Error ? turnError.message : "Turn failed")
+        setDraft((current) => current || content)
+      }
     } finally {
+      workspaceReader.abort()
+      await workspaceReaderTask
       eveRunRef.current = false
       streamingRef.current = false
       setStreaming(false)
@@ -947,7 +989,7 @@ function NovaWorkspace({
       // Keep workingSteps + workingSince so ThreadView can show the completed process
       // until the next turn starts (which clears them above).
     }
-  }, [embedded, agentMode, effort, isAgentChat, loadSharedState, localProject?.id, localProject?.repositoryFullName, session?.githubSource, machineSize, model, provider, pullSync, setSyncCursor, ensureGitWorkspace, gitClient, requestPublish])
+  }, [embedded, agentMode, effort, isAgentChat, loadSharedState, localProject?.id, localProject?.repositoryFullName, session?.githubSource, machineSize, model, provider, pullSync, setSyncCursor, ensureGitWorkspace, gitClient, requestPublish, timeline, user.id, openSettingsSection])
 
   // Keep "Thinking for Xs" labels live while reasoning is in flight.
   useEffect(() => {
@@ -1127,6 +1169,8 @@ function NovaWorkspace({
           onProjectChange={(selection) => void applyProjectSelection(selection)}
           onManageProjects={() => openSettingsSection("projects")}
           streamingText={streamingText}
+          streamingUpdates={streamingUpdates}
+          streamingToolStarted={streamingToolStarted}
           streamPhase={streamPhase}
           workingSteps={workingSteps}
           streaming={streaming}

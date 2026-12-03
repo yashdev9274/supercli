@@ -38,6 +38,13 @@ describe("local Cua adapter", () => {
     } finally { await adapter.close() }
   })
 
+  test("embedded connections own the runtime without launching CuaDriver.app", async () => {
+    const adapter = await CuaAdapter.connect({ enabled: true, executablePath, embedded: true })
+    try {
+      expect((await adapter.call("get_window_state", { pid: 66, window_id: 1 })).itemsAvailable).toBe(true)
+    } finally { await adapter.close() }
+  })
+
   test("rejects oversized unterminated responses", async () => {
     const adapter = await CuaAdapter.connect({ enabled: true, executablePath })
     try {

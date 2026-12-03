@@ -37,12 +37,15 @@ export async function packLocalProjectForTurn(
   const ranked = rankProjectPaths(textPaths, objective, MAX_PROJECT_PACK_FILES)
   if (ranked.length === 0) return existing
 
-  const packed = [...existing]
+  // Read project attachments again: a previous turn may have changed them.
+  const workspacePaths = new Set(workspace.entries.map((entry) => entry.path))
+  const selectedPaths = existing.filter((file) => workspacePaths.has(file.name)).map((file) => file.name)
+  const packed = existing.filter((file) => !workspacePaths.has(file.name))
   let total = packed.reduce((sum, file) => sum + file.size, 0)
   const seen = new Set(packed.map((file) => file.name))
   let failures = 0
 
-  for (const { path } of ranked) {
+  for (const path of [...selectedPaths, ...ranked.map((file) => file.path)]) {
     if (packed.length >= MAX_PROJECT_PACK_FILES) break
     if (seen.has(path)) continue
     if (total >= MAX_LOCAL_TOTAL_BYTES) break
@@ -51,7 +54,9 @@ export async function packLocalProjectForTurn(
     if (!read.ok || !read.attachment.text) {
       failures += 1
       // No folder handle (or revoked) — stop; server GitHub pack may still help.
-      if (failures >= 3 && packed.length === existing.length) return existing
+      if (failures >= 3 && !packed.some((file) => workspacePaths.has(file.name))) {
+        throw new Error("Cannot read files from the selected folder. Reopen the folder and allow access, then retry.")
+      }
       continue
     }
     if (read.attachment.size > MAX_LOCAL_FILE_BYTES) continue
