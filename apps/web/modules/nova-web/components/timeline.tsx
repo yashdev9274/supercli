@@ -353,13 +353,13 @@ export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId
   )
 }
 
-export function StreamingBubble({ text }: { text: string; phase?: string | null }) {
+export function StreamingBubble({ text, complete = false }: { text: string; phase?: string | null; complete?: boolean }) {
   if (!text) return null
   return (
-    <article aria-label="Nova is responding" aria-busy="true" className="nova-ai py-4">
+    <article aria-label={complete ? "Nova progress update" : "Nova is responding"} aria-busy={!complete} className="nova-ai py-4">
       <div className="relative">
         <MarkdownBody content={text} />
-        <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-[#2dd4bf]/80 align-middle" />
+        {!complete ? <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-[#2dd4bf]/80 align-middle" /> : null}
       </div>
     </article>
   )

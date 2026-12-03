@@ -16,5 +16,6 @@
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
     }
   },
-  "bundle": { "active": false }
+  "bundle": { "active": false },
+  "plugins": { "deep-link": { "desktop": { "schemes": ["nova-computer"] } } }
 }

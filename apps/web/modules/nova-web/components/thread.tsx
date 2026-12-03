@@ -70,6 +70,8 @@ export function ThreadView({
   onProjectChange,
   onManageProjects,
   streamingText,
+  streamingUpdates,
+  streamingToolStarted,
   streamPhase,
   workingSteps,
   streaming,
@@ -117,6 +119,8 @@ export function ThreadView({
   onProjectChange?: (selection: ProjectSelection) => void
   onManageProjects?: () => void
   streamingText: string
+  streamingUpdates: string[]
+  streamingToolStarted: boolean
   streamPhase: string | null
   workingSteps: WorkingStep[]
   streaming: boolean
@@ -164,7 +168,7 @@ export function ThreadView({
 
   useEffect(() => {
     if (!showJump) bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" })
-  }, [session.id, timeline.length, streamingText, streaming, sessionApprovals.length, showJump])
+  }, [session.id, timeline.length, streamingText, streamingUpdates, streaming, sessionApprovals.length, showJump])
 
   const visibleTimeline = useMemo(() => {
     return timeline.filter((entry) => {
@@ -341,13 +345,18 @@ export function ThreadView({
                 })}
                 {streaming ? (
                   <div className="pt-1">
+                    <div aria-live="polite" aria-atomic="false">
+                      {streamingUpdates.map((update, index) => <StreamingBubble key={index} text={update} complete />)}
+                      {!streamingToolStarted && streamingText ? <StreamingBubble text={streamingText} /> : null}
+                      {!streamingUpdates.length && !streamingText ? <p className="nova-ai py-4 text-sm leading-6 text-foreground">I’ll look into your request and keep you updated as I work.</p> : null}
+                    </div>
                     <WorkingProcess
                       steps={workingSteps}
                       workingSince={workingSince}
                       streaming
                       agentName="Nova"
                     />
-                    <StreamingBubble text={streamingText} phase={streamPhase} />
+                    {streamingToolStarted ? <StreamingBubble text={streamingText} phase={streamPhase} /> : null}
                   </div>
                 ) : null}
                 {!streaming && !draft.trim() && (() => {

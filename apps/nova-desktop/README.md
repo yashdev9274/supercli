@@ -51,11 +51,12 @@ The native host monitors child health, restarts dead children on a later request
 ## Build a preview
 
 ```sh
-bun run --cwd apps/nova-desktop sidecar:build
 bun run --cwd apps/nova-desktop package
 ```
 
-The separate bundle config enables bundling and embeds `nova-service`; the default config stays convenient for checkout development. The build compiles a standalone Bun executable without runtime `.env`, Bun config, package or TypeScript config autoloading. The release host launches the sibling executable and needs neither a checkout nor globally installed Bun.
+The separate bundle config enables bundling and embeds `nova-service` plus the pinned computer-control runtime; the default config stays convenient for checkout development. The build compiles a standalone Bun executable without runtime `.env`, Bun config, package or TypeScript config autoloading. The release host launches the sibling executable and needs neither a checkout nor globally installed Bun.
+
+The package command and CI provision Cua Driver 0.62.1 from checksum-pinned upstream release archives into generated app resources. Both Mac architectures use the universal binary. Nova launches it in direct embedded mode, so neither a global driver nor CuaDriver.app is required. macOS still requires Nova’s Accessibility permission for computer use. For checkout development, run `bun run --cwd apps/nova-desktop computer:provision` once. `NOVA_CUA_ARCHIVE` can supply an offline archive (the same checksum is required); `APPLE_SIGNING_IDENTITY` signs the Mac runtime, with ad-hoc signing for previews.
 
 Standalone sidecar builds require Bun 1.4.5 or newer; CI pins 1.4.5. The root workspace package-manager declaration is preserved.
 
@@ -79,3 +80,9 @@ cargo test --locked --offline
 ```
 
 Loopback tests need local port access. Tests use temporary repositories and injected hosted/agent dependencies; they do not create real hosted agents or automations, use production credentials, or migrate a database. Native credential storage and confirmation dialogs require the deferred interactive walkthrough.
+
+## Web account permission flow
+
+Choose **Connect this Mac** in Nova web computer-use settings. The `nova-computer` app link opens a native approval dialog identifying the requesting web account. Approving links computer use to that account without switching the desktop login, then asks macOS for Nova’s Accessibility permission. Browser-only installation cannot provide OS control; the updated Nova desktop app must be installed and running. The hosted window also routes these connection URLs to the native dialog without granting remote IPC access.
+
+The deep-link plugin registers the scheme in packaged apps. Native parsing accepts only one random connection code, never an arbitrary server URL. Windows registers configured schemes at startup. On macOS, install the packaged `.app` to register its URL scheme with Launch Services. Stop suspends actions; **Disconnect computer** revokes the web account’s device access. Keys for an approved link persist privately and remain separate from the desktop login.

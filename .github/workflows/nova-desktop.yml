@@ -42,9 +42,11 @@ jobs:
         run: bun run --cwd apps/nova-desktop build
       - name: Desktop regression suites
         shell: bash
-        run: bun test apps/supercode-cli/server/src/nova/desktop-*.test.ts packages/nova/desktop.test.ts apps/supercode-cli/server/src/nova/workspaces/patch.test.ts
+        run: bun test apps/supercode-cli/server/src/nova/desktop-*.test.ts apps/supercode-cli/server/src/nova/cua/*.test.ts apps/nova-desktop/scripts/provision-computer.test.ts packages/nova/desktop.test.ts apps/supercode-cli/server/src/nova/workspaces/patch.test.ts
       - name: Compile standalone sidecar
         run: bun run --cwd apps/nova-desktop sidecar:build ${{ matrix.target }}
+      - name: Provision bundled computer runtime
+        run: bun run --cwd apps/nova-desktop computer:provision ${{ matrix.target }}
       - name: Smoke-test native sidecar
         shell: bash
         run: |

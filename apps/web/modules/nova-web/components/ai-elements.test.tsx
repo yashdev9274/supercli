@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { ApprovalRequest, TimelineActivity, TimelineEntry } from "../types"
-import { ApprovalCard, HarnessQuestionCard, TimelineItem } from "./timeline"
+import { ApprovalCard, HarnessQuestionCard, StreamingBubble, TimelineItem } from "./timeline"
 import { WorkingProcess } from "./working-process"
 
 const question: TimelineActivity = {
@@ -57,4 +57,11 @@ test("working activity uses persisted duration and exposes an accessible live di
   expect(html).toContain('aria-expanded="false"')
   expect(html).toContain("4s")
   expect(html).not.toContain('data-slot="thinking-indicator"')
+})
+
+test("completed progress updates remain readable without a streaming cursor", () => {
+  const html = renderToStaticMarkup(<StreamingBubble text="I’ll check the repository." complete />)
+  expect(html).toContain("Nova progress update")
+  expect(html).toContain("I’ll check the repository.")
+  expect(html).not.toContain("animate-pulse")
 })

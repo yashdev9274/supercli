@@ -2,11 +2,19 @@ import { describe, expect, test } from "bun:test"
 
 import {
   assertWorktreeContext,
+  assertExecutionWorkspace,
   formatWorktreeContext,
   worktreeContextSchema,
 } from "./worktree-context"
 
 describe("local worktree context", () => {
+  test("computer-only turns use their selected desktop independently of repository pairing", () => {
+    const binding = { sourceRef: "refs/heads/local", baseSha: "a".repeat(40) }
+    expect(() => assertExecutionWorkspace(binding, { computerUse: true, computerDeviceId: "desktop" })).not.toThrow()
+    expect(() => assertExecutionWorkspace(binding, { computerUse: true })).toThrow("selected desktop")
+    expect(() => assertExecutionWorkspace(binding, { computerUse: true, computerDeviceId: "desktop", localWorktree: { ...binding, paths: [] } })).toThrow("cannot substitute")
+    expect(() => assertExecutionWorkspace(binding, {})).toThrow("cloud fallback is disabled")
+  })
   test("bound threads cannot fall back to cloud or substitute another starting commit", () => {
     const binding = { sourceRef: "refs/heads/local", baseSha: "a".repeat(40) }
     expect(() => assertWorktreeContext(binding)).toThrow("cloud fallback is disabled")

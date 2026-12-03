@@ -58,6 +58,9 @@ const SYNONYMS: Record<string, string[]> = {
   style: ["css", "theme", "style", "tailwind"],
   css: ["css", "theme", "globals"],
   button: ["button", "components/ui"],
+  pr: ["pull-detail", "pulls", "pull-request", "diff"],
+  pull: ["pull-detail", "pulls", "pull-request", "diff"],
+  pulls: ["pull-detail", "pulls", "pull-request", "diff"],
   modal: ["modal", "dialog"],
   dialog: ["dialog", "modal"],
   settings: ["settings"],
@@ -71,6 +74,12 @@ const IMPLEMENT_HINTS = new Set([
   "fix", "implement", "build", "make", "improve", "change", "update", "add",
   "refactor", "rewrite", "redesign", "polish", "adjust", "wire", "create",
   "patch", "edit", "move", "split", "merge", "remove", "delete", "replace",
+])
+
+const STOP_WORDS = new Set([
+  "the", "this", "that", "these", "those", "and", "with", "from", "for", "into",
+  "in", "on", "to", "it", "is", "be", "of", "as", "an", "at", "we", "our",
+  "my", "me", "you", "your", "can", "could", "please", "lets", "let", "make",
 ])
 
 function tokenize(objective: string): string[] {
@@ -88,6 +97,7 @@ function expandNeedles(objective: string): { needles: string[]; implementIntent:
 
   for (const token of tokens) {
     if (IMPLEMENT_HINTS.has(token)) implementIntent = true
+    if (STOP_WORDS.has(token)) continue
     for (const needle of [token, ...token.split(/[/.]+/).filter((part) => part.length >= 2)]) {
       if (needle.length < 2) continue
       needles.add(needle)
@@ -98,6 +108,11 @@ function expandNeedles(objective: string): { needles: string[]; implementIntent:
 
   // Multi-word heuristics for common Nova web asks
   const lower = objective.toLowerCase()
+  if (lower.includes("</>")) {
+    needles.add("code")
+    needles.add("diff")
+    needles.add("workspace-panel")
+  }
   if (lower.includes("right sidebar") || lower.includes("right panel") || lower.includes("workspace panel")) {
     needles.add("workspace-panel")
     needles.add("workspace")

@@ -22,7 +22,7 @@ import { resumeHarnessInput } from "@/modules/nova/harness/durable-store"
 import { machineSizeSchema } from "@/modules/nova/sandbox/machine-sizes"
 import { validateMachineSelection } from "@/modules/nova/sandbox/machine-config"
 import { resolveNovaTurnMode } from "@/modules/nova-web/resolve-mode"
-import { assertWorktreeContext, worktreeContextSchema } from "@/modules/nova/local-projects/worktree-context"
+import { assertExecutionWorkspace, worktreeContextSchema } from "@/modules/nova/local-projects/worktree-context"
 import { getLocalWorktreeBinding } from "@/modules/nova/local-projects/worktree-binding"
 
 const turnSchema = z.object({
@@ -37,6 +37,8 @@ const turnSchema = z.object({
   references: referencesInputSchema,
   localAttachments: localAttachmentsSchema,
   localWorktree: worktreeContextSchema.optional(),
+  computerUse: z.boolean().optional(),
+  computerDeviceId: z.string().min(1).max(128).optional(),
 })
 
 export const runtime = "nodejs"
@@ -73,7 +75,7 @@ export async function POST(
   }
 
   try {
-    assertWorktreeContext(await getLocalWorktreeBinding(session.user.id, sessionId), parsed.data.localWorktree)
+    assertExecutionWorkspace(await getLocalWorktreeBinding(session.user.id, sessionId), parsed.data)
   } catch (cause) {
     return Response.json({ error: cause instanceof Error ? cause.message : "Local workspace unavailable" }, { status: 409 })
   }
@@ -187,6 +189,8 @@ export async function POST(
           references: parsed.data.references,
           localAttachments: parsed.data.localAttachments,
           localWorktree: parsed.data.localWorktree,
+          computerUse: parsed.data.computerUse,
+          computerDeviceId: parsed.data.computerDeviceId,
         })) {
           write(event)
         }

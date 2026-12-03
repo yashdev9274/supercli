@@ -1,15 +1,39 @@
 import { expect, test } from "bun:test"
 
 import { GitWorkspaceClient, type GitWorkspace } from "./git-workspace"
+import { packLocalProjectForTurn } from "./project-pack"
 import {
   activateManagedWorkspace,
   ensureLocalWorkspaceWritable,
   getLocalWorkspace,
+  indexDirectoryHandle,
   localWorkspaceStatusMessage,
   readLocalWorkspaceFile,
   searchLocalWorkspaceFiles,
+  setVirtualProjectIndex,
   writeLocalWorkspaceFile,
 } from "./local-workspace"
+
+test("switching projects does not read the previous folder", async () => {
+  const file = { kind: "file" as const, name: "old.ts", getFile: async () => new File(["old"], "old.ts") }
+  const folder = { kind: "directory" as const, name: "old", async *values() { yield file } }
+  await indexDirectoryHandle(folder, { projectId: "old", persistRemote: false })
+  setVirtualProjectIndex({ projectId: "new", displayName: "new", rootName: "new", paths: ["new.ts"] })
+  expect(getLocalWorkspace()?.projectId).toBe("new")
+  expect((await readLocalWorkspaceFile("old.ts")).ok).toBe(false)
+  setVirtualProjectIndex(null)
+})
+
+test("folder packing refreshes stale attached sources before the next modification", async () => {
+  const release = activateManagedWorkspace({ projectId: "refresh", rootName: "refresh", paths: ["src/feature.ts"], read: async () => "export const value = 2" })
+  try {
+    const files = await packLocalProjectForTurn("update feature", [{ id: "stale", name: "src/feature.ts", kind: "text", mediaType: "text/plain", size: 22, text: "export const value = 1" }])
+    expect(files).toHaveLength(1)
+    expect(files[0]?.text).toBe("export const value = 2")
+  } finally {
+    release()
+  }
+})
 
 test("managed file search and reads cannot fall back to the original folder", async () => {
   const reads: string[] = []

@@ -9,6 +9,15 @@ test("formatWorkDuration matches Capy-style labels", () => {
   expect(formatWorkDuration(183_000)).toBe("3m 3s")
 })
 
+test("harness heartbeats do not split an active thinking period", () => {
+  const steps = reduceWorkingSteps([], { type: "reasoning", content: "Checking the change" })
+  const heartbeat = reduceWorkingSteps(steps, { type: "status", message: "CLI harness running" })
+  expect(heartbeat).toBe(steps)
+  const continued = reduceWorkingSteps(heartbeat, { type: "reasoning", content: "Continuing" })
+  expect(continued).toHaveLength(1)
+  expect(continued[0]?.id).toBe(steps[0]?.id)
+})
+
 test("status and reasoning build a live working log", () => {
   let steps = reduceWorkingSteps([], { type: "status", message: "Request accepted" })
   expect(steps).toHaveLength(1)

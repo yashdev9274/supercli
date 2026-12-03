@@ -93,6 +93,8 @@ apps/web/scripts/*
 apps/nova-desktop/scripts/*
 !apps/nova-desktop/scripts/build-sidecar.ts
 !apps/nova-desktop/scripts/smoke-sidecar.ts
+!apps/nova-desktop/scripts/provision-computer.ts
+!apps/nova-desktop/scripts/provision-computer.test.ts
 .commandcode
 .opencode
 
@@ -123,3 +125,4 @@ docs
 /apps/nova-desktop/src-tauri/target/
 /apps/nova-desktop/src-tauri/gen/
 /apps/nova-desktop/src-tauri/binaries/
+/apps/nova-desktop/src-tauri/resources/cua-driver/

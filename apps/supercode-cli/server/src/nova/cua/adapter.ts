@@ -20,11 +20,11 @@ class BoundedStdio implements Transport {
   private buffer = Buffer.alloc(0)
   private closed = false
 
-  constructor(private readonly executable: string) {}
+  constructor(private readonly executable: string, private readonly embedded = false) {}
 
   async start() {
     if (this.child || this.closed) throw new Error("Transport unavailable")
-    const child = spawn(this.executable, ["mcp"], {
+    const child = spawn(this.executable, this.embedded ? ["mcp", "--direct", "--embedded", "--host-bundle-id", "ai.supercode.nova.desktop"] : ["mcp"], {
       shell: false,
       env: getDefaultEnvironment(),
       stdio: ["pipe", "pipe", "pipe"],
@@ -112,7 +112,7 @@ function checkSchema(name: Tool, schema: unknown) {
   const properties = schema.properties
   for (const [key, type] of Object.entries(sent[name])) {
     const property = properties[key]
-    if (!record(property) || property.type !== type || Object.keys(property).some(field => !["type", "description", "title", "default", "examples"].includes(field))) throw new Error("Unsupported Cua tool schema")
+    if (!record(property) || property.type !== type) throw new Error("Unsupported Cua tool schema")
   }
   if (name === "get_window_state") {
     const treeFormat = properties.tree_format
@@ -124,9 +124,10 @@ function checkSchema(name: Tool, schema: unknown) {
 }
 
 export class CuaAdapter {
+  private computerSession: string | undefined
   private constructor(private client: Client) {}
 
-  static async connect(options: { enabled?: boolean; executablePath?: string; signal?: AbortSignal }) {
+  static async connect(options: { enabled?: boolean; executablePath?: string; signal?: AbortSignal; embedded?: boolean }) {
     if (options.enabled !== true || !options.executablePath || !isAbsolute(options.executablePath)) throw new Error("Cua is not explicitly configured")
     if (options.signal?.aborted) throw new Error("Cua request cancelled")
     try {
@@ -138,7 +139,7 @@ export class CuaAdapter {
     }
     if (options.signal?.aborted) throw new Error("Cua request cancelled")
     const client = new Client({ name: "supercode-cua", version: "1.0.0" })
-    const transport = new BoundedStdio(options.executablePath)
+    const transport = new BoundedStdio(options.executablePath, options.embedded)
     let timer: ReturnType<typeof setTimeout> | undefined
     const abort = () => { void transport.close() }
     options.signal?.addEventListener("abort", abort, { once: true })
@@ -198,5 +199,33 @@ export class CuaAdapter {
     }
   }
 
-  async close() { await this.client.close() }
+  async close() {
+    if (this.computerSession) {
+      await this.client.callTool({ name: "end_session", arguments: { session: this.computerSession } }, undefined, { timeout: 2000 }).catch(() => undefined)
+      this.computerSession = undefined
+    }
+    await this.client.close()
+  }
+
+  async computerCall(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
+    if (![...ALLOWED, "run_steps"].includes(name as Tool)) throw new Error("Unsupported computer tool")
+    if (typeof args.session === "string") this.computerSession = args.session
+    const result = await this.client.callTool({ name, arguments: args }, undefined, { timeout: name === "run_steps" ? 60_000 : TIMEOUT_MS, signal })
+    // Accessibility observations only: never return images or local artifact paths.
+    const content: unknown[] = Array.isArray(result.content) ? result.content : []
+    const text = content.filter(record).filter((item) => item.type === "text").map((item) => String(item.text)).join("\n")
+    return { successful: !result.isError, text: text.slice(0, 16_000), truncated: text.length > 16_000 }
+  }
+
+  async permissions() {
+    const result = await this.client.callTool({ name: "check_permissions", arguments: { prompt: false, probe_direct_capture: false } }, undefined, { timeout: TIMEOUT_MS })
+    let value = record(result.structuredContent) ? result.structuredContent : {}
+    if (!("accessibility" in value) && Array.isArray(result.content)) {
+      for (const item of result.content) {
+        if (!record(item) || item.type !== "text" || typeof item.text !== "string") continue
+        try { const parsed: unknown = JSON.parse(item.text); if (record(parsed)) value = parsed } catch { /* Unknown permission formats remain unknown. */ }
+      }
+    }
+    return { accessibility: typeof value.accessibility === "boolean" ? value.accessibility : null, screenRecording: typeof value.screen_recording === "boolean" ? value.screen_recording : null }
+  }
 }

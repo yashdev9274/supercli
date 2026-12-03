@@ -14,6 +14,7 @@ createInterface({ input: process.stdin }).on("line", line => {
   if (message.method === "tools/list") send(message.id, { tools })
   if (message.method !== "tools/call") return
   const { name, arguments: args } = message.params
+  if (args.pid === 66 && !["--direct", "--embedded", "--host-bundle-id", "ai.supercode.nova.desktop"].every(value => process.argv.includes(value))) process.exit(1)
   if (args.pid === 99) return
   if (args.pid === 77) {
     const helper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 3000)"], { stdio: ["ignore", "inherit", "inherit"] })

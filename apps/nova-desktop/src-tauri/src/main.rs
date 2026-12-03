@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
+mod computer_link;
 mod credentials;
 
 #[derive(Deserialize)]
@@ -86,14 +87,23 @@ fn show_web_workspace(app: &tauri::AppHandle) -> Result<(), String> {
             .set_focus()
             .map_err(|_| "Could not focus Nova Web".into());
     }
-    // No remote capability is granted to this window. Hosted authentication
-    // uses its own cookie session; native credentials never enter the page.
+    // No remote IPC capability is granted. A connection URL can only request
+    // the native account-specific approval flow; credentials stay private.
+    let link_app = app.clone();
     tauri::WebviewWindowBuilder::new(
         app,
         "nova-web",
         tauri::WebviewUrl::External(NOVA_WEB_URL.parse().map_err(|_| "Invalid Nova URL")?),
     )
     .title("Nova — Web workspace")
+    .on_navigation(move |url| {
+        if url.scheme() == "nova-computer" {
+            computer_link::open(&link_app, url.clone());
+            false
+        } else {
+            true
+        }
+    })
     .inner_size(1280.0, 800.0)
     .min_inner_size(760.0, 520.0)
     .build()
@@ -109,6 +119,16 @@ fn service_command() -> Result<Command, String> {
     command
         .current_dir(root)
         .arg("apps/supercode-cli/server/src/nova/desktop-main.ts");
+    let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("resources/cua-driver")
+        .join(if cfg!(target_os = "windows") {
+            "cua-driver.exe"
+        } else {
+            "cua-driver"
+        });
+    if runtime.is_file() {
+        command.env("CUA_DRIVER_PATH", runtime);
+    }
     Ok(command)
 }
 
@@ -125,6 +145,23 @@ fn service_command() -> Result<Command, String> {
     };
     let mut command = Command::new(directory.join(name));
     command.current_dir(directory);
+    // Resolve the app-owned runtime without relying on Finder's PATH or a
+    // separate CuaDriver.app installation. Keep this absolute in the sidecar.
+    let resources = if cfg!(target_os = "macos") {
+        directory.join("../Resources")
+    } else {
+        directory.to_path_buf()
+    };
+    command.env(
+        "CUA_DRIVER_PATH",
+        resources
+            .join("cua-driver")
+            .join(if cfg!(target_os = "windows") {
+                "cua-driver.exe"
+            } else {
+                "cua-driver"
+            }),
+    );
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -445,9 +482,11 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(ServiceState(Arc::new(Mutex::new(None))));
+            computer_link::setup(app.handle())?;
             // Web is the full account workspace. The local main window remains
             // available for native project tools and offline diagnostics.
             if let Err(error) = show_web_workspace(app.handle()) {

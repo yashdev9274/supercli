@@ -270,7 +270,7 @@ export function SettingsView({
             <GeneralSection prefs={prefs} onChange={updatePrefs} />
           ) : null}
           {section === "appearance" ? <AppearanceSection /> : null}
-          {section === "computer-use" ? <ComputerUseSection /> : null}
+          {section === "computer-use" ? <ComputerUseSection userId={user.id} /> : null}
           {section === "profile" ? (
             <ProfileSection user={user} copied={copied} onCopy={copyText} />
           ) : null}

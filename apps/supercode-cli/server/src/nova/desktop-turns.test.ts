@@ -26,7 +26,7 @@ describe("desktop cloud chat", () => {
     await Bun.sleep(10)
     expect(requests).toBe(0)
     expect(await unbound.read(rejected.runId!, 0)).toMatchObject({ status: "failed" })
-    const bound = createDesktopTurns({ ...options, prepareWorkspace: async () => ({ localWorktree: { sourceRef: "", baseSha: "", paths: ["README.md"] }, localAttachments: [] }) })
+    const bound = createDesktopTurns({ ...options, workspaceAccess: async () => ({ id: "bound", projectId: "project", threadId: "s1", path: "/project", sourceRef: "", baseSha: "", branch: null, mode: "current" }), prepareWorkspace: async () => ({ localWorktree: { sourceRef: "", baseSha: "", paths: ["README.md"] }, localAttachments: [] }) })
     const started = await bound.start({ sessionId: "s1", content: "Fix", model: "deepseek-v4-flash", mode: "agent" })
     await Bun.sleep(10)
     const page = await bound.read(started.runId!, 0)

@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { z } from "zod"
 import { DESKTOP_MODELS, desktopUserAttachmentsSchema } from "@super/nova/desktop"
 import { workspacePatchChangesSchema } from "@super/nova/workspace-patch"
+import { serveWorkspaceReads } from "@super/nova/workspace-reader"
 
 import { desktopAuth } from "./desktop-auth"
 import { desktopWorkspaces } from "./desktop-workspaces"
@@ -29,6 +30,7 @@ export function createDesktopTurns(options: {
   readToken?: typeof desktopAuth.token
   readIdentity?: typeof desktopAuth.identity
   prepareWorkspace?: typeof desktopWorkspaces.prepare
+  workspaceAccess?: typeof desktopWorkspaces.access
   store?: DesktopRunStore
   executeLocal?: typeof desktopLocalTasks.execute
 } = {}) {
@@ -82,6 +84,8 @@ export function createDesktopTurns(options: {
     }
   }
   async function execute(run: Run, input: z.infer<typeof inputSchema>, token: string) {
+    const readerCancellation = new AbortController()
+    let workspaceReader: Promise<void> | undefined
     const timeout = setTimeout(() => run.abort.abort(), 600_000)
     const push = async (event: Event) => {
       run.bytes += Buffer.byteLength(JSON.stringify(event))
@@ -108,6 +112,16 @@ export function createDesktopTurns(options: {
         return
       }
       const workspace = await (options.prepareWorkspace ?? desktopWorkspaces.prepare)(input.sessionId, input.content)
+      if (workspace.localWorktree) {
+        const bound = await (options.workspaceAccess ?? desktopWorkspaces.access)(input.sessionId)
+        workspaceReader = serveWorkspaceReads({
+          sessionId: input.sessionId, workspaceId: bound.id, runId: () => run.hostedRunId,
+          signal: AbortSignal.any([run.abort.signal, readerCancellation.signal]),
+          request: (path, init) => (options.fetcher ?? fetch)(`https://nova.supercodeai.tech/api/desktop/nova${path}`, { ...init, headers: { ...init?.headers, Authorization: `Bearer ${token}` }, redirect: "error", cache: "no-store" }),
+          files: () => desktopWorkspaces.agentFiles(input.sessionId, bound.id),
+          read: (path) => desktopWorkspaces.agentRead(input.sessionId, bound.id, path),
+        })
+      }
       if (input.mode === "agent" && !workspace.localWorktree) throw new Error("Choose and bind a project before starting Agent mode")
       run.abort.signal.throwIfAborted()
       const response = await (options.fetcher ?? fetch)(`https://nova.supercodeai.tech/api/desktop/nova/sessions/${input.sessionId}/turn`, {
@@ -163,6 +177,8 @@ export function createDesktopTurns(options: {
       run.events.push({ type: "error", message: error instanceof CodexShutdownError ? error.message : run.abort.signal.aborted ? input.execution === "local-codex" ? "Local task cancelled. Its dedicated process has exited." : "Stopped observing this turn. The hosted run may continue." : error instanceof Error ? error.message : "Nova chat is unavailable" })
       run.events.push({ type: "finish", reason: run.status })
     } finally {
+      readerCancellation.abort()
+      await workspaceReader
       clearTimeout(timeout)
       try { await persist(run) } catch { run.events.push({ type: "error", message: "Run recovery could not be saved. Check thread history before retrying." }) }
       run.done = true
