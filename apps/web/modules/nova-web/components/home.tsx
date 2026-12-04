@@ -131,6 +131,7 @@ export function EmptyHome({
             placeholder={
               localProject
                 ? `Work on ${localProject.displayName}…`
+                : provider === "local" ? "Message your local agent…"
                 : "Select a project above, then ask Nova to make changes"
             }
           />

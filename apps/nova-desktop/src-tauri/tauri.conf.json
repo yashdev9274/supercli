@@ -1,21 +1,55 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Nova",
-  "version": "0.1.0",
-  "identifier": "ai.supercode.nova.desktop",
+  "version": "0.2.0",
+  "identifier": "ai.supercode.nova",
   "build": {
-    "beforeDevCommand": "bun run dev",
-    "devUrl": "http://127.0.0.1:1420",
+    "beforeDevCommand": {
+      "script": "bun run build",
+      "wait": true
+    },
     "beforeBuildCommand": "bun run build",
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Nova", "width": 1280, "height": 800, "minWidth": 760, "minHeight": 520 }],
+    "windows": [],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data:",
-      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      "capabilities": [
+        "nova-main"
+      ],
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
     }
   },
-  "bundle": { "active": false },
-  "plugins": { "deep-link": { "desktop": { "schemes": ["nova-computer"] } } }
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "externalBin": [
+      "binaries/nova-service",
+      "binaries/cua-driver"
+    ],
+    "resources": {
+      "../dist/": "ui/",
+      "native/codex/": "native/codex/",
+      "native/runtime-manifest.json": "native/runtime-manifest.json"
+    },
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "infoPlist": "Info.plist",
+      "signingIdentity": "-",
+      "dmg": {
+        "background": "dmg/background.png",
+        "windowSize": { "width": 720, "height": 450 },
+        "appPosition": { "x": 200, "y": 225 },
+        "applicationFolderPosition": { "x": 520, "y": 225 }
+      }
+    }
+  }
 }

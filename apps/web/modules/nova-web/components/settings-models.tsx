@@ -38,7 +38,7 @@ export function ModelsSection({ provider, model, onUseModel }: {
         <button type="button" disabled={codex.loading} onClick={codex.retry} className="shrink-0 rounded-md border border-white/[0.08] px-2.5 py-1 hover:bg-white/5 disabled:opacity-50">Refresh Codex models</button>
       </div>
       <details className="mt-5 text-[12px] text-[#8a8a8a]">
-        <summary className="cursor-pointer hover:text-[#ededed]">Advanced · Local Codex companion</summary>
+        <summary className="cursor-pointer hover:text-[#ededed]">Pair local companion</summary>
         <ChatGPTConnectionCard />
       </details>
 

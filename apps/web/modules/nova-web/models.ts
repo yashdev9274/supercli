@@ -1,6 +1,6 @@
 import type { HarnessIntegrationId } from "@super/agent-runtime/integrations"
 
-export type HarnessProvider = HarnessIntegrationId
+export type HarnessProvider = HarnessIntegrationId | "local"
 
 export type NovaModelEntry = {
   id: string
@@ -29,7 +29,7 @@ export const HARNESS_PROVIDERS: NovaProviderMeta[] = [
   { id: "openrouter", label: "OpenRouter", shortLabel: "OpenRouter", isCloud: false },
   { id: "orcarouter", label: "OrcaRouter", shortLabel: "Orca", isCloud: false },
   { id: "cursor", label: "Cursor Cloud Agents", shortLabel: "Cursor", isCloud: false },
-  { id: "opencode", label: "OpenCode Go", shortLabel: "OpenCode", isCloud: false },
+  { id: "opencode", label: "OpenCode", shortLabel: "OpenCode", isCloud: false },
 ]
 
 // Released text models from neon.com/models.json; availability varies by branch.
@@ -236,6 +236,7 @@ export function modelsForProvider(provider: HarnessProvider) {
   return ALL_MODELS.filter((e) => e.provider === provider)
 }
 export function modelChipLabel(provider: string, model: string) {
+  if (provider === "local" && model === "cursor-agent") return "Cursor Agent · Local"
   const entry = findModel(provider, model)
   if (!entry) return model
   if (entry.provider === "supercode") return entry.label

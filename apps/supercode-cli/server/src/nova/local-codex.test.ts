@@ -130,9 +130,11 @@ class FakeCodex implements CodexRpc {
     })
     try {
       expect((await request("/status")).status).toBe(401)
+      expect((await request("/agents")).status).toBe(401)
       expect((await request("/pair", { code: companion.pairingCode, confirm: true }, "https://attacker.test")).status).toBe(403)
       const pairing = await request("/pair", { code: companion.pairingCode, confirm: true })
       token = (await pairing.json() as { token: string }).token
+      expect((await request("/agents")).status).toBe(200)
       expect((await request("/status")).status).toBe(200)
       expect((await request("/login")).status).toBe(400)
       expect((await request("/logout")).status).toBe(400)

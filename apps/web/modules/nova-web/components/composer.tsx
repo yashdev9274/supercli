@@ -74,6 +74,7 @@ import { modelLogo, PROVIDER_LOGOS } from "../model-logos"
 import { codexModelEntries } from "../model-settings"
 import { MentionPicker, mentionOptionId, ReferenceIcon, useReferenceSearch } from "./mention-picker"
 import { useProviderConnectionStates } from "./provider-connections"
+import { useLocalAgentConnection } from "../local-agent-connection"
 import { PROVIDER_INTEGRATION_BY_ID } from "@/modules/nova-web/provider-integrations"
 
 const EMPTY_REFERENCES: NovaReference[] = []
@@ -858,6 +859,7 @@ export function ModelPicker({
   const [activeProvider, setActiveProvider] = useState<HarnessProvider | "all">(provider === "codex" ? "codex" : "all")
   const codex = useCodexCatalog()
   const providerConnections = useProviderConnectionStates()
+  const localAgents = useLocalAgentConnection()
   const codexEntries = useMemo(() => codexModelEntries(codex.models), [codex.models])
   const dynamicProviders = useMemo(() => Object.entries(providerConnections.states)
     .filter(([id, state]) => Boolean(state?.connected && !HARNESS_PROVIDERS.some((item) => item.id === id)))
@@ -869,7 +871,7 @@ export function ModelPicker({
     if (controlledOpen === undefined) setInternalOpen(nextOpen)
     onOpenChange?.(nextOpen)
     if (!nextOpen) setQuery("")
-    else setActiveProvider(provider)
+    else setActiveProvider("all")
   }
 
   const filtered = useMemo(() => {
@@ -937,11 +939,12 @@ export function ModelPicker({
               label="Supercode Cloud"
               onClick={() => setActiveProvider("supercode")}
             />
+            <ProviderRailItem active={activeProvider === "local"} label="Local agents" onClick={() => setActiveProvider("local")} />
             <ProviderRailItem active={activeProvider === "codex"} label="OpenAI Codex" onClick={() => setActiveProvider("codex")} />
             {BYOK_PROVIDERS.map((item) => (
-              <ProviderRailItem key={item.id} active={activeProvider === item.id} label={item.label} onClick={() => setActiveProvider(item.id)} />
+              <ProviderRailItem key={item.id} active={activeProvider === item.id} label={item.id === "cursor" && localAgents.agents.some((agent) => agent.id === "cursor-agent") ? "Cursor" : item.label} onClick={() => setActiveProvider(item.id)} />
             ))}
-            {dynamicProviders.map((item) => <ProviderRailItem key={item.id} active={activeProvider === item.id} label={item.label} onClick={() => setActiveProvider(item.id)} />)}
+            {dynamicProviders.map((item) => <ProviderRailItem key={item.id} active={activeProvider === item.id} label={item.id === "cursor" && localAgents.agents.some((agent) => agent.id === "cursor-agent") ? "Cursor" : item.label} onClick={() => setActiveProvider(item.id)} />)}
           </div>
 
           {/* Model list */}
@@ -958,6 +961,10 @@ export function ModelPicker({
               />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
+              {activeProvider === "all" || activeProvider === "local" ? <div className="px-3 py-2 text-[10px] uppercase text-[#888]">Local agents</div> : null}
+              {(activeProvider === "all" || activeProvider === "local" ? localAgents.agents : activeProvider === "cursor" ? localAgents.agents.filter((agent) => agent.id === "cursor-agent") : []).filter((agent) => !localAgents.disabled[agent.id] && !localAgents.hiddenModels[agent.id] && ["claude-code", "gemini-cli", "cursor-agent", "factory", "opencode"].includes(agent.id) && !(agent.id === "opencode" && localAgents.opencode?.models.length) && `${agent.label} local`.toLowerCase().includes(query.toLowerCase())).map((agent) => <button key={agent.id} type="button" role="menuitemradio" aria-checked={provider === "local" && model === agent.id} onClick={() => { onChange?.({ provider: "local", model: agent.id }); changeOpen(false) }} className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-white/5"><span>{agent.label} · CLI default</span>{provider === "local" && model === agent.id ? <Check className="size-3" /> : null}</button>)}
+              {(activeProvider === "all" || activeProvider === "local" || activeProvider === "opencode") && !localAgents.disabled.opencode ? localAgents.opencode?.models.filter((entry) => !localAgents.hiddenModels[`opencode:${entry.id}`] && `${entry.label} ${entry.id}`.toLowerCase().includes(query.toLowerCase())).map((entry) => <button key={`local-opencode:${entry.id}`} type="button" disabled={!localAgents.client} role="menuitemradio" aria-checked={provider === "local" && model === `opencode:${entry.id}`} onClick={() => { onChange?.({ provider: "local", model: `opencode:${entry.id}` }); changeOpen(false) }} className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-white/5 disabled:opacity-40"><span>{entry.label}<span className="ml-2 text-[#888]">OpenCode · {entry.free ? "Free" : entry.provider}</span></span>{provider === "local" && model === `opencode:${entry.id}` ? <Check className="size-3" /> : null}</button>) : null}
+              {!localAgents.client ? <button type="button" onClick={openProviderSettings} className="px-3 py-2 text-xs text-[#999]">Connect your local agents in Settings → Models</button> : null}
               {activeProvider === "codex" || activeProvider === "all" ? <>
                 <div className="flex items-center justify-between px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">OpenAI Codex <button type="button" onClick={codex.retry} className="normal-case hover:text-white">Refresh</button></div>
                 {codex.loading ? <p role="status" className="px-3 py-3 text-xs text-[#999]">Loading account models…</p>
@@ -967,7 +974,7 @@ export function ModelPicker({
                 {activeProvider === "all" ? filtered.filter((entry) => entry.provider === "codex").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "codex" && model === entry.id} onClick={() => pick(entry)} />) : null}
               </> : null}
               {activeProvider === "cursor" || activeProvider === "opencode" ? (
-                !providerReady(activeProvider) ? <div className="px-3 py-6 text-center"><p className="text-[12px] text-[#bdbdbd]">Connect and turn on {activeProvider === "cursor" ? "Cursor Cloud Agents" : "OpenCode Go"} first.</p><button type="button" onClick={openProviderSettings} className="mt-3 rounded-md bg-[#2dd4bf] px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-[#5eead4]">Manage providers</button></div> : null
+                !providerReady(activeProvider) && !(activeProvider === "opencode" && localAgents.client && localAgents.opencode?.models.length) && !(activeProvider === "cursor" && localAgents.agents.some((agent) => agent.id === "cursor-agent")) ? <div className="px-3 py-6 text-center"><p className="text-[12px] text-[#bdbdbd]">Connect and turn on {activeProvider === "cursor" ? "Cursor Cloud Agents" : "OpenCode Go"} first.</p><button type="button" onClick={openProviderSettings} className="mt-3 rounded-md bg-[#2dd4bf] px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-[#5eead4]">Manage providers</button></div> : null
               ) : null}
               {activeProvider === "all" || activeProvider === "supercode" ? (
                 <>
@@ -1021,7 +1028,7 @@ export function ModelPicker({
                     ))
                   : null}
 
-              {filtered.length === 0 && (activeProvider !== "codex" || (codexEntries.length > 0 && !codex.loading && !codex.error)) ? (
+              {filtered.length === 0 && activeProvider !== "local" && (activeProvider !== "codex" || (codexEntries.length > 0 && !codex.loading && !codex.error)) ? (
                 <p className="px-3 py-6 text-center text-[12px] text-[#5c5c5c]">No models match</p>
               ) : null}
             </div>

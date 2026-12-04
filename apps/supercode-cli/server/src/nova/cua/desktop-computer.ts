@@ -4,6 +4,7 @@ import { homedir, hostname } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
 import { computerCallSchema } from "@super/nova/computer-use"
+import type { DesktopComputerSetup } from "@super/nova/computer-use"
 import { computerDeviceMessage } from "@super/nova/computer-device"
 import { desktopAuth } from "../desktop-auth"
 import { LocalComputer } from "./computer"
@@ -14,6 +15,8 @@ const responseSchema = z.object({ deviceId: z.string(), enabled: z.boolean(), re
 
 export class DesktopComputerAgent {
   private readonly computer: Pick<LocalComputer, "enable" | "disable" | "call" | "status">
+  private deviceId: string | null = null
+  private connectionError: string | null = null
   private cancellation = new AbortController()
   private accountCancellation = new AbortController()
   private task: Promise<void> | undefined
@@ -39,7 +42,7 @@ export class DesktopComputerAgent {
     if (this.cancellation.signal.aborted) this.cancellation = new AbortController()
     this.task = (async () => {
       while (!this.cancellation.signal.aborted) {
-        try { await this.tick() } catch { /* Offline hosts reconnect without executing or replaying actions. */ }
+        try { await this.tick() } catch { this.connectionError ??= "Could not register this Mac with Nova. Check your connection and sign-in, then refresh." }
         if (this.cancellation.signal.aborted) break
         await new Promise<void>((resolve) => {
           const done = () => { clearTimeout(timer); this.cancellation.signal.removeEventListener("abort", done); resolve() }
@@ -55,11 +58,18 @@ export class DesktopComputerAgent {
     this.accountCancellation = new AbortController()
     this.account = null
     this.identity = null
+    this.deviceId = null
+    this.connectionError = null
     this.state = "disabled"
     this.seen.clear()
     await this.computer.disable()
   }
   async stop() { this.cancellation.abort(); await this.disconnect(); await this.task; this.task = undefined }
+
+  async setupStatus(): Promise<DesktopComputerSetup> {
+    const permissions = this.computer.status().permissions ?? { accessibility: null, screenRecording: null }
+    return { deviceId: this.deviceId, displayName: (this.options.displayName ?? hostname()).slice(0, 100), state: this.account ? this.deviceId ? this.state : "registering" : "signed-out", permissions, error: this.connectionError }
+  }
 
   private async loadIdentity(account: string) {
     const directory = join(this.options.home ?? homedir(), ".nova", "desktop", "computers")
@@ -106,6 +116,7 @@ export class DesktopComputerAgent {
         signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]), redirect: "error", cache: "no-store",
       })
       if (!response.ok) {
+        this.connectionError = response.status === 404 ? "The Nova server does not support desktop computer registration yet. Deploy the desktop computer API, then refresh." : "Could not connect this Mac to your Nova account. Check your connection and sign-in."
         if (linked && [401, 409].includes(response.status)) { await this.computer.disable(); this.state = "disabled" }
         throw new Error("Desktop computer connection unavailable")
       }
@@ -115,6 +126,8 @@ export class DesktopComputerAgent {
     }
     const response = responseSchema.parse(await request("heartbeat", { displayName: (this.options.displayName ?? hostname()).slice(0, 100), state: this.state }))
     signal.throwIfAborted()
+    this.deviceId = response.deviceId
+    this.connectionError = null
     if (!response.enabled) {
       await this.computer.disable()
       this.state = "disabled"

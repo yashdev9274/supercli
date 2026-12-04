@@ -96,3 +96,23 @@ test("approved web link operates without desktop authentication and stops when r
     expect(heartbeats).toBe(2)
   } finally { await agent.stop() }
 })
+
+test("desktop setup exposes this computer's registration and permission state without enabling actions", async () => {
+  const home = await mkdtemp(join(tmpdir(), "nova-setup-"))
+  const agent = new DesktopComputerAgent({
+    home, displayName: "My Mac", readToken: async () => ({ access_token: "token" }), readIdentity: async () => ({ issuer: "https://auth.example", subject: "owner" }),
+    computer: {
+      status: () => ({ connected: false, enabled: false, busy: false, permissions: { accessibility: false, screenRecording: true } }),
+      enable: async () => { throw new Error("Setup must not enable actions") },
+      disable: async () => ({ connected: false, enabled: false, busy: false }),
+      call: async () => { throw new Error("Setup must not issue actions") },
+    },
+    fetcher: async () => Response.json({ deviceId: "this-mac", enabled: false, requests: [] }),
+  })
+  try {
+    await agent.tick()
+    expect(await agent.setupStatus()).toEqual({ deviceId: "this-mac", displayName: "My Mac", state: "disabled", permissions: { accessibility: false, screenRecording: true }, error: null })
+    await agent.disconnect()
+    expect(await agent.setupStatus()).toMatchObject({ deviceId: null, state: "signed-out" })
+  } finally { await agent.stop(); await rm(home, { recursive: true, force: true }) }
+})

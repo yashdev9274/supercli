@@ -55,3 +55,24 @@ test("disconnect explicitly revokes the selected computer", async () => {
   })
   await client.disconnect("linked")
 })
+
+test("enable waits for the desktop helper instead of treating the server request as readiness", async () => {
+  let polls = 0
+  const client = new NovaComputerClient("user", async () => {
+    polls++
+    return Response.json({ devices: [{ ...device("this-mac"), state: polls < 3 ? "enable-requested" : "enabled", enabled: polls >= 3 }] })
+  })
+  expect(await client.waitUntilEnabled("this-mac", undefined, 0)).toMatchObject({ enabled: true, deviceId: "this-mac" })
+  expect(polls).toBe(3)
+})
+
+test("helper permission and startup failures remain actionable instead of reporting enabled", async () => {
+  for (const state of ["permission-required", "error"]) {
+    const client = new NovaComputerClient("user", async () => Response.json({ devices: [{ ...device("this-mac"), state, enabled: false }] }))
+    await expect(client.waitUntilEnabled("this-mac", undefined, 0)).rejects.toThrow(state === "permission-required" ? "Accessibility" : "helper could not start")
+  }
+  const controller = new AbortController()
+  controller.abort()
+  const client = new NovaComputerClient("user", async () => { throw new Error("Cancelled setup must not make requests") })
+  await expect(client.waitUntilEnabled("this-mac", controller.signal)).rejects.toThrow()
+})

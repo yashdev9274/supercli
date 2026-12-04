@@ -69,7 +69,7 @@ export function AppearanceSection() {
         <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#151517] p-4">
           <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
             {([{ id: "night", label: "Night sky", src: "/nova/ascii-night.webp" }, { id: "clouds", label: "Clouds", src: "/cloudy.png" }] as const).map((item) => (
-              <button key={item.id} type="button" aria-pressed={(appearance.image ?? "night") === item.id} onClick={() => update({ ...appearance, image: item.id })} className="group overflow-hidden rounded-lg border border-white/10 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60 aria-pressed:border-white/60">
+              <button key={item.id} type="button" aria-pressed={(appearance.image ?? "night") === item.id} onClick={() => update({ ...appearance, image: item.id, effect: appearance.effect === "ascii" ? "ascii" : "image" })} className="group overflow-hidden rounded-lg border border-white/10 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60 aria-pressed:border-white/60">
                 <span aria-hidden="true" className="block h-20 bg-cover bg-center" style={{ backgroundImage: `url(${item.src})` }} />
                 <span className="flex items-center justify-between px-3 py-2 text-[12px] text-[#d4d4d8]">{item.label}{(appearance.image ?? "night") === item.id && <Check className="size-3.5" />}</span>
               </button>
@@ -77,7 +77,8 @@ export function AppearanceSection() {
           </div>
           <label className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-[13px]">
             Background effect
-            <select value={appearance.effect ?? BACKGROUND_DEFAULTS.effect} onChange={(event) => update({ ...appearance, effect: event.target.value as "ascii" | "image" })} className="h-9 min-w-36 rounded-lg border border-white/10 bg-[#202023] px-3 text-[12px] text-[#ededf0] focus-visible:outline-2 focus-visible:outline-white/60">
+            <select value={appearance.effect ?? BACKGROUND_DEFAULTS.effect} onChange={(event) => update({ ...appearance, effect: event.target.value as "ascii" | "image" | "video" })} className="h-9 min-w-36 rounded-lg border border-white/10 bg-[#202023] px-3 text-[12px] text-[#ededf0] focus-visible:outline-2 focus-visible:outline-white/60">
+              <option value="video">Nova video</option>
               <option value="ascii">ASCII</option>
               <option value="image">Original image</option>
             </select>

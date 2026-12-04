@@ -12,6 +12,7 @@ import { desktopLocalTasks } from "./desktop-local-tasks"
 import { desktopReviews } from "./desktop-reviews"
 import { desktopProviders } from "./desktop-providers"
 import { desktopComputer } from "./cua/desktop-computer"
+import { discoverLocalAgents } from "./local-agents"
 
 const schema = buildSchema(`
   type NovaSession {
@@ -83,6 +84,7 @@ const schema = buildSchema(`
   type DesktopTurnEvent { id: ID!, cursor: Int!, type: String!, content: String, message: String, phase: String, reason: String }
   type DesktopObservedRun { runId: ID!, prompt: String!, model: String!, execution: String!, status: String!, done: Boolean! }
   type LocalModel { id: String!, label: String! }
+  type LocalAgent { id: String!, label: String! }
   type DesktopTurnPage { state: String!, events: [DesktopTurnEvent!]!, next: Int!, done: Boolean!, status: String, canCancelHosted: Boolean }
   type HostedCancellation { state: String!, status: String }
   type DesktopProject { id: ID!, name: String!, path: String!, isGit: Boolean! }
@@ -139,6 +141,7 @@ const schema = buildSchema(`
     automationForEdit(id: ID!): DesktopFeatureItem!
     sessionRun(sessionId: ID!): DesktopObservedRun
     localModels(sessionId: ID!): [LocalModel!]!
+    localAgents: [LocalAgent!]!
   }
   type Mutation {
     signOut: DesktopSignOut!
@@ -245,6 +248,7 @@ export async function executeDesktopGraphql(input: unknown, options: {
       automationForEdit: ({ id }: { id: string }) => { limit(); return desktopFeatures.readAutomation(id) },
       sessionRun: ({ sessionId }: { sessionId: string }) => { limit(); return desktopTurns.latest(sessionId) },
       localModels: ({ sessionId }: { sessionId: string }) => { limit(); return desktopLocalTasks.models(sessionId) },
+      localAgents: () => { limit(); return discoverLocalAgents() },
       sessionHistory: ({ id, after }: { id: string; after: number }) => { limit(); return (options.readSession ?? readDesktopSession)(id, { after }) },
       createSession: ({ objective }: { objective: string }) => { limit(); return (options.createSession ?? createDesktopSession)(objective) },
       startLogin: () => { limit(); return desktopAuth.start() },
