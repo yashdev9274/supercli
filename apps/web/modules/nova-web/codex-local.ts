@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { localOpenCodeCatalogSchema } from "@super/nova/local-opencode"
 
 export const localStatusSchema = z.object({
   account: z.object({ email: z.string().nullable(), planType: z.string() }).nullable(),
@@ -9,7 +10,7 @@ export type LocalCodexStatus = z.infer<typeof localStatusSchema>
 const eventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), content: z.string().max(1_048_576) }).strict(),
   z.object({ type: z.literal("thread"), id: z.string().uuid() }).strict(),
-  z.object({ type: z.literal("finish"), reason: z.enum(["completed", "interrupted", "failed"]) }).strict(),
+  z.object({ type: z.literal("finish"), reason: z.enum(["completed", "interrupted", "failed"]), message: z.string().max(1024).optional() }).strict(),
 ])
 export function isLocalNova(origin: string): boolean {
   try {
@@ -113,6 +114,10 @@ export class LocalCodexClient {
     this.expires = result.expiresAt
   }
   async status(): Promise<LocalCodexStatus> { return localStatusSchema.parse(await this.json("/status")) }
+  async openCodeCatalog() { return localOpenCodeCatalogSchema.parse(await this.json("/opencode-catalog")) }
+  async agents(): Promise<Array<{ id: string; label: string }>> {
+    return z.object({ agents: z.array(z.object({ id: z.string().max(64), label: z.string().max(100) }).strict()).max(20) }).strict().parse(await this.json("/agents")).agents
+  }
   async models(): Promise<Array<{ id: string; label: string }>> {
     return z.object({ models: z.array(z.object({ id: z.string().max(200), label: z.string().max(200) }).strict()).max(10_000) }).strict().parse(await this.json("/models")).models
   }
@@ -126,6 +131,11 @@ export class LocalCodexClient {
   forget(): void { this.token = null; this.expires = 0 }
   async *turn(input: { content: string; model: string; thread?: string }, signal: AbortSignal) {
     const response = await this.request("/turn", input, signal)
+    if (!response.body || !response.headers.get("content-type")?.startsWith("application/x-ndjson")) throw new Error("Invalid local stream")
+    yield* readLocalEvents(response.body, signal)
+  }
+  async *agentTurn(provider: string, content: string, signal: AbortSignal) {
+    const response = await this.request("/agent-turn", provider.startsWith("opencode:") ? { provider: "opencode", model: provider.slice(9), content } : { provider, content }, signal)
     if (!response.body || !response.headers.get("content-type")?.startsWith("application/x-ndjson")) throw new Error("Invalid local stream")
     yield* readLocalEvents(response.body, signal)
   }

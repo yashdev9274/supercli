@@ -9,6 +9,14 @@ export const computerCallSchema = z.discriminatedUnion("tool", [
 ])
 export type ComputerCall = z.infer<typeof computerCallSchema>
 export type ComputerStatus = { connected: boolean; enabled: boolean; busy: boolean; error?: string; permissions?: { accessibility: boolean | null; screenRecording: boolean | null } }
+export const desktopComputerSetupSchema = z.object({
+  deviceId: z.string().nullable(),
+  displayName: z.string(),
+  state: z.string(),
+  permissions: z.object({ accessibility: z.boolean().nullable(), screenRecording: z.boolean().nullable() }),
+  error: z.string().nullable(),
+})
+export type DesktopComputerSetup = z.infer<typeof desktopComputerSetupSchema>
 
 export const computerToolDefinitions = computerCallSchema.options.map((option) => ({
   type: "function" as const,

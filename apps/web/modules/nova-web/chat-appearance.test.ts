@@ -3,6 +3,9 @@ import { describe, expect, test } from "bun:test"
 import { contrastingText, DEFAULT_CHAT_APPEARANCE, parseChatAppearance } from "./chat-appearance"
 
 describe("chat appearance", () => {
+  test("uses video by default and preserves explicit background effects", () => {
+    for (const effect of ["video", "ascii", "image"]) expect(parseChatAppearance(JSON.stringify({ effect })).effect).toBe(effect as "video" | "ascii" | "image")
+  })
   test("restores and bounds background adjustments", () => {
     const appearance = parseChatAppearance(JSON.stringify({ effect: "image", brightness: 250, blur: -1, imageOpacity: 55, bottomFade: 30, overlayOpacity: 20, inputOpacity: 70 }))
     expect(appearance).toMatchObject({ effect: "image", brightness: 200, blur: 0, imageOpacity: 55, bottomFade: 30, overlayOpacity: 20, inputOpacity: 70 })

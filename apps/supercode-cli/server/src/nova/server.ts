@@ -2,6 +2,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { z } from "zod"
 import type { LocalCodexRuntime } from "./runtime"
+import { discoverLocalAgents } from "./local-agents"
+import { localAgentTurn } from "./local-agent-turn"
+import { readLocalOpenCodeCatalog } from "./local-opencode"
 
 export function localOrigin(value: string): string {
   const url = new URL(value)
@@ -29,7 +32,7 @@ function json(res: ServerResponse, value: unknown, status = 200): void {
   res.end(JSON.stringify(value))
 }
 
-export async function startCompanion(options: { origin: string; port: number; runtime: LocalCodexRuntime; now?: () => number }) {
+export async function startCompanion(options: { origin: string; port: number; runtime: LocalCodexRuntime; workspace?: string; now?: () => number }) {
   const origin = localOrigin(options.origin)
   const now = options.now ?? Date.now
   const pairingCode = randomBytes(24).toString("base64url")
@@ -96,7 +99,7 @@ export async function startCompanion(options: { origin: string; port: number; ru
           json(res, { error: "Pairing expired; restart companion" }, 401)
           return
         }
-        if (path === "/turn") {
+        if (path === "/turn" || path === "/agent-turn") {
           if (activeController) throw new Error("busy")
           const controller = new AbortController()
           activeController = controller
@@ -106,12 +109,16 @@ export async function startCompanion(options: { origin: string; port: number; ru
           res.writeHead(200, { "Content-Type": "application/x-ndjson" })
           let terminal = false
           try {
-            await options.runtime.turn(value, owner, controller.signal, (event) => {
+            const emit = (event: Parameters<LocalCodexRuntime["turn"]>[3] extends (event: infer E) => void ? E : never) => {
               if (res.destroyed || res.writableLength > 262_144) { controller.abort(); throw new Error("Stream overflow") }
               if (terminal) return
               if (event.type === "finish") terminal = true
               res.write(`${JSON.stringify(event)}\n`)
-            })
+            }
+            if (path === "/agent-turn") {
+              if (!options.workspace) throw new Error("Workspace unavailable")
+              await localAgentTurn(value, options.workspace, controller.signal, emit)
+            } else await options.runtime.turn(value, owner, controller.signal, emit)
           } catch {
             if (!res.destroyed && !terminal) res.write(`${JSON.stringify({ type: "finish", reason: "failed" })}\n`)
           } finally {
@@ -124,6 +131,8 @@ export async function startCompanion(options: { origin: string; port: number; ru
         }
         z.object({}).strict().parse(value)
         switch (path) {
+          case "/opencode-catalog": json(res, await readLocalOpenCodeCatalog()); break
+          case "/agents": json(res, { agents: await discoverLocalAgents() }); break
           case "/status": json(res, await options.runtime.status()); break
           case "/models": json(res, { models: await options.runtime.models() }); break
           case "/login": json(res, await options.runtime.login()); break

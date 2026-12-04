@@ -43,7 +43,13 @@
     "macOS": {
       "minimumSystemVersion": "12.0",
       "infoPlist": "Info.plist",
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "dmg": {
+        "background": "dmg/background.png",
+        "windowSize": { "width": 720, "height": 450 },
+        "appPosition": { "x": 200, "y": 225 },
+        "applicationFolderPosition": { "x": 520, "y": 225 }
+      }
     }
   }
 }

@@ -48,4 +48,21 @@ describe("local Codex browser connection", () => {
     expect(calls[0]?.auth).toBeNull()
     expect(calls[1]?.auth).toBe(`Bearer ${"x".repeat(32)}`)
   })
+
+  test("Cursor agent turns use the paired bridge and preserve actionable failures", async () => {
+    const message = "Cursor sign-in is required. Run cursor-agent login in a terminal, then retry in Nova."
+    const fetcher = (async (input: string | URL | Request, options?: RequestInit) => {
+      const path = new URL(String(input)).pathname
+      if (path === "/pair") return Response.json({ token: "x".repeat(32), expiresAt: Date.now() + 60_000 })
+      expect(path).toBe("/agent-turn")
+      expect(JSON.parse(String(options?.body))).toEqual({ provider: "cursor-agent", content: "Fix the bug" })
+      expect(new Headers(options?.headers).get("Authorization")).toBe(`Bearer ${"x".repeat(32)}`)
+      return new Response(`${JSON.stringify({ type: "finish", reason: "failed", message })}\n`, { headers: { "Content-Type": "application/x-ndjson" } })
+    }) as typeof fetch
+    const client = new LocalCodexClient(43127, "http://localhost:3003", fetcher)
+    await client.pair("fixture-code")
+    const events = []
+    for await (const event of client.agentTurn("cursor-agent", "Fix the bug", new AbortController().signal)) events.push(event)
+    expect(events).toEqual([{ type: "finish", reason: "failed", message }])
+  })
 })

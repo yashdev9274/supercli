@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core"
 import { installNovaClientPlatform } from "@super/nova/client-platform"
+import { desktopComputerSetupSchema } from "@super/nova/computer-use"
 
 async function folderRequest(op: string, id: string, path: string, content?: string) {
   const response = await fetch(`/desktop/folder/${op}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, path, content }) })
@@ -28,7 +29,20 @@ function directory(id: string, name: string, path = ""): unknown {
   }
 }
 export function installDesktopPlatform() {
-  installNovaClientPlatform({ computerControl: true, connectLocalCodex: () => invoke("start_local_codex"), captureScreen: async () => {
+  installNovaClientPlatform({ computerControl: true,
+    computerSetup: async () => {
+      const [response, permissions] = await Promise.all([
+        fetch("/desktop/computer/setup", { cache: "no-store" }),
+        invoke<{ accessibility: boolean | null; screenRecording: boolean | null }>("computer_permissions"),
+      ])
+      if (!response.ok) throw new Error("Could not check this Mac. Restart Nova and retry.")
+      const setup = desktopComputerSetupSchema.parse(await response.json())
+      return desktopComputerSetupSchema.parse({ ...setup, permissions: {
+        accessibility: setup.permissions.accessibility ?? permissions.accessibility,
+        screenRecording: permissions.screenRecording,
+      } })
+    },
+    openComputerPermissionSettings: permission => invoke("open_computer_permission_settings", { permission }), localAgentRequest: (input, signal) => fetch("/desktop/agent-turn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal }), connectLocalCodex: () => invoke("start_local_codex"), captureScreen: async () => {
     const value = await invoke<string | null>("capture_screen")
     if (!value) throw new DOMException("Screen capture cancelled", "NotAllowedError")
     return new File([Uint8Array.from(atob(value), char => char.charCodeAt(0))], "screen-capture.jpg", { type: "image/jpeg" })

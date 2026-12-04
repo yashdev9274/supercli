@@ -1,7 +1,10 @@
 /** Optional client-only platform capabilities. Web keeps its existing transports. */
 export type NovaClientPlatform = {
   computerControl?: boolean
+  computerSetup?: () => Promise<import("./computer-use").DesktopComputerSetup>
+  openComputerPermissionSettings?: (permission: "accessibility" | "screen-recording") => Promise<void>
   connectLocalCodex?: () => Promise<{ port: number; code: string }>
+  localAgentRequest?: (input: { provider: string; content: string; model?: string; workspaceId?: string }, signal: AbortSignal) => Promise<Response>
   captureScreen?: () => Promise<File>
   productOrigin?: string
   openExternal?: (url: string) => Promise<void>

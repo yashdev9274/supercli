@@ -3,7 +3,7 @@ export type ChatAppearance = {
   ascii: string
   text: string | null
   image?: "night" | "clouds"
-  effect?: "ascii" | "image"
+  effect?: "ascii" | "image" | "video"
   brightness?: number
   blur?: number
   imageOpacity?: number
@@ -13,7 +13,7 @@ export type ChatAppearance = {
 }
 
 export const BACKGROUND_DEFAULTS = {
-  effect: "ascii" as const,
+  effect: "video" as const,
   brightness: 100,
   blur: 0,
   imageOpacity: 100,
@@ -55,7 +55,7 @@ export function parseChatAppearance(raw: string | null): ChatAppearance {
       ascii: color("ascii", DEFAULT_CHAT_APPEARANCE.ascii),
       text: typeof record.text === "string" && HEX_COLOR.test(record.text) ? record.text : null,
       ...(record.image === "clouds" ? { image: "clouds" as const } : {}),
-      ...(record.effect === "image" ? { effect: "image" as const } : {}),
+      ...(["ascii", "image", "video"].includes(String(record.effect)) ? { effect: record.effect as ChatAppearance["effect"] } : {}),
       ...adjustments,
     }
   } catch {

@@ -2,15 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Check, ChevronDown, Ellipsis, Loader2, Plus, Search, Trash2 } from "lucide-react"
+import { novaClientPlatform } from "@super/nova/client-platform"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+import { CursorLocalSignIn } from "./cursor-local-sign-in"
 import type { CodexView } from "@/modules/nova/codex/service"
 import { modelLogo, PROVIDER_LOGOS, type BrandLogo } from "@/modules/nova-web/model-logos"
 import { modelsForProvider } from "@/modules/nova-web/models"
 import { API_KEY_PROVIDER_IDS, PROVIDER_INTEGRATIONS, PROVIDER_INTEGRATION_BY_ID, type ProviderIntegration } from "@/modules/nova-web/provider-integrations"
 import { isLocalOllamaUrl } from "@/modules/nova/provider-credentials/connection-rules"
+import { useLocalAgentConnection, setLocalAgentEnabled, setLocalAgentConnection, connectDesktopLocalAgents, refreshLocalOpenCodeCatalog, refreshDesktopLocalAgents } from "../local-agent-connection"
 
 type ProviderModel = { id: string; label: string; count?: number; description?: string }
 export type ProviderState = { connected: boolean; enabled: boolean; lastVerifiedAt: string | null; name?: string; baseUrl?: string; models?: ProviderModel[] }
@@ -81,6 +84,7 @@ export function useProviderConnectionStates() {
 
 export function ProviderConnectionsSection({ showHeading = true, codex }: { showHeading?: boolean; codex: { view: CodexView | null; busy: boolean; connect: () => void; disconnect: () => void; refresh: () => void } }) {
   const { states, loading, refresh } = useProviderConnectionStates()
+  const local = useLocalAgentConnection()
   const [connectOpen, setConnectOpen] = useState(false)
   const [selected, setSelected] = useState<ProviderIntegration | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -111,7 +115,7 @@ export function ProviderConnectionsSection({ showHeading = true, codex }: { show
 
   const connectedCredentialProviders = API_KEY_PROVIDERS.filter((provider) => states[provider.id]?.connected)
   const connectedExtraProviders = connectedCredentialProviders.filter((provider) => !BUILTIN_PROVIDERS.some((item) => item.id === provider.id))
-  const connectionCount = BUILTIN_PROVIDERS.length + connectedExtraProviders.length
+  const connectionCount = BUILTIN_PROVIDERS.length + connectedExtraProviders.length + local.agents.length
   const showCard = showHeading || loading || connectionCount > 0
   const pickerItems = useMemo(() => {
     const query = pickerQuery.trim().toLowerCase()
@@ -144,6 +148,17 @@ export function ProviderConnectionsSection({ showHeading = true, codex }: { show
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not remove provider") }
     finally { setBusy(null) }
   }
+  async function refreshLocalAgents() {
+    setBusy("local-discovery")
+    setError(null)
+    try {
+      await refreshDesktopLocalAgents()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not detect local agents")
+    } finally {
+      setBusy(null)
+    }
+  }
   async function testConnection(provider: string) {
     setBusy(provider); setError(null)
     try {
@@ -158,8 +173,14 @@ export function ProviderConnectionsSection({ showHeading = true, codex }: { show
   return <section aria-labelledby="provider-connections-heading" className={showHeading ? "mt-8" : "mt-3"}>
     {showHeading ? <><h2 id="provider-connections-heading" className="text-[13px] font-medium">Your connections</h2><p className="mt-2 text-[12px] text-[#8a8a8a]">Threads you own run on these first, in this order</p></> : null}
     {showCard ? <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
-      <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 text-[13px]"><span>{connectionCount} connections</span><button type="button" aria-label="Add a connection" onClick={openPicker} className="rounded-md p-1 text-[#777] hover:bg-white/5 hover:text-white"><Plus className="size-3.5" /></button></div>
+      <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 text-[13px]"><span>{connectionCount} connections</span><div className="flex items-center gap-3">{novaClientPlatform()?.connectLocalCodex ? <button type="button" disabled={busy === "local-discovery"} onClick={() => void refreshLocalAgents()} className="text-[12px] text-[#999] hover:text-white disabled:opacity-50">{busy === "local-discovery" ? "Scanning…" : "Refresh local agents"}</button> : null}<button type="button" aria-label="Add a connection" onClick={openPicker} className="rounded-md p-1 text-[#777] hover:bg-white/5 hover:text-white"><Plus className="size-3.5" /></button></div></div>
       <div className={cn(CONNECTION_GRID, "border-b border-white/[0.08] px-4 py-2 text-[10px] text-[#666]")}><span className="pl-11">Account</span><span>5h</span><span>7d</span><span>Resets</span><span /></div>
+      {local.agents.map((agent) => {
+        const runnable = ["claude-code", "gemini-cli", "cursor-agent", "factory", "opencode"].includes(agent.id)
+        const enabled = Boolean(local.client) && runnable && !local.disabled[agent.id]
+        return <ConnectionRow key={`local:${agent.id}`} provider={{ id: `local:${agent.id}`, label: `${agent.label} · Local`, description: agent.id === "opencode" && local.opencode ? local.opencode.message : !runnable ? "Installed · chat adapter unavailable" : !local.client ? "Detected locally · turn on to use in Nova" : enabled ? "Connected to local CLI · sign-in checked when used" : "Local connection paused", credential: agent.id === "cursor-agent" ? "Uses your existing Cursor CLI login and default model. Run cursor-agent login if needed. Coding tools follow your Cursor workspace permissions." : "Uses the CLI’s local sign-in and default model", ...(agent.id === "cursor-agent" ? { logo: PROVIDER_LOGOS.cursor } : {}), models: agent.id === "opencode" && local.opencode ? local.opencode.models.map((model) => ({ id: `opencode:${model.id}`, label: `${model.label} · ${model.provider} · ${model.free ? "Free" : "Paid / provider access required"}` })) : runnable ? [{ id: agent.id, label: `${agent.label} · CLI default model` }] : [] }} connected={Boolean(local.client)} enabled={enabled} busy={!runnable} expanded={expanded === `local:${agent.id}`} onToggle={(next) => { if (next && !local.client) { void connectDesktopLocalAgents().then(() => setLocalAgentEnabled(agent.id, true)).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not connect local agents")) } else setLocalAgentEnabled(agent.id, next) }} onExpand={() => setExpanded(expanded === `local:${agent.id}` ? null : `local:${agent.id}`)} modelEnabled={(_, id) => !local.hiddenModels[id]} onToggleModel={(_, id) => setLocalAgentEnabled(id, Boolean(local.hiddenModels[id]), true)} onTest={() => { if (agent.id === "opencode") void refreshLocalOpenCodeCatalog(); void local.client?.agents().then((agents) => setLocalAgentConnection(local.client, agents)).catch(() => setError("Local companion disconnected. Pair it again below.")) }} />
+      })}
+      {novaClientPlatform()?.localAgentRequest && local.agents.some((agent) => agent.id === "cursor-agent") ? <CursorLocalSignIn /> : null}
       {BUILTIN_PROVIDERS.map((provider) => {
         const credentialBacked = API_KEY_PROVIDER_IDS.includes(provider.id)
         const state = states[provider.id]
@@ -190,7 +211,7 @@ export function ProviderConnectionsSection({ showHeading = true, codex }: { show
       {connectedExtraProviders.map((provider) => { const state = states[provider.id]!; const definition = { id: provider.id, label: state.name || provider.label, description: provider.description, credential: provider.credential, logo: provider.logo, models: state.models ?? [] }; return <ConnectionRow key={provider.id} provider={definition} enabled={state.enabled} busy={busy === provider.id} expanded={expanded === provider.id} onToggle={(next) => void toggle(provider.id, next)} onExpand={() => setExpanded(expanded === provider.id ? null : provider.id)} modelEnabled={modelEnabled} onToggleModel={toggleModel} onTest={() => void testConnection(provider.id)} onEdit={() => { setSelected(PROVIDER_INTEGRATION_BY_ID[provider.id] ?? null); setConnectOpen(true) }} onRemove={() => void disconnect(provider.id)} /> })}
       <div className="flex items-center justify-between gap-3 px-4 py-3"><div><p className="text-[13px]">Spread usage across my subscriptions</p><p className="mt-0.5 max-w-[620px] text-[12px] leading-4 text-[#777]">Threads move between subscriptions that serve the same model, keeping each thread on one while its cache is warm.</p></div><SwitchControl checked={spreadUsage} label="Spread usage across subscriptions" onChange={(next) => { setSpreadUsage(next); try { localStorage.setItem("nova:spread-provider-usage", String(next)) } catch {} }} /></div>
     </div> : null}
-    {error ? <p role="alert" className="mt-2 text-[12px] text-red-300">{error}</p> : null}
+    {error || local.discoveryError ? <p role="alert" className="mt-2 text-[12px] text-red-300">{error ?? local.discoveryError}</p> : null}
     <Dialog open={connectOpen} onOpenChange={(open) => { setConnectOpen(open); if (!open) setSelected(null) }}>
       <DialogContent className="max-h-[calc(100vh-24px)] gap-0 overflow-y-auto rounded-xl border-white/15 bg-[#151517] p-0 text-[#ededed] sm:max-w-[620px]">
         {!selected ? <ProviderPicker query={pickerQuery} onQueryChange={setPickerQuery} items={pickerItems} states={states} onSelect={(provider) => { if (provider.id === "codex") { setConnectOpen(false); window.dispatchEvent(new Event("nova:open-codex-connect")) } else setSelected(provider) }} /> : <ProviderConnectionCard provider={selected} existing={states[selected.id]} onBack={() => setSelected(null)} onConnected={async () => { setConnectOpen(false); setSelected(null); await refresh(); window.dispatchEvent(new Event("nova:provider-connection")) }} />}

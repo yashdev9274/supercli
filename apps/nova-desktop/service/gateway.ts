@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { resolve, sep } from "node:path"
+import { discoverLocalAgents } from "../../supercode-cli/server/src/nova/local-agents"
+import { readLocalOpenCodeCatalog } from "../../supercode-cli/server/src/nova/local-opencode"
 
 export const DESKTOP_VERSION = 1
 export const HOSTED_ORIGIN = "https://nova.supercodeai.tech"
@@ -13,6 +15,9 @@ export function allowedApiPath(path: string): boolean {
 }
 
 export type GatewayDependencies = {
+  computerSetup?: () => Promise<unknown>
+  cursorLogin?: { start: () => Promise<unknown>; status: () => unknown }
+  localAgentTurn?: (input: unknown, signal: AbortSignal) => Promise<Response>
   secret: string
   assets: string
   origin: string
@@ -100,6 +105,17 @@ export function createGateway(deps: GatewayDependencies) {
       if (native && url.pathname === "/native/grant" && request.method === "POST") return json(await deps.grant((await request.json()).path))
       if (url.pathname.startsWith("/native/")) return json({ error: "Forbidden" }, 403)
       if (url.pathname === "/desktop/health") return json({ protocolVersion: DESKTOP_VERSION, status: "ready" })
+      if (url.pathname === "/desktop/computer/setup" && request.method === "GET" && deps.computerSetup) return json(await deps.computerSetup())
+      if (url.pathname === "/desktop/local-agents" && request.method === "GET") return json({ agents: await discoverLocalAgents() })
+      if (url.pathname === "/desktop/cursor-login" && deps.cursorLogin) {
+        if (request.method === "POST") return json(await deps.cursorLogin.start())
+        if (request.method === "GET") return json(deps.cursorLogin.status())
+      }
+      if (url.pathname === "/desktop/agent-turn" && request.method === "POST" && deps.localAgentTurn) {
+        if (Number(request.headers.get("content-length") ?? 0) > 131072) return json({ error: "Too large" }, 413)
+        return deps.localAgentTurn(await request.json(), request.signal)
+      }
+      if (url.pathname === "/desktop/opencode-catalog" && request.method === "GET") return json(await readLocalOpenCodeCatalog())
       if (url.pathname === "/desktop/session" && request.method === "GET") return user ? json({ user }) : session()
       if (url.pathname === "/desktop/auth/status" && request.method === "GET") return json(deps.auth.status())
       if (url.pathname === "/desktop/auth/start" && request.method === "POST") {
@@ -144,7 +160,7 @@ export function createGateway(deps: GatewayDependencies) {
         if (response.status === 401) { cookies.clear(); user = null }
         return new Response(response.body, { status: response.status, headers })
       }
-      if (url.pathname.startsWith("/api/") || request.method !== "GET") return json({ error: "Not found" }, 404)
+      if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/desktop/") || request.method !== "GET") return json({ error: "Not found" }, 404)
       const root = resolve(deps.assets)
       const path = resolve(root, `.${decodeURIComponent(url.pathname)}`)
       if (path !== root && !path.startsWith(root + sep)) return json({ error: "Invalid path" }, 403)

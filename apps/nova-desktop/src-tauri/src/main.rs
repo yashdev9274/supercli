@@ -81,7 +81,20 @@ fn spawn_service(app: &tauri::AppHandle) -> Result<Service, String> {
     let secret = URL_SAFE_NO_PAD.encode(bytes);
     let assets: PathBuf;
     let executable: PathBuf;
-    if cfg!(debug_assertions) {
+    let current_executable = std::env::current_exe().map_err(|_| "Executable unavailable")?;
+    let bundled_executable = current_executable
+        .with_file_name(format!("nova-service{}", std::env::consts::EXE_SUFFIX));
+    let resources = app.path().resource_dir().map_err(|_| "Resources unavailable")?;
+    // A debug .app is still a bundle: use its signed helpers and resources.
+    // Only a bare `tauri dev` process should depend on the checkout.
+    let macos_bundle = current_executable.parent().is_some_and(|directory| {
+        directory.file_name().is_some_and(|name| name == "MacOS")
+            && directory.parent().is_some_and(|contents| {
+                contents.file_name().is_some_and(|name| name == "Contents")
+            })
+    });
+    let bundled = !cfg!(debug_assertions) || macos_bundle;
+    if !bundled {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         assets = root.join("../dist");
         executable = root.join(format!(
@@ -90,14 +103,8 @@ fn spawn_service(app: &tauri::AppHandle) -> Result<Service, String> {
             std::env::consts::EXE_SUFFIX
         ));
     } else {
-        assets = app
-            .path()
-            .resource_dir()
-            .map_err(|_| "Resources unavailable")?
-            .join("ui");
-        executable = std::env::current_exe()
-            .map_err(|_| "Executable unavailable")?
-            .with_file_name(format!("nova-service{}", std::env::consts::EXE_SUFFIX));
+        assets = resources.join("ui");
+        executable = bundled_executable;
     }
     let logs = app
         .path()
@@ -116,7 +123,7 @@ fn spawn_service(app: &tauri::AppHandle) -> Result<Service, String> {
         Err(keyring::Error::NoEntry) => Value::Null,
         Err(_) => return Err("Could not unlock Nova credentials".into()),
     };
-    let driver = if cfg!(debug_assertions) {
+    let driver = if !bundled {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
             "binaries/cua-driver-{}{}",
             env!("NOVA_HOST_TARGET"),
@@ -125,7 +132,7 @@ fn spawn_service(app: &tauri::AppHandle) -> Result<Service, String> {
     } else {
         executable.with_file_name(format!("cua-driver{}", std::env::consts::EXE_SUFFIX))
     };
-    let native = if cfg!(debug_assertions) {
+    let native = if !bundled {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("native/codex")
     } else {
         app.path()
@@ -274,10 +281,78 @@ async fn choose_folder(
     .map_err(|_| "Folder grant failed")?
 }
 #[tauri::command]
+fn computer_permissions(window: WebviewWindow) -> Result<Value, String> {
+    trusted(&window)?;
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "ApplicationServices", kind = "framework")]
+        extern "C" { fn AXIsProcessTrusted() -> bool; }
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" { fn CGPreflightScreenCaptureAccess() -> bool; }
+        // Read-only checks: macOS grants remain an explicit user action.
+        Ok(unsafe { json!({ "accessibility": AXIsProcessTrusted(), "screenRecording": CGPreflightScreenCaptureAccess() }) })
+    }
+    #[cfg(not(target_os = "macos"))]
+    { Ok(json!({ "accessibility": null, "screenRecording": null })) }
+}
+
+#[tauri::command]
+async fn open_computer_permission_settings(window: WebviewWindow, permission: String) -> Result<(), String> {
+    trusted(&window)?;
+    let pane = match permission.as_str() {
+        "accessibility" => "Privacy_Accessibility",
+        "screen-recording" => "Privacy_ScreenCapture",
+        _ => return Err("Unknown computer permission".into()),
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let permission = permission.clone();
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+            use std::ffi::c_void;
+            #[link(name = "ApplicationServices", kind = "framework")]
+            extern "C" {
+                fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
+                static kAXTrustedCheckOptionPrompt: *const c_void;
+            }
+            #[link(name = "CoreGraphics", kind = "framework")]
+            extern "C" { fn CGRequestScreenCaptureAccess() -> bool; }
+            #[link(name = "CoreFoundation", kind = "framework")]
+            extern "C" {
+                static kCFBooleanTrue: *const c_void;
+                fn CFDictionaryCreate(allocator: *const c_void, keys: *const *const c_void, values: *const *const c_void, count: isize, key_callbacks: *const c_void, value_callbacks: *const c_void) -> *const c_void;
+                fn CFRelease(value: *const c_void);
+            }
+            // These APIs register the requesting app with TCC and show the
+            // system prompt. Opening the settings pane alone does neither.
+            unsafe {
+                if permission == "accessibility" {
+                    let keys = [kAXTrustedCheckOptionPrompt];
+                    let values = [kCFBooleanTrue];
+                    let options = CFDictionaryCreate(std::ptr::null(), keys.as_ptr(), values.as_ptr(), 1, std::ptr::null(), std::ptr::null());
+                    if options.is_null() { return Err("Could not request Accessibility access".into()); }
+                    AXIsProcessTrustedWithOptions(options);
+                    CFRelease(options);
+                } else {
+                    CGRequestScreenCaptureAccess();
+                }
+            }
+            Ok(())
+        }).await.map_err(|_| "Could not request macOS permission")??;
+        Command::new("/usr/bin/open")
+            .arg(format!("x-apple.systempreferences:com.apple.preference.security?{pane}"))
+            .spawn()
+            .map_err(|_| "Could not open System Settings")?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = pane; Err("Open your operating system's privacy settings to grant computer permissions".into()) }
+}
+
+#[tauri::command]
 async fn start_local_codex(window: WebviewWindow, app: tauri::AppHandle) -> Result<Value, String> {
     trusted(&window)?;
     let folder = rfd::AsyncFileDialog::new()
-        .set_title("Choose a read-only Codex workspace")
+        .set_title("Choose a local agent workspace")
         .pick_folder()
         .await
         .ok_or("Workspace selection cancelled")?;
@@ -351,6 +426,8 @@ fn main() {
             choose_folder,
             open_external,
             capture_screen,
+            computer_permissions,
+            open_computer_permission_settings,
             start_local_codex
         ])
         .setup(|app| {

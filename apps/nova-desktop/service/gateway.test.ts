@@ -25,6 +25,36 @@ function setup(overrides: Partial<GatewayDependencies> = {}) {
   return { request, handler, calls }
 }
 describe("desktop capability boundary", () => {
+  test("local computer setup is capability protected and returns metadata without hosted requests", async () => {
+    const metadata = { deviceId: "this-mac", displayName: "My Mac", state: "disabled", permissions: { accessibility: false, screenRecording: true }, error: null }
+    const { request, handler, calls } = setup({ computerSetup: async () => metadata })
+    expect((await handler(new Request(`${origin}/desktop/computer/setup`, { headers: { Host: "127.0.0.1:47831" } }))).status).toBe(401)
+    expect(await (await request("/desktop/computer/setup")).json()).toEqual(metadata)
+    expect(calls).toHaveLength(0)
+  })
+  test("direct local agent turns require the desktop capability and preserve cancellation", async () => {
+    let calls = 0
+    const { request, handler } = setup({ localAgentTurn: async (input, signal) => {
+      calls++
+      expect(input).toEqual({ provider: "cursor-agent", content: "hello" })
+      expect(signal).toBeInstanceOf(AbortSignal)
+      return new Response('{"type":"finish","reason":"completed"}\n', { headers: { "Content-Type": "application/x-ndjson" } })
+    } })
+    const options = { method: "POST", body: JSON.stringify({ provider: "cursor-agent", content: "hello" }) }
+    expect((await handler(new Request(`${origin}/desktop/agent-turn`, { ...options, headers: { Host: "127.0.0.1:47831" } }))).status).toBe(401)
+    expect(calls).toBe(0)
+    expect((await request("/desktop/agent-turn", options)).headers.get("content-type")).toBe("application/x-ndjson")
+    expect(calls).toBe(1)
+  })
+  test("local discovery returns JSON and unknown desktop endpoints never serve the SPA", async () => {
+    const { request } = setup()
+    const agents = await request("/desktop/local-agents")
+    expect(agents.headers.get("content-type")).toContain("application/json")
+    expect(Array.isArray((await agents.json()).agents)).toBe(true)
+    const missing = await request("/desktop/unknown-local-route")
+    expect(missing.status).toBe(404)
+    expect(await missing.json()).toEqual({ error: "Not found" })
+  })
   test("checks host, cookie, origin and fetch metadata", async () => {
     const { request, handler, calls } = setup()
     for (const headers of ([{ Host: "attacker.test" }, { Cookie: "" }, { Origin: "https://evil.test" }, { "Sec-Fetch-Site": "same-site" }] as Record<string, string>[])) expect((await request("/api/nova/sessions", { headers })).status).toBeGreaterThanOrEqual(401)

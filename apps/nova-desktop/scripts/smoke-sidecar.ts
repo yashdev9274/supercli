@@ -12,6 +12,11 @@ const secret = randomBytes(32).toString("base64url")
 const testHome = await mkdtemp("/private/tmp/nova-packaged-smoke-")
 const workspace = resolve(testHome, "workspace")
 await mkdir(workspace)
+const localBin = resolve(testHome, ".local/bin")
+await mkdir(localBin, { recursive: true })
+await writeFile(resolve(localBin, "cursor-agent"), `#!/bin/sh
+printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"NOVA_CURSOR_SMOKE_OK"}]}}' '{"type":"result","subtype":"success","result":"NOVA_CURSOR_SMOKE_OK"}'
+`, { mode: 0o755 })
 await writeFile(resolve(workspace, "hello.txt"), "original\n")
 for (const args of [["init", "--quiet", workspace], ["-C", workspace, "add", "hello.txt"], ["-C", workspace, "-c", "user.name=Nova Smoke", "-c", "user.email=nova-smoke@example.invalid", "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "fixture"]]) {
   const result = Bun.spawnSync(["/usr/bin/git", ...args], { env: { PATH: "/usr/bin:/bin", HOME: testHome, GIT_CONFIG_NOSYSTEM: "1" }, stdout: "pipe", stderr: "pipe" })
@@ -34,6 +39,11 @@ try {
   if (response.status !== 303 || !cookie) throw new Error("Bootstrap failed")
   const health = await fetch(`${origin}/desktop/health`, { headers: { Cookie: cookie } })
   if (!(await health.json()).status) throw new Error("Health check failed")
+  const agents = await fetch(`${origin}/desktop/local-agents`, { headers: { Cookie: cookie } })
+  if (!agents.headers.get("content-type")?.includes("application/json") || !(await agents.json()).agents?.some((agent: { id: string }) => agent.id === "cursor-agent")) throw new Error("Packaged Cursor discovery unavailable")
+  const cursor = await fetch(`${origin}/desktop/agent-turn`, { method: "POST", headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ provider: "cursor-agent", content: "Smoke test" }) })
+  const cursorEvents = (await cursor.text()).trim().split("\n").map(line => JSON.parse(line))
+  if (!cursor.ok || cursorEvents.filter(event => event.type === "text").map(event => event.content).join("") !== "NOVA_CURSOR_SMOKE_OK" || cursorEvents.at(-1)?.reason !== "completed") throw new Error("Packaged Cursor turn without folder selection or Codex pairing failed")
   const index = await fetch(`${origin}/app`, { headers: { Cookie: cookie } })
   const html = await index.text()
   if (!html.includes('<div id="root">') || !html.includes("/assets/")) throw new Error("Bundled UI not served")

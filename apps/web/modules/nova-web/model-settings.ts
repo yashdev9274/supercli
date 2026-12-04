@@ -10,6 +10,7 @@ export type ProviderConfiguration = {
 // Environment variable names used by the terminal harness /api/ai/chat handler.
 // This is setup documentation, not a claim that a credential is configured.
 export const PROVIDER_CONFIGURATION: Record<HarnessProvider, ProviderConfiguration> = {
+  local: { credential: "Local CLI sign-in", description: "Uses the installed agent and its default model on your computer." },
   codex: { credential: "ChatGPT subscription", description: "Connect Codex with device authorization. Account models and reasoning levels are loaded from OpenAI; encrypted credentials stay on Nova’s backend." },
   neon: { credential: "NEON_AI_GATEWAY_TOKEN", baseUrl: "NEON_AI_GATEWAY_BASE_URL", description: "Branch-scoped Neon gateway. Configure the bare HTTPS branch URL (no API path) and a branch token with ai_gateway:invoke on the harness server, not a Neon management API key. Model availability and credits depend on your Neon project. Claude uses Messages, OpenAI uses Responses, and other models use Chat Completions. Gemini structured output and multi-step tools are currently unsupported; Responses tool continuations may fail upstream." },
   supercode: { credential: "CONCENTRATEAI_API_KEY", description: "Managed cloud models. Access is subject to your harness plan and usage limits." },
@@ -48,6 +49,7 @@ export function parseModelSelection(raw: string | null): { provider: HarnessProv
     if (selection.model.length < 1 || selection.model.length > 128) return null
     const effort = "effort" in selection ? codexEffortSchema.safeParse(selection.effort) : null
     if (selection.provider === "codex") return { provider: "codex", model: selection.model, ...(effort?.success ? { effort: effort.data } : {}) }
+    if (selection.provider === "local") return { provider: "local", model: selection.model }
     const entry = findModel(selection.provider, selection.model)
     return entry ? { provider: entry.provider, model: entry.id, ...(effort?.success && effort.data !== "none" && effort.data !== "minimal" ? { effort: effort.data } : {}) } : null
   } catch {

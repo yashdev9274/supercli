@@ -50,13 +50,12 @@ novaCommand.command("connect")
     const runtime = new LocalCodexRuntime(rpc, workspace, basename(workspace), profile.mode)
     let companion: Awaited<ReturnType<typeof startCompanion>>
     try {
-      await runtime.status()
-      companion = await startCompanion({ origin, port, runtime })
+      companion = await startCompanion({ origin, port, runtime, workspace })
     } catch {
       runtime.close()
-      throw new Error("Could not start Codex. Install/update the Codex CLI and retry.")
+      throw new Error("Could not start the local Nova companion.")
     }
-    process.stdout.write(`Codex detected (${profile.mode} profile). Companion: http://127.0.0.1:${companion.port}\nOpen Nova Settings → Models. Pairing code (5 minutes, one use): ${companion.pairingCode}\n${profile.mode === "existing" ? "Reusing your Codex login. If not signed in, run codex login with the same CODEX_HOME, then restart this companion. Nova cannot sign out your shared CLI account." : "Credentials remain in the dedicated Nova profile."}\nPress Ctrl+C to stop.\n`)
+    process.stdout.write(`Local companion: http://127.0.0.1:${companion.port}\nOpen Nova Settings → Models. Pairing code (5 minutes, one use): ${companion.pairingCode}\n${profile.mode === "existing" ? "Codex uses your existing CLI profile when available. Nova cannot sign out your shared CLI account." : "Codex credentials remain in the dedicated Nova profile."}\nPress Ctrl+C to stop.\n`)
     let stopping = false
     const stop = () => {
       if (stopping) return

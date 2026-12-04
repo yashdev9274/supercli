@@ -13,8 +13,27 @@ export const AsciiBackground = memo(function AsciiBackground({
   appearance,
 }: { color?: string; image?: string; appearance?: ChatAppearance }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const videoBackground = (appearance?.effect ?? BACKGROUND_DEFAULTS.effect) === "video"
 
   useEffect(() => {
+    if (!videoBackground) return
+    const video = videoRef.current
+    if (!video) return
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    function updatePlayback() {
+      if (!video) return
+      if (motion.matches || document.hidden) video.pause()
+      else void video.play().catch(() => {})
+    }
+    updatePlayback()
+    motion.addEventListener("change", updatePlayback)
+    document.addEventListener("visibilitychange", updatePlayback)
+    return () => { video.pause(); motion.removeEventListener("change", updatePlayback); document.removeEventListener("visibilitychange", updatePlayback) }
+  }, [videoBackground])
+
+  useEffect(() => {
+    if (videoBackground) return
     const canvas = canvasRef.current
     const context = canvas?.getContext("2d")
     if (!canvas || !context) return
@@ -84,12 +103,12 @@ export const AsciiBackground = memo(function AsciiBackground({
     })
     resize.observe(canvas)
     return () => { disposed = true; source.onload = null; source.onerror = null; resize.disconnect() }
-  }, [color, image, appearance?.effect])
+  }, [color, image, appearance?.effect, videoBackground])
 
   const background = appearance?.background ?? "#0e0e10"
   const fade = appearance?.bottomFade ?? BACKGROUND_DEFAULTS.bottomFade
   return <div aria-hidden="true" className="pointer-events-none absolute inset-0 select-none overflow-hidden">
-    <canvas ref={canvasRef} className="block h-full w-full" style={{ opacity: (appearance?.imageOpacity ?? BACKGROUND_DEFAULTS.imageOpacity) / 100, filter: `brightness(${appearance?.brightness ?? BACKGROUND_DEFAULTS.brightness}%) blur(${appearance?.blur ?? BACKGROUND_DEFAULTS.blur}px)` }} />
+    {videoBackground ? <video ref={videoRef} src="/nova/site-bg.mp4" poster="/nova/site-bg-poster.jpg" muted loop playsInline preload="metadata" tabIndex={-1} className="block h-full w-full object-cover" style={{ opacity: (appearance?.imageOpacity ?? BACKGROUND_DEFAULTS.imageOpacity) / 100, filter: `brightness(${appearance?.brightness ?? BACKGROUND_DEFAULTS.brightness}%) blur(${appearance?.blur ?? BACKGROUND_DEFAULTS.blur}px)`, backgroundImage: "url(/nova/site-bg-poster.jpg)", backgroundSize: "cover", backgroundPosition: "center" }} /> : <canvas ref={canvasRef} className="block h-full w-full" style={{ opacity: (appearance?.imageOpacity ?? BACKGROUND_DEFAULTS.imageOpacity) / 100, filter: `brightness(${appearance?.brightness ?? BACKGROUND_DEFAULTS.brightness}%) blur(${appearance?.blur ?? BACKGROUND_DEFAULTS.blur}px)` }} />}
     <div className="absolute inset-0" style={{ backgroundColor: background, opacity: (appearance?.overlayOpacity ?? BACKGROUND_DEFAULTS.overlayOpacity) / 100 }} />
     {fade > 0 && <div className="absolute inset-0" style={{ background: `linear-gradient(to bottom, transparent ${100 - fade}%, ${background} 100%)` }} />}
   </div>

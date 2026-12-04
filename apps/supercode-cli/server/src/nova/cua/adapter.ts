@@ -24,7 +24,7 @@ class BoundedStdio implements Transport {
 
   async start() {
     if (this.child || this.closed) throw new Error("Transport unavailable")
-    const child = spawn(this.executable, this.embedded ? ["mcp", "--direct", "--embedded", "--host-bundle-id", "ai.supercode.nova.desktop"] : ["mcp"], {
+    const child = spawn(this.executable, this.embedded ? ["mcp", "--direct", "--embedded", "--host-bundle-id", "ai.supercode.nova"] : ["mcp"], {
       shell: false,
       env: getDefaultEnvironment(),
       stdio: ["pipe", "pipe", "pipe"],

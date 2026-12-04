@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation"
 import { Menu, MessageSquare, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { eveCommand, resumeEveEvents, cancelEveTurn } from "./eve-client"
+import { localAgentConnection, localAgentMessages, appendLocalAgentMessage, localAgentEnabled, connectDesktopLocalAgents } from "./local-agent-connection"
+import { novaClientPlatform } from "@super/nova/client-platform"
 
 import {
   bindSessionLocalProject,
@@ -472,7 +474,7 @@ function NovaWorkspace({
       setTimeline(
         mergeTimeline(
           [],
-          sync.messages.map((entry) => ({ ...entry, kind: "message" as const })),
+          [...sync.messages.map((entry) => ({ ...entry, kind: "message" as const })), ...localAgentMessages(user.id, sessionId)],
           sync.activities.map((entry) => ({ ...entry, kind: "activity" as const })),
         ),
       )
@@ -666,7 +668,7 @@ function NovaWorkspace({
           response.session,
           ...current.filter((item) => item.id !== response.session.id),
         ])
-        if (!embedded) {
+        if (!embedded && !/^\/computer-use(?:\s|$)/i.test(objective.trim()) && (provider !== "local" || localProject || gitWorkspace.choice)) {
           try { await ensureGitWorkspace(response.session.id, true) }
           catch (cause) { navigate(`/s/${response.session.id}`); throw cause }
         }
@@ -711,6 +713,52 @@ function NovaWorkspace({
       resumeRunId?: string
     },
   ) => {
+    if ((opts?.provider ?? provider) === "local" && !/^\/computer-use(?:\s|$)/i.test(content.trim()) && !opts?.resumeRunId) {
+      if (streamingRef.current) return
+      turnStartedRef.current = sessionId
+      let connection = localAgentConnection()
+      if (!connection.client && novaClientPlatform()?.localAgentRequest) {
+        streamingRef.current = true
+        try { await connectDesktopLocalAgents(); connection = localAgentConnection() }
+        catch (cause) { setError(cause instanceof Error ? cause.message : "Could not connect local agents"); return }
+        finally { streamingRef.current = false }
+      }
+      if (!connection.client) { openSettingsSection("models"); setError("Pair the local companion in Models settings first."); return }
+      if (!localAgentEnabled(opts?.model ?? model)) { setError("This local agent or model is turned off. Enable it in Models → Your connections."); return }
+      if (opts?.localAttachments?.length || opts?.references?.length) { setError("Local agent chat currently accepts text only."); return }
+      streamingRef.current = true
+      setStreaming(true)
+      setStreamingText("")
+      setDraft("")
+      const controller = new AbortController()
+      eveObserverRef.current = controller
+      const sequence = Math.max(0, ...timeline.map((entry) => entry.sequence)) + 1
+      const message = (role: "user" | "assistant", text: string, offset: number) => ({ id: crypto.randomUUID(), sessionId, surfaceId: null, sequence: sequence + offset, role, content: text, senderType: null, senderId: null, createdAt: new Date().toISOString(), kind: "message" as const })
+      const userMessage = message("user", content, 0)
+      appendLocalAgentMessage(user.id, userMessage)
+      setTimeline((current) => [...current, userMessage])
+      let answer = ""
+      try {
+        const context = timeline.filter((entry) => entry.kind === "message").slice(-10).map((entry) => `${entry.role}: ${entry.content}`).join("\n").slice(-16000)
+        const workspace = !embedded && (localProject || gitWorkspace.choice) ? await ensureGitWorkspace(sessionId) : null
+        for await (const event of connection.client.agentTurn(opts?.model ?? model, context ? `Previous conversation:\n${context}\n\nUser: ${content}` : content, controller.signal, workspace?.id)) {
+          if (event.type === "text") { answer += event.content; setStreamingText(answer) }
+          if (event.type === "finish" && event.reason !== "completed") setError(event.message ?? `Local agent ${event.reason}. Check the CLI sign-in and model access in your terminal.`)
+        }
+      } catch (cause) { setError(cause instanceof Error ? cause.message : "Local agent failed") }
+      finally {
+        if (answer) {
+          const reply = message("assistant", answer, 1)
+          appendLocalAgentMessage(user.id, reply)
+          setTimeline((current) => [...current, reply])
+        }
+        eveObserverRef.current = null
+        streamingRef.current = false
+        setStreaming(false)
+        setStreamingText("")
+      }
+      return
+    }
     if (!embedded && workspacePublishIntent(content)) {
       try {
         const workspace = await ensureGitWorkspace(sessionId)
@@ -833,8 +881,8 @@ function NovaWorkspace({
       })
       const events = canary?.resume ? resumeEveEvents(sessionId, canary.runId, eveObserverRef.current?.signal) : streamTurn(sessionId, computerCommand?.content ?? canary?.content ?? content, {
         clientMessageId,
-        model: opts?.model ?? model,
-        provider: opts?.provider ?? provider,
+        model: computerUse && (opts?.provider ?? provider) === "local" ? DEFAULT_NOVA_MODEL : opts?.model ?? model,
+        provider: computerUse && (opts?.provider ?? provider) === "local" ? "supercode" : opts?.provider ?? provider,
         effort: canary?.defaultEffort ? undefined : opts?.effort ?? effort,
         machineSize: opts?.machineSize ?? machineSize,
         mode: turnMode,
@@ -1174,7 +1222,7 @@ function NovaWorkspace({
           streamPhase={streamPhase}
           workingSteps={workingSteps}
           streaming={streaming}
-          onStop={eveRunRef.current ? () => {
+          onStop={provider === "local" ? () => eveObserverRef.current?.abort() : eveRunRef.current ? () => {
             const runId = activeRunIdRef.current
             if (!runId || !selectedId) { setError("Wait for the Eve admission ID before cancelling"); return }
             void cancelEveTurn(selectedId, runId).then(() => setStreamPhase("Eve cancellation requested"), () => setError("Cancellation request failed; Eve may still be running"))

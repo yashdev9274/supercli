@@ -8,6 +8,8 @@ fn main() {
             "choose_folder",
             "open_external",
             "capture_screen",
+            "computer_permissions",
+            "open_computer_permission_settings",
             "start_local_codex",
         ]),
     ))

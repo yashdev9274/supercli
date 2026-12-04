@@ -15,6 +15,8 @@ import { LocalCodexRuntime } from "../../supercode-cli/server/src/nova/runtime"
 import { FolderGrants } from "./folders"
 import { createLoginReturn } from "./login-return"
 import { createGateway, DESKTOP_VERSION } from "./gateway"
+import { createDesktopAgentTurns } from "./local-agents"
+import { createCursorLogin } from "./cursor-login"
 
 const bootstrap = z.object({ secret: z.string().regex(/^[A-Za-z0-9_-]{43}$/), assets: z.string(), port: z.number().int().min(1024).max(65535), credential: z.unknown().optional() }).strict()
 const lines = createInterface({ input: process.stdin })
@@ -26,8 +28,15 @@ lines.once("line", async line => {
     const origin = `http://127.0.0.1:${input.port}`
     const desktopComputer = new DesktopComputerAgent()
     const folders = new FolderGrants()
+    const cursorLogin = createCursorLogin()
     let localCodex: Awaited<ReturnType<typeof startCompanion>> | null = null
     let engine = new NovaWorkspaceGit({ roots: [] })
+    const localAgents = createDesktopAgentTurns(async id => {
+      if (id) return (await engine.get(id)).path
+      const workspace = resolve(homedir(), ".nova/local-agent-workspace")
+      await mkdir(workspace, { recursive: true, mode: 0o700 })
+      return realpath(workspace)
+    })
     // The original companion validates every operation's schema and Git permissions.
     const service = new Proxy({} as NovaWorkspaceGit, { get: (_, key: keyof NovaWorkspaceGit) => {
       const method = engine[key]
@@ -39,12 +48,15 @@ lines.once("line", async line => {
     const loginReturn = createLoginReturn((state, token) => handler(new Request(`${origin}/desktop/auth/callback?state=${encodeURIComponent(state)}&token=${encodeURIComponent(token)}`, { headers: { Host: new URL(origin).host } })))
     const handler = createGateway({
       secret: input.secret, assets: input.assets, origin,
+      computerSetup: () => desktopComputer.setupStatus(),
+      localAgentTurn: (value, signal) => localAgents.run(value, signal),
+      cursorLogin,
       browserLogin: state => loginReturn.start(state),
       restore: input.credential ? z.object({ cookies: z.array(z.tuple([z.string().min(1).max(200), z.string().max(16000)])).max(20) }).strict().parse(input.credential) : undefined,
       onHarnessToken: token => desktopAuth.restore(token ? { access_token: token, expiresAt: null, source: "cli" } : null),
       auth: {
         status: () => desktopAuth.status(),
-        signOut: async () => { await desktopComputer.disconnect(); await localCodex?.close(); localCodex = null; folders.clear(); engine = new NovaWorkspaceGit({ roots: [] }); desktopAuth.restore(null); return { signedOut: true } },
+        signOut: async () => { cursorLogin.close(); localAgents.close(); await desktopComputer.disconnect(); await localCodex?.close(); localCodex = null; folders.clear(); engine = new NovaWorkspaceGit({ roots: [] }); desktopAuth.restore(null); return { signedOut: true } },
       }, folders,
       startLocalCodex: async path => {
         await localCodex?.close(); localCodex = null
@@ -59,10 +71,9 @@ lines.once("line", async line => {
         const rpc = spawnCodex(profile.path, homedir(), "isolated")
         const runtime = new LocalCodexRuntime(rpc, workspace, basename(workspace), "isolated")
         try {
-          await runtime.status()
-          localCodex = await startCompanion({ origin, port: 0, runtime })
+          localCodex = await startCompanion({ origin, port: 0, runtime, workspace })
           return { port: localCodex.port, code: localCodex.pairingCode }
-        } catch { runtime.close(); throw new Error("Bundled Codex could not start") }
+        } catch { runtime.close(); throw new Error("Local companion could not start") }
       },
       grant: async path => {
         const grant = await folders.grant(path)
@@ -91,7 +102,7 @@ lines.once("line", async line => {
     const stop = () => {
       if (stopping) return
       stopping = true
-      loginReturn.close(); companion.stop(); server.stop(true)
+      cursorLogin.close(); localAgents.close(); loginReturn.close(); companion.stop(); server.stop(true)
       void Promise.allSettled([desktopComputer.stop(), localCodex?.close()]).finally(() => { lines.close(); process.exit(0) })
     }
     process.once("SIGTERM", stop); process.once("SIGINT", stop); lines.once("close", stop)

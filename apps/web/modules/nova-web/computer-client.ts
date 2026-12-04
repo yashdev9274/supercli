@@ -26,8 +26,8 @@ export class NovaComputerClient {
     if (!response.ok) throw new Error("Could not disconnect this computer")
     try { localStorage.removeItem(this.key) } catch { /* Storage is optional. */ }
   }
-  async status() {
-    const response = await this.fetcher("/api/nova/computer-use", { cache: "no-store", signal: AbortSignal.timeout(10_000) })
+  async status(signal?: AbortSignal) {
+    const response = await this.fetcher("/api/nova/computer-use", { cache: "no-store", signal: signal ?? AbortSignal.timeout(10_000) })
     if (!response.ok) throw new Error("Could not check the Nova desktop connection")
     const { devices } = z.object({ devices: z.array(deviceSchema) }).parse(await response.json())
     let selectedId: string | null = null
@@ -40,5 +40,30 @@ export class NovaComputerClient {
     this.select(deviceId)
     const response = await this.fetcher("/api/nova/computer-use", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deviceId, enabled }), signal: AbortSignal.timeout(10_000) })
     if (!response.ok) throw new Error("Could not update computer use for this desktop")
+  }
+  async waitUntilEnabled(deviceId: string, signal?: AbortSignal, pollMs = 750) {
+    const timeout = AbortSignal.timeout(20_000)
+    const cancellation = AbortSignal.any([timeout, ...(signal ? [signal] : [])])
+    try {
+      while (true) {
+        cancellation.throwIfAborted()
+        const status = await this.status(cancellation)
+        const device = status.devices.find(item => item.id === deviceId)
+        if (!device?.online) throw new Error("This computer went offline. Keep Nova open, then retry.")
+        if (device.enabled && device.state === "enabled") return status
+        if (device.state === "permission-required") throw new Error("Allow Nova’s Accessibility permission in System Settings, restart Nova if requested, then enable computer use again.")
+        if (device.state === "error") throw new Error("Nova’s computer helper could not start. Restart Nova, refresh the permission checks, and try again.")
+        await new Promise<void>((resolve, reject) => {
+          const done = () => { cancellation.removeEventListener("abort", abort); resolve() }
+          const timer = setTimeout(done, pollMs)
+          const abort = () => { clearTimeout(timer); reject(new Error("Computer setup cancelled")) }
+          cancellation.addEventListener("abort", abort, { once: true })
+          if (cancellation.aborted) abort()
+        })
+      }
+    } catch (error) {
+      if (timeout.aborted) throw new Error("Computer use did not become ready. Refresh checks and retry; check Nova’s permissions if this continues.")
+      throw error
+    }
   }
 }
