@@ -1,20 +1,48 @@
 import { randomUUID } from "node:crypto"
-import { lstat, readdir, realpath, readFile, writeFile, mkdir } from "node:fs/promises"
-import { basename, isAbsolute, join, relative, sep } from "node:path"
+import { lstat, readdir, realpath, readFile, writeFile, mkdir, rename } from "node:fs/promises"
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
+import { z } from "zod"
+
+const savedGrantsSchema = z.array(z.tuple([z.string().uuid(), z.string().min(1)]))
 
 /** Grants originate exclusively from the native picker, never from a remote path. */
 export class FolderGrants {
   private roots = new Map<string, string>()
+  constructor(private storagePath?: string) {}
+  async restore() {
+    if (!this.storagePath) return
+    try {
+      const saved = savedGrantsSchema.parse(JSON.parse(await readFile(this.storagePath, "utf8")))
+      for (const [id, root] of saved) {
+        try {
+          const stat = await lstat(root)
+          if (isAbsolute(root) && stat.isDirectory() && !stat.isSymbolicLink() && await realpath(root) === root) this.roots.set(id, root)
+        } catch {
+          // A removed or moved folder must be selected again.
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    }
+  }
+  private async persist() {
+    if (!this.storagePath) return
+    await mkdir(dirname(this.storagePath), { recursive: true, mode: 0o700 })
+    const temporary = `${this.storagePath}.${randomUUID()}.tmp`
+    await writeFile(temporary, JSON.stringify([...this.roots]), { mode: 0o600 })
+    await rename(temporary, this.storagePath)
+  }
   async grant(path: string) {
     if (!isAbsolute(path) || !(await lstat(path)).isDirectory() || (await lstat(path)).isSymbolicLink()) throw new Error("Choose a directory")
     const root = await realpath(path)
     const existing = [...this.roots].find(([, value]) => value === root)
     const id = existing?.[0] ?? randomUUID()
     this.roots.set(id, root)
+    await this.persist()
     return { id, name: basename(root), root }
   }
   paths() { return [...this.roots.values()] }
-  clear() { this.roots.clear() }
+  async clear() { this.roots.clear(); await this.persist() }
   private async resolve(id: string, path: string) {
     const root = this.roots.get(id)
     if (!root || typeof path !== "string" || path.length > 4096 || path.includes("\\") || path.includes("\0") || isAbsolute(path) || path.split("/").some(p => p === ".." || p === ".")) throw new Error("Invalid folder path")

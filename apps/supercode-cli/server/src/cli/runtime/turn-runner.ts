@@ -27,7 +27,7 @@ export async function runHarnessTurn(opts: TurnRunnerOptions): Promise<GenerateR
   bus.emit({ type: "status", message: "running turn" })
 
   const harness = createHarness()
-  setDelegateRuntime({
+  const restoreDelegateRuntime = setDelegateRuntime({
     model: opts.model,
     allTools: opts.tools ?? {},
     onChunk: undefined,
@@ -86,6 +86,7 @@ export async function runHarnessTurn(opts: TurnRunnerOptions): Promise<GenerateR
     bus.emit({ type: "error", message, cause: err })
     throw err
   } finally {
+    restoreDelegateRuntime()
     unsub()
   }
 }

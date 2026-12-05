@@ -59,6 +59,7 @@
     "@super/claude-sdk": "workspace:*",
     "@super/db": "workspace:*",
     "@super/db-terminal": "workspace:*",
+    "@super/inference-meter": "workspace:*",
     "@super/embeddings-sdk": "workspace:*",
     "@super/nova": "workspace:*",
     "@super/secrets": "workspace:*",

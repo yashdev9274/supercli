@@ -27,10 +27,11 @@ lines.once("line", async line => {
     const input = bootstrap.parse(JSON.parse(line))
     const origin = `http://127.0.0.1:${input.port}`
     const desktopComputer = new DesktopComputerAgent()
-    const folders = new FolderGrants()
+    const folders = new FolderGrants(resolve(homedir(), ".nova/desktop-folder-grants.json"))
+    await folders.restore()
     const cursorLogin = createCursorLogin()
     let localCodex: Awaited<ReturnType<typeof startCompanion>> | null = null
-    let engine = new NovaWorkspaceGit({ roots: [] })
+    let engine = new NovaWorkspaceGit({ roots: folders.paths() })
     const localAgents = createDesktopAgentTurns(async id => {
       if (id) return (await engine.get(id)).path
       const workspace = resolve(homedir(), ".nova/local-agent-workspace")
@@ -56,7 +57,7 @@ lines.once("line", async line => {
       onHarnessToken: token => desktopAuth.restore(token ? { access_token: token, expiresAt: null, source: "cli" } : null),
       auth: {
         status: () => desktopAuth.status(),
-        signOut: async () => { cursorLogin.close(); localAgents.close(); await desktopComputer.disconnect(); await localCodex?.close(); localCodex = null; folders.clear(); engine = new NovaWorkspaceGit({ roots: [] }); desktopAuth.restore(null); return { signedOut: true } },
+        signOut: async () => { cursorLogin.close(); localAgents.close(); await desktopComputer.disconnect(); await localCodex?.close(); localCodex = null; await folders.clear(); engine = new NovaWorkspaceGit({ roots: [] }); desktopAuth.restore(null); return { signedOut: true } },
       }, folders,
       startLocalCodex: async path => {
         await localCodex?.close(); localCodex = null

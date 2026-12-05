@@ -8,6 +8,7 @@
 
 import { classifyLocalFile, sanitizeFileName } from "@/modules/nova/attachments/contracts"
 import type { NovaReference } from "@/modules/nova/references/contracts"
+import { novaClientPlatform } from "@super/nova/client-platform"
 import {
   createLocalProject,
   updateLocalProject,
@@ -16,8 +17,8 @@ import {
 import { readLocalFile, type LocalFileReadResult } from "@/modules/nova-web/local-files"
 
 export const LOCAL_FILE_ID_PREFIX = "local:"
-export const MAX_LOCAL_INDEX_FILES = 4_000
-export const MAX_LOCAL_WALK_DEPTH = 8
+export const MAX_LOCAL_INDEX_FILES = 8_000
+export const MAX_LOCAL_WALK_DEPTH = 12
 
 const SKIP_DIRS = new Set([
   "node_modules", ".git", ".next", "dist", "build", "out", "coverage",
@@ -60,7 +61,8 @@ type IndexedDBHandleRecord = {
   id: string
   projectId: string | null
   rootName: string
-  handle: FileSystemDirectoryHandleLike
+  handle?: FileSystemDirectoryHandleLike
+  nativeHandle?: unknown
   indexedAt: number
 }
 
@@ -114,6 +116,9 @@ async function saveHandle(
   projectId: string | null,
 ) {
   try {
+    // Browser handles support structured clone; desktop adapters contain functions.
+    const nativeHandle = novaClientPlatform()?.serializeFolderHandle?.(handle)
+    const persistedHandle = nativeHandle === undefined ? { handle } : { nativeHandle }
     const db = await openHandleDb()
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction("handles", "readwrite")
@@ -121,7 +126,7 @@ async function saveHandle(
         id: ACTIVE_HANDLE_ID,
         projectId,
         rootName,
-        handle,
+        ...persistedHandle,
         indexedAt: Date.now(),
       } satisfies IndexedDBHandleRecord)
       if (projectId) {
@@ -129,7 +134,7 @@ async function saveHandle(
           id: `project:${projectId}`,
           projectId,
           rootName,
-          handle,
+          ...persistedHandle,
           indexedAt: Date.now(),
         } satisfies IndexedDBHandleRecord)
       }
@@ -200,10 +205,7 @@ async function walkDirectory(
   for await (const entry of dir.values()) {
     if (out.length >= MAX_LOCAL_INDEX_FILES) return true
     const name = entry.name
-    if (!name || name.startsWith(".")) {
-      // Allow common dotfiles like .env.example? Skip hidden by default except .gitignore etc handled below
-      if (!(name === ".env.example" || name === ".gitignore" || name === ".editorconfig")) continue
-    }
+    if (!name) continue
     if (entry.kind === "directory") {
       if (SKIP_DIRS.has(name)) continue
       const nextPrefix = prefix ? `${prefix}/${name}` : name
@@ -220,7 +222,6 @@ async function walkDirectory(
 
     const path = prefix ? `${prefix}/${name}` : name
     const kind = classifyPath(path)
-    if (kind === "other") continue
     out.push({ path, name, kind })
     handleCache.set(path, entry as FileSystemFileHandleLike)
   }
@@ -240,7 +241,7 @@ export async function indexDirectoryHandle(
 
   const rootName = handle.name || "Local folder"
   const displayName = options?.displayName?.trim() || rootName
-  let projectId = options?.projectId ?? memoryState?.projectId ?? null
+  let projectId = options?.projectId !== undefined ? options.projectId : memoryState?.projectId ?? null
 
   if (options?.persistRemote !== false) {
     try {
@@ -282,6 +283,8 @@ export async function indexDirectoryHandle(
 
 export async function pickLocalWorkspaceFolder(options?: {
   displayName?: string
+  projectId?: string
+  rootName?: string
 }): Promise<LocalWorkspaceState | null> {
   if (!supportsDirectoryPicker()) {
     throw new Error(
@@ -301,6 +304,9 @@ export async function pickLocalWorkspaceFolder(options?: {
     if (error instanceof DOMException && error.name === "AbortError") return null
     throw error
   }
+  if (options?.rootName && handle.name !== options.rootName) {
+    throw new Error(`Choose the original project folder “${options.rootName}”.`)
+  }
   const allowed = await ensurePermission(handle)
   if (!allowed) throw new Error("Folder permission was denied")
   // Best-effort upgrade to write for agent applies (user may deny and stay read-only).
@@ -313,7 +319,7 @@ export async function pickLocalWorkspaceFolder(options?: {
   }
   // New folder grant creates/updates a DB-backed project for this user.
   return indexDirectoryHandle(handle, {
-    projectId: null,
+    projectId: options?.projectId ?? null,
     displayName: options?.displayName,
     persistRemote: true,
   })
@@ -324,10 +330,19 @@ export async function restoreLocalWorkspace(projectId?: string | null): Promise<
     return memoryState
   }
   const record = await loadPersistedHandle(projectId)
-  if (!record?.handle) return null
-  const allowed = await ensurePermission(record.handle)
+  if (!record) return null
+  let handle = record.handle
+  if (record.nativeHandle !== undefined) {
+    try {
+      handle = await novaClientPlatform()?.restoreFolderHandle?.(record.nativeHandle) as FileSystemDirectoryHandleLike | undefined
+    } catch {
+      return null
+    }
+  }
+  if (!handle) return null
+  const allowed = await ensurePermission(handle)
   if (!allowed) return null
-  return indexDirectoryHandle(record.handle, {
+  return indexDirectoryHandle(handle, {
     projectId: record.projectId ?? projectId ?? null,
     // Re-index and refresh path list in DB when restoring.
     persistRemote: true,

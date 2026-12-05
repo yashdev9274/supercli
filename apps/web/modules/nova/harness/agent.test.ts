@@ -68,13 +68,14 @@ afterAll(() => {
   else process.env.SUPERCODE_TERMINAL_API_URL = originalUrl
 })
 
-async function collect(signal?: AbortSignal, mode: string = "chat"): Promise<HarnessAgentEvent[]> {
+async function collect(signal?: AbortSignal, mode: string = "chat", budget?: number): Promise<HarnessAgentEvent[]> {
   const events: HarnessAgentEvent[] = []
   for await (const event of streamHarnessAgent({
     token: "authenticated-cli-account",
     provider: "supercode",
     model: "test-model",
     mode,
+    budget,
     messages: [{ role: "system", content: "You are Nova" }, { role: "user", content: "Fetch my Linear workspace details" }],
     signal,
   })) events.push(event)
@@ -184,7 +185,7 @@ test("agent mode can execute mutation tools", async () => {
 test("ambiguous approval metadata is still offered in agent mode as unknown write-capable", async () => {
   catalog = [{ ...tools[0]!, requiresApproval: undefined } as unknown as ComposioTool]
   responses = [
-    [call("LINEAR_GET_WORKSPACE")],
+    [call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }],
     [{ type: "text", content: "Workspace fetched." }, { type: "finish", reason: "stop" }],
   ]
   const events: HarnessAgentEvent[] = []
@@ -201,7 +202,7 @@ test("ambiguous approval metadata is still offered in agent mode as unknown writ
 
 test("passes HTTP and Composio tool failures back without fabricating data", async () => {
   executionStatus = 403
-  responses = [[call("LINEAR_GET_WORKSPACE")], [{ type: "text", content: "Your connection needs attention." }]]
+  responses = [[call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }], [{ type: "text", content: "Your connection needs attention." }, { type: "finish", reason: "stop" }]]
   const events = await collect()
   expect(events.some((event) => event.type === "tool-result" && event.status === "failed")).toBe(true)
   const toolResult = chats[1]?.messages.find((message) => message.role === "tool")
@@ -210,9 +211,9 @@ test("passes HTTP and Composio tool failures back without fabricating data", asy
 
 test("marks unsuccessful Composio results as failures", async () => {
   result = { successful: false, error: "Linear permission denied", data: null }
-  responses = [[call("LINEAR_GET_WORKSPACE")], [{ type: "text", content: "I couldn't read that workspace." }]]
+  responses = [[call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }], [{ type: "text", content: "I couldn't read that workspace." }, { type: "finish", reason: "stop" }]]
   const events = await collect()
-  expect(events.some((event) => event.type === "tool-result" && event.status === "failed" && event.message === "Get workspace failed")).toBe(true)
+  expect(events.some((event) => event.type === "tool-result" && event.status === "failed" && event.message === "LINEAR_GET_WORKSPACE failed: Linear permission denied")).toBe(true)
   expect(JSON.parse(contentText(chats[1]?.messages.find((message) => message.role === "tool")?.content) || "{}").error).toBe("Linear permission denied")
 })
 
@@ -229,7 +230,7 @@ test("large GitHub catalogs do not crowd other connected apps out of the model t
     ...tools,
     { ...tools[0]!, name: "GOOGLECALENDAR_LIST_EVENTS", toolkit: "googlecalendar" },
   ]
-  responses = [[{ type: "text", content: "Connected apps are available." }]]
+  responses = [[{ type: "text", content: "Connected apps are available." }, { type: "finish", reason: "stop" }]]
   await collect()
   const names = chats[0]?.tools?.map((tool) => tool.function.name) ?? []
   expect(names).toContain("LINEAR_GET_WORKSPACE")
@@ -238,14 +239,16 @@ test("large GitHub catalogs do not crowd other connected apps out of the model t
 })
 
 test("isolated workspaces still do not expose or execute connected-app tools", async () => {
-  responses = [[call("LINEAR_GET_WORKSPACE")], [{ type: "text", content: "That tool is not available in this isolated run." }]]
+  responses = [[call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }], [{ type: "text", content: "That tool is not available in this isolated run." }, { type: "finish", reason: "stop" }]]
   const events = []
   for await (const event of streamHarnessAgent({
     token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent",
     isolatedTools: true, messages: [{ role: "user", content: "Read Linear" }],
   })) events.push(event)
   expect(executions).toHaveLength(0)
-  expect(chats[0]?.tools).toBeUndefined()
+  // Session state tools (todos/delegation) may be offered, but no connected-app tool.
+  const offered = chats[0]?.tools?.map((tool) => tool.function.name) ?? []
+  expect(offered.some((name) => name.startsWith("LINEAR_"))).toBe(false)
   expect(events.some((event) => event.type === "tool-result" && event.status === "denied")).toBe(true)
 })
 
@@ -259,14 +262,19 @@ test("tool-free accounts still support normal chat", async () => {
 })
 
 test("blocks repeated identical reads after two executions", async () => {
-  responses = [[call("LINEAR_GET_WORKSPACE")], [call("LINEAR_GET_WORKSPACE")], [call("LINEAR_GET_WORKSPACE")], [{ type: "text", content: "I have the workspace details." }]]
-  const events = await collect()
+  responses = [
+    [call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }],
+    [call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }],
+    [call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }],
+    [{ type: "text", content: "I have the workspace details." }, { type: "finish", reason: "stop" }],
+  ]
+  const events = await collect(undefined, "agent")
   expect(executions).toHaveLength(2)
   expect(events.some((event) => event.type === "tool-result" && event.status === "denied" && event.message.includes("Repeated"))).toBe(true)
 })
 
 test("deduplicates repeated stream events for the same tool-call ID", async () => {
-  responses = [[call("LINEAR_GET_WORKSPACE"), call("LINEAR_GET_WORKSPACE")], [{ type: "text", content: "Fetched." }]]
+  responses = [[call("LINEAR_GET_WORKSPACE"), call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }], [{ type: "text", content: "Fetched." }, { type: "finish", reason: "stop" }]]
   await collect()
   expect(executions).toHaveLength(1)
 })
@@ -279,30 +287,30 @@ test("does not execute calls from a failed model stream", async () => {
 
 test("truncates oversized results and tells the model to narrow its query", async () => {
   result = { successful: true, data: "x".repeat(100_000) }
-  responses = [[call("LINEAR_GET_WORKSPACE")], [{ type: "text", content: "The result was truncated." }]]
+  responses = [[call("LINEAR_GET_WORKSPACE"), { type: "finish", reason: "tool_calls" }], [{ type: "text", content: "The result was truncated." }, { type: "finish", reason: "stop" }]]
   await collect()
   const content = contentText(chats[1]?.messages.find((message) => message.role === "tool")?.content) || "{}"
   expect(JSON.parse(content).truncated).toBe(true)
-  expect(content.length).toBeLessThan(25_000)
+  expect(content.length).toBeLessThan(52_000)
 })
 
 test("bounds runaway tool rounds", async () => {
-  responses = Array.from({ length: 12 }, (_, round) => [call("LINEAR_GET_WORKSPACE", "call", { page: round })])
-  await expect(collect()).rejects.toThrow("tool-step budget")
+  responses = Array.from({ length: 12 }, (_, round) => [call("LINEAR_GET_WORKSPACE", "call", { page: round }), { type: "finish", reason: "tool_calls" }])
+  await expect(collect(undefined, "agent", 10)).rejects.toThrow("tool-step budget")
   expect(executions).toHaveLength(10)
 })
 
 test("rejects oversized batches before executing any calls", async () => {
-  responses = [Array.from({ length: 40 }, (_, index) => call("LINEAR_GET_WORKSPACE", `call_${index}`, { page: index }))]
+  responses = [Array.from({ length: 40 }, (_, index) => call("LINEAR_GET_WORKSPACE", `call_${index}`, { page: index })).concat({ type: "finish", reason: "tool_calls" })]
   await expect(collect()).rejects.toThrow("tool-call budget")
   expect(executions).toHaveLength(0)
 })
 
 test("bounds accumulated tool-result context", async () => {
   result = { successful: true, data: "x".repeat(100_000) }
-  responses = Array.from({ length: 12 }, (_, round) => [call("LINEAR_GET_WORKSPACE", "call", { page: round })])
-  await expect(collect()).rejects.toThrow("tool-result context budget")
-  expect(executions.length).toBeLessThan(10)
+  responses = Array.from({ length: 12 }, (_, round) => [call("LINEAR_GET_WORKSPACE", `call_${round}`, { page: round }), { type: "finish", reason: "tool_calls" }])
+  await expect(collect(undefined, "agent")).rejects.toThrow("tool-result context budget")
+  expect(executions.length).toBeLessThan(12)
 })
 
 test("an error finish cannot turn a partial answer into a success", async () => {

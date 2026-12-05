@@ -1,2 +1,2 @@
-/** Re-export shim — implementation in `src/runtime/config/token-budget.ts`. */
-export * from "../runtime/config/token-budget.ts"
+/** Re-export shim — implementation in `@super/inference-meter/token-budget`. */
+export * from "@super/inference-meter/token-budget"

@@ -220,7 +220,7 @@ describe("hosted approval gate", () => {
 
   test("turn route rejects ChatGPT before harness auth or starting a run", () => {
     const route = readFileSync(new URL("../../../app/api/nova/sessions/[sessionId]/turn/route.ts", import.meta.url), "utf8")
-    const guard = route.indexOf("parsed.data.provider === CHATGPT_PROVIDER")
+    const guard = route.indexOf("provider === CHATGPT_PROVIDER")
     expect(guard).toBeGreaterThan(-1)
     const harnessAuth = route.indexOf("harnessAuth = await ensureHarnessToken")
     const run = route.indexOf("for await (const event of runWebTurn")

@@ -13,6 +13,13 @@ function mark(name: string): BrandLogo {
 
 export const PROVIDER_LOGOS: Partial<Record<HarnessProvider, BrandLogo>> = {
   codex: mark("openai"),
+  "codex-agent": mark("openai"),
+  "claude-code-agent": mark("anthropic"),
+  "gemini-agent": mark("gemini"),
+  "opencode-agent": mark("opencode"),
+  "droid-agent": mark("factory"),
+  "cursor-agent": mark("cursor"),
+  "devin-agent": mark("devin"),
   supercode: { src: "/supercode-logo.png", monochrome: false },
   concentrateai: mark("concentrateai"),
   neon: mark("neon"),

@@ -61,6 +61,9 @@ export type PublishInput = { workspaceId: string; action: "commit" | "push" | "p
 export type Preview = PublishInput & { id: string; head: string; diff: string; expiresAt: string }
 type StoredPreview = { preview: Preview; fingerprint: string; remoteHeads: string; indexTree?: string; receipt?: { commitSha: string; branch: string; prUrl?: string }; stage?: "committed" | "attached" | "pushed" | "pr-started" | "done" }
 type StoredPatch = { version: 1; preview: WorkspacePatchPreview; fingerprint: string; algorithm: "sha1" | "sha256"; state: "pending" | "applying" | "applied" | "rejected" | "uncertain" }
+type CheckpointRecord = { id: string; sha: string; createdAt: string }
+type RevertPreview = { id: string; workspaceId: string; checkpointSha: string; diff: string; diffTruncated: boolean; removes: string[]; expiresAt: string; hash: string }
+type StoredRevert = { version: 1; preview: RevertPreview; fingerprint: string; state: "pending" | "applied" | "uncertain" }
 type PrPublisher = (input: { cwd: string; branch: string; baseBranch: string; remote: string; title: string; body: string }) => Promise<string>
 
 async function run(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: Buffer, timeout = 30_000, maxBuffer = 16 * 1024 * 1024) {
@@ -606,6 +609,108 @@ export class NovaWorkspaceGit {
     const workspace = await this.get(workspaceId)
     const paths = await this.workspaceFiles(workspace, maxFiles)
     return { paths, ...await this.workspaceStatus(workspace, paths) }
+  }
+
+  /**
+   * Snapshot the full worktree state (tracked + non-ignored untracked files)
+   * as a dangling commit. Uses a throwaway index so the user's real index and
+   * HEAD are untouched. Checkpoints are recorded per workspace, newest last.
+   */
+  async checkpoint(workspaceId: string): Promise<CheckpointRecord> {
+    const workspace = await this.get(workspaceId)
+    return this.locked(workspace.path, async () => {
+      await this.requireNoPendingPatch(workspace)
+      await this.idle(workspace.path)
+      const id = randomUUID()
+      const index = join(this.registry, "index-" + id)
+      const env = {
+        GIT_INDEX_FILE: index,
+        GIT_AUTHOR_NAME: "Nova", GIT_AUTHOR_EMAIL: "nova@localhost",
+        GIT_COMMITTER_NAME: "Nova", GIT_COMMITTER_EMAIL: "nova@localhost",
+      }
+      try {
+        await run(workspace.path, ["add", "-A"], env)
+        const tree = await run(workspace.path, ["write-tree"], env)
+        const head = await optional(workspace.path, ["rev-parse", "--verify", "HEAD"])
+        const sha = await run(workspace.path, ["commit-tree", tree, ...(head ? ["-p", head] : []), "-m", "Nova checkpoint " + id])
+        const record: CheckpointRecord = { id, sha, createdAt: new Date().toISOString() }
+        const key = "checkpoints-" + workspace.id
+        const existing = await exists(join(this.registry, key + ".json")) ? await this.load<CheckpointRecord[]>(key) : []
+        await this.save(key, [...existing, record].slice(-20))
+        return record
+      } finally { await fs.rm(index, { force: true }) }
+    })
+  }
+
+  async checkpoints(workspaceId: string): Promise<CheckpointRecord[]> {
+    const workspace = await this.get(workspaceId)
+    const key = "checkpoints-" + workspace.id
+    if (!await exists(join(this.registry, key + ".json"))) return []
+    return this.load<CheckpointRecord[]>(key)
+  }
+
+  private async revertFingerprint(workspace: Workspace) {
+    const head = await optional(workspace.path, ["rev-parse", "--verify", "HEAD"])
+    const branch = await optional(workspace.path, ["symbolic-ref", "-q", "HEAD"])
+    const contents = await Promise.all((await this.workspaceFiles(workspace)).map(async file => {
+      const path = await this.safe(workspace.path, file)
+      return [file, hash(await fs.readFile(path))]
+    }))
+    return hash(JSON.stringify({ head, branch, contents }))
+  }
+
+  async previewRevert(workspaceId: string, checkpointSha: string): Promise<RevertPreview> {
+    const workspace = await this.get(workspaceId)
+    return this.locked(workspace.path, async () => {
+      await this.requireNoPendingPatch(workspace)
+      await this.idle(workspace.path)
+      const records = await this.checkpoints(workspaceId)
+      const record = records.find(entry => entry.sha === checkpointSha)
+      if (!record) throw new Error("Unknown checkpoint for this workspace")
+      await run(workspace.path, ["cat-file", "-e", checkpointSha + "^{commit}"])
+      const snapshot = new Set((await run(workspace.path, ["ls-tree", "-r", "--name-only", "-z", checkpointSha])).split("\0").filter(Boolean))
+      const status = (await run(workspace.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"])).split("\0").filter(Boolean)
+      const removes = status.filter(entry => entry.slice(0, 2).includes("?")).map(entry => entry.slice(3)).filter(file => !snapshot.has(file))
+      const full = await run(workspace.path, ["diff", "--no-ext-diff", "--no-textconv", checkpointSha, "--"], undefined, undefined, 30_000, 8 * 1024 * 1024)
+      const diffTruncated = full.length > 100_000
+      const content: RevertPreview = {
+        id: randomUUID(), workspaceId, checkpointSha,
+        diff: full.slice(0, 100_000), diffTruncated, removes: removes.slice(0, 4_000),
+        expiresAt: new Date(Date.now() + 300_000).toISOString(), hash: "",
+      }
+      content.hash = hash(JSON.stringify({ ...content, hash: undefined }))
+      await this.save("revert-" + content.id, { version: 1, preview: content, fingerprint: await this.revertFingerprint(workspace), state: "pending" } satisfies StoredRevert)
+      return content
+    })
+  }
+
+  async revert(workspaceId: string, previewId: string, reviewedHash: string): Promise<boolean> {
+    const workspace = await this.get(workspaceId)
+    return this.locked(workspace.path, async () => {
+      await this.get(workspaceId)
+      await this.requireNoPendingPatch(workspace)
+      await this.idle(workspace.path)
+      const stored = await this.load<StoredRevert>("revert-" + previewId)
+      const { hash: storedHash, ...reviewed } = stored.preview
+      if (stored.version !== 1 || stored.state !== "pending" || reviewed.workspaceId !== workspace.id || storedHash !== reviewedHash || hash(JSON.stringify({ ...reviewed, hash: undefined })) !== reviewedHash) throw new Error("Revert preview changed or was already consumed")
+      if (Date.parse(reviewed.expiresAt) <= Date.now()) throw new Error("Revert preview expired")
+      if (await this.revertFingerprint(workspace) !== stored.fingerprint) throw new Error("Workspace changed since revert review")
+      const records = await this.checkpoints(workspaceId)
+      if (!records.some(entry => entry.sha === reviewed.checkpointSha)) throw new Error("Checkpoint record no longer exists")
+      try {
+        // Restore index + worktree to the snapshot, then drop files created
+        // after it. Ignored files are never touched (clean runs without -x).
+        await run(workspace.path, ["restore", "--source", reviewed.checkpointSha, "--staged", "--worktree", "--", "."])
+        await run(workspace.path, ["clean", "-fd"])
+      } catch (error) {
+        stored.state = "uncertain"
+        await this.save("revert-" + previewId, stored)
+        throw error
+      }
+      stored.state = "applied"
+      await this.save("revert-" + previewId, stored)
+      return true
+    })
   }
 
   private async workspaceStatus(workspace: Workspace, paths?: string[]) {

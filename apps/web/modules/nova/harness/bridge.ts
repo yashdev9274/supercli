@@ -1,8 +1,11 @@
 import { validateArguments } from "@super/agent-runtime"
+import { createThinkSplitter } from "@super/agent-runtime/split-think-content"
 import { InteractionPending, type createDurableJournal } from "./durable"
 import { streamHarnessChat, type HarnessChatMessage, type HarnessChatTool, type HarnessStreamEvent } from "./client"
 import { fetchHarness } from "./request"
 import { multiplexEvents } from "./event-stream"
+
+import { createBridgeEventBuffer } from "./bridge-events"
 
 const VERSION = "nova-cli-harness/1"
 
@@ -97,6 +100,10 @@ async function* streamBridge(input: BridgeInput, emit: (event: BridgeEvent) => P
   let handoffFailure: unknown
   let handoffFailed = false
   let previewReasoning = ""
+  let previewText = ""
+  // Mirrors the worker harness's think-tag splitter so previewed text matches
+  // the post-split stream it replays after each inference reply.
+  const thinkPreview = createThinkSplitter()
   let exclusive = false
   const drain = async () => {
     await Promise.all(pending)
@@ -110,6 +117,7 @@ async function* streamBridge(input: BridgeInput, emit: (event: BridgeEvent) => P
     try {
       if (event.kind === "inference") {
         previewReasoning = ""
+        previewText = ""
         await emit({ type: "status", phase: "inference", message: `Waiting for ${input.provider} model response` })
         if (!Array.isArray(payload.messages) || !Array.isArray(payload.tools)) throw new Error("Invalid inference handoff")
         for (const offered of payload.tools as HarnessChatTool[]) {
@@ -117,21 +125,28 @@ async function* streamBridge(input: BridgeInput, emit: (event: BridgeEvent) => P
           if (!registered || JSON.stringify(registered.function.parameters) !== JSON.stringify(offered.function.parameters)) throw new Error("Inference requested an unregistered capability")
         }
         const infer = async () => {
-        const events: HarnessStreamEvent[] = []
-        let bytes = 0
+        const buffer = createBridgeEventBuffer()
         for await (const part of (input.chatTransport ?? streamHarnessChat)({
           token: input.token, provider: input.provider, model: input.model, signal: input.signal,
           messages: imageBridge.restore(payload.messages as HarnessChatMessage[]), tools: payload.tools as HarnessChatTool[],
         })) {
-          bytes += JSON.stringify(part).length
-          if (bytes > 4_000_000 || events.length >= 10_000) throw new Error("Inference response exceeded bridge limits")
-          events.push(part)
+          buffer.push(part)
           if (part.type === "reasoning") {
             previewReasoning += part.content
             await emit(part)
+          } else if (part.type === "text") {
+            const split = thinkPreview.push(part.content)
+            if (split.reasoning) {
+              previewReasoning += split.reasoning
+              await emit({ type: "reasoning", content: split.reasoning })
+            }
+            if (split.text) {
+              previewText += split.text
+              await emit({ type: "text", content: split.text })
+            }
           } else if (part.type === "status") await emit(part)
         }
-        return { events, state: input.chatTransport?.checkpoint?.() }
+        return { events: buffer.events, state: input.chatTransport?.checkpoint?.() }
         }
         const result = input.journal ? await input.journal.inference({ ...payload, provider: input.provider, model: input.model }, infer) : await infer()
         if (result.state !== undefined) input.chatTransport?.restore?.(result.state)
@@ -204,6 +219,13 @@ async function* streamBridge(input: BridgeInput, emit: (event: BridgeEvent) => P
           while (matched < content.length && matched < previewReasoning.length && content[matched] === previewReasoning[matched]) matched++
           previewReasoning = previewReasoning.slice(matched)
           if (matched < content.length) yield { type: "reasoning", content: content.slice(matched) }
+        }
+        else if (event.type === "text" && typeof event.content === "string" && previewText) {
+          const content = event.content
+          let matched = 0
+          while (matched < content.length && matched < previewText.length && content[matched] === previewText[matched]) matched++
+          previewText = previewText.slice(matched)
+          if (matched < content.length) yield { type: "text", content: content.slice(matched) }
         }
         else if (event.type === "error") throw new Error(String(event.message ?? "CLI harness failed"))
         else if (event.type === "finish") {

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./index.ts",
     "./tool-result": "./tool-result.ts",
+    "./turn-guards": "./turn-guards.ts",
     "./task-graph": "./task-graph.ts",
     "./integrations": "./integrations.ts",
     "./split-think-content": "./split-think-content.ts",

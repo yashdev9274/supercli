@@ -45,3 +45,15 @@ test("a second empty response fails instead of inventing success or retrying for
   await expect(model.doStream(options)).rejects.toThrow("Harness returned an empty response")
   expect(requests).toBe(2)
 })
+
+test("rejects truncated provider responses without retrying tool execution", async () => {
+  for (const events of [
+    [{ type: "text", content: "Partial answer" }],
+    [{ type: "tool-call", toolCallId: "call", toolName: "read_file", args: {} }],
+  ]) {
+    let requests = 0
+    const model = createBridgeModel(async () => { requests++; return events })
+    await expect(model.doStream(options)).rejects.toThrow("without a terminal outcome")
+    expect(requests).toBe(1)
+  }
+})

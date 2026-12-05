@@ -14,13 +14,16 @@ import { codexContextForRequest } from "@/modules/nova/codex/server"
 import { createProviderTransport } from "@/modules/nova/provider-credentials/runtime"
 import { isProviderCredentialProvider, readProviderConfig } from "@/modules/nova/provider-credentials/server"
 import { ProviderCredentialError } from "@/modules/nova/provider-credentials/vault"
+import { isManagedProvider, managedTransportPair } from "@/modules/nova/harness/managed"
 import type { ChatTransport } from "@/modules/nova/harness/agent"
 import { ensureHarnessToken } from "@/modules/nova/harness/auth"
 import { referencesInputSchema } from "@/modules/nova/references/contracts"
 import { runWebTurn } from "@/modules/nova/sessions/turn"
+import { agentTurnFor } from "@/modules/nova/providers/agent-turn"
 import { resumeHarnessInput } from "@/modules/nova/harness/durable-store"
 import { machineSizeSchema } from "@/modules/nova/sandbox/machine-sizes"
 import { validateMachineSelection } from "@/modules/nova/sandbox/machine-config"
+import { resolveHarnessSelection } from "@/modules/nova-web/models"
 import { resolveNovaTurnMode } from "@/modules/nova-web/resolve-mode"
 import { assertExecutionWorkspace, worktreeContextSchema } from "@/modules/nova/local-projects/worktree-context"
 import { getLocalWorktreeBinding } from "@/modules/nova/local-projects/worktree-binding"
@@ -129,6 +132,15 @@ export async function POST(
     }
   } else if (effort === "none" || effort === "minimal") {
     return Response.json({ error: "This provider does not support the selected reasoning effort" }, { status: 400 })
+  } else {
+    // Mirror runWebTurn's selection: explicit provider+model win verbatim,
+    // otherwise the catalog resolves provider from the model id (or default).
+    const effectiveProvider = provider && model
+      ? provider
+      : resolveHarnessSelection(model, provider).provider
+    if (isManagedProvider(effectiveProvider)) {
+      ({ chatTransport, childTransport } = managedTransportPair(session.user.id))
+    }
   }
 
   let harnessAuth: Awaited<ReturnType<typeof ensureHarnessToken>> | undefined
@@ -158,13 +170,18 @@ export async function POST(
     responseHeaders.append("Set-Cookie", harnessAuth.setCookie)
   }
 
+  // Lane B provider sessions own a persistent native thread: a client
+  // disconnect must not kill the provider turn — the run completes
+  // server-side and clients re-attach through the sync cursor (sessions.attach).
+  // Journal-lane turns keep abort-on-disconnect semantics.
+  const detach = Boolean(provider && agentTurnFor(provider))
   const cancellation = new AbortController()
-  const signal = AbortSignal.any([request.signal, cancellation.signal])
+  const signal = AbortSignal.any([...(detach ? [] : [request.signal]), cancellation.signal])
   let cancelled = false
   const stream = new ReadableStream({
     cancel() {
       cancelled = true
-      cancellation.abort()
+      if (!detach) cancellation.abort()
     },
     async start(controller) {
       const write = (payload: unknown) => {

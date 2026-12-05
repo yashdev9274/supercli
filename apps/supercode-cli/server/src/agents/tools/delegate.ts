@@ -77,8 +77,14 @@ let runtime: DelegateRuntime = {
   allTools: {},
 }
 
-export function setDelegateRuntime(rt: Partial<DelegateRuntime>) {
+export function setDelegateRuntime(rt: Partial<DelegateRuntime>): () => void {
+  const prev = runtime
   runtime = { ...runtime, ...rt }
+  // Returns a restore function so callers can scope the runtime to a single
+  // turn and avoid leaking model/tools/callbacks into the next turn.
+  return () => {
+    runtime = prev
+  }
 }
 
 // Namespace SDK IDs per child so concurrent tasks cannot overwrite parent/sibling blocks.

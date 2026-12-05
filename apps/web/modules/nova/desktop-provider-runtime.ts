@@ -2,6 +2,7 @@ import prisma from "@super/db"
 
 import { createCodexRuntime } from "./codex/runtime"
 import { codexContextForUser } from "./codex/server"
+import { managedTransportPair } from "./harness/managed"
 import { createDesktopProviderService, DesktopProviderError } from "./desktop-providers"
 import { fetchProviderCatalog } from "./provider-credentials/catalog"
 import { createProviderTransport } from "./provider-credentials/runtime"
@@ -41,4 +42,10 @@ export const desktopProviderService = createDesktopProviderService({
   },
 })
 
-export const prepareDesktopProvider = desktopProviderService.prepare
+export const prepareDesktopProvider = async (userId: string, value: unknown, signal: AbortSignal) => {
+  const prepared = await desktopProviderService.prepare(userId, value, signal)
+  if (prepared.provider === "supercode" && !prepared.chatTransport) {
+    return { ...prepared, ...managedTransportPair(userId) }
+  }
+  return prepared
+}

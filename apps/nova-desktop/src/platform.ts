@@ -2,34 +2,12 @@ import { invoke } from "@tauri-apps/api/core"
 import { installNovaClientPlatform } from "@super/nova/client-platform"
 import { desktopComputerSetupSchema } from "@super/nova/computer-use"
 
-async function folderRequest(op: string, id: string, path: string, content?: string) {
-  const response = await fetch(`/desktop/folder/${op}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, path, content }) })
-  if (!response.ok) throw new Error((await response.json()).error ?? "Folder access failed")
-  return response
-}
-function directory(id: string, name: string, path = ""): unknown {
-  const child = (value: string) => {
-    if (!value || value.includes("/") || value.includes("\\") || value === "." || value === "..") throw new Error("Invalid filename")
-    return path ? `${path}/${value}` : value
-  }
-  const file = (value: string) => ({
-    kind: "file", name: value,
-    getFile: async () => new File([await (await folderRequest("read", id, child(value))).blob()], value),
-    createWritable: async () => ({ write: async (content: string) => { await folderRequest("write", id, child(value), content) }, close: async () => {} }),
-  })
-  return {
-    kind: "directory", name,
-    queryPermission: async () => "granted", requestPermission: async () => "granted",
-    values: async function* () {
-      const entries: Array<{ name: string; kind: string }> = await (await folderRequest("list", id, path)).json()
-      for (const entry of entries) yield entry.kind === "directory" ? directory(id, entry.name, child(entry.name)) : file(entry.name)
-    },
-    getDirectoryHandle: async (value: string, options?: { create?: boolean }) => { if (options?.create) await folderRequest("mkdir", id, child(value)); return directory(id, value, child(value)) },
-    getFileHandle: async (value: string) => file(value),
-  }
-}
+import { directory, serializeFolderHandle, restoreFolderHandle } from "./folder-handles"
+
 export function installDesktopPlatform() {
   installNovaClientPlatform({ computerControl: true,
+    serializeFolderHandle,
+    restoreFolderHandle,
     computerSetup: async () => {
       const [response, permissions] = await Promise.all([
         fetch("/desktop/computer/setup", { cache: "no-store" }),

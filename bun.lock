@@ -193,6 +193,7 @@
         "@prisma/driver-adapter-utils": "^7.8.0",
         "@super/agent-runtime": "workspace:*",
         "@super/billing": "workspace:*",
+        "@super/inference-meter": "workspace:*",
         "@super/nova": "workspace:*",
         "@vercel/connect": "^0.3.2",
         "ai": "^6.0.195",
@@ -308,6 +309,7 @@
         "@super/db": "workspace:*",
         "@super/db-terminal": "workspace:*",
         "@super/embeddings-sdk": "workspace:*",
+        "@super/inference-meter": "workspace:*",
         "@super/nova": "workspace:*",
         "@super/nova-runtime": "workspace:*",
         "@super/provider-runtime": "workspace:*",
@@ -497,6 +499,18 @@
       "dependencies": {
         "@ai-sdk/google": "^2.0.0",
         "ai": "^5.0.138",
+      },
+    },
+    "packages/inference-meter": {
+      "name": "@super/inference-meter",
+      "version": "0.1.0",
+      "dependencies": {
+        "@super/billing": "workspace:*",
+        "@super/db-terminal": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+        "typescript": "^5",
       },
     },
     "packages/nova": {
@@ -1764,6 +1778,8 @@
     "@super/design-core": ["@super/design-core@workspace:packages/design-core"],
 
     "@super/embeddings-sdk": ["@super/embeddings-sdk@workspace:packages/embeddings-sdk"],
+
+    "@super/inference-meter": ["@super/inference-meter@workspace:packages/inference-meter"],
 
     "@super/nova": ["@super/nova@workspace:packages/nova"],
 

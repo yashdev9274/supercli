@@ -187,6 +187,8 @@ model Message {
 
 model UsageEvent {
   id                String   @id @default(cuid())
+  userId            String?
+  conversationId    String?
   provider          String
   model             String
   inputTokens       Int      @default(0)

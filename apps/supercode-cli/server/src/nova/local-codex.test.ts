@@ -100,6 +100,21 @@ class FakeCodex implements CodexRpc {
     runtime.close()
   })
 
+  test("agent mode lifts the turn sandbox to workspace-write while chat stays read-only", async () => {
+    const rpc = new FakeCodex()
+    const runtime = new LocalCodexRuntime(rpc, "/fixture", "fixture")
+    const input = { content: "Fix the bug", model: "fixture" }
+    await runtime.turn({ ...input, mode: "agent" }, "owner", new AbortController().signal, () => {})
+    const threadStart = rpc.calls.find(({ method }) => method === "thread/start")
+    expect(threadStart?.params).toMatchObject({ sandbox: "workspace-write", cwd: "/fixture" })
+    const firstTurn = rpc.calls.find(({ method }) => method === "turn/start")
+    expect(firstTurn?.params).toMatchObject({ sandboxPolicy: { type: "workspaceWrite", networkAccess: false } })
+    await runtime.turn(input, "owner", new AbortController().signal, () => {})
+    const secondTurn = rpc.calls.filter(({ method }) => method === "turn/start").at(-1)
+    expect(secondTurn?.params).toMatchObject({ sandboxPolicy: { type: "readOnly", networkAccess: false } })
+    runtime.close()
+  })
+
   test("completed command results are bounded, sanitized and scoped to the active thread", async () => {
     const rpc = new FakeCodex()
     rpc.toolEvents = [

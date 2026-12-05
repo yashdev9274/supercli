@@ -4,6 +4,7 @@ import { createCodexRuntime } from "@/modules/nova/codex/runtime"
 import { codexContextForUser } from "@/modules/nova/codex/server"
 import { CodexError } from "@/modules/nova/codex/provider"
 import type { ChatTransport } from "@/modules/nova/harness/agent"
+import { managedTransportPair } from "@/modules/nova/harness/managed"
 import { fetchProviderCatalog } from "@/modules/nova/provider-credentials/catalog"
 import { createProviderTransport } from "@/modules/nova/provider-credentials/runtime"
 import { isProviderCredentialProvider, readProviderConfigForUser } from "@/modules/nova/provider-credentials/server"
@@ -66,7 +67,7 @@ export async function prepareVoiceProvider(caller: VoiceCaller, input: { provide
   if (provider === "supercode") {
     const model = input.model ?? DEFAULT_NOVA_MODEL
     if (!CLOUD_MODELS.some((entry) => entry.id === model)) throw new VoiceProviderError("Select an available Supercode Cloud model")
-    return { provider, model, effort: input.effort ?? "low" }
+    return { provider, model, effort: input.effort ?? "low", ...managedTransportPair(caller.id) }
   }
   if (!input.model) throw new VoiceProviderError("Select a model for this coding agent before speaking")
   if (provider === "codex") {

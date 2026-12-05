@@ -1,5 +1,5 @@
 import { canonicalSchemas, executeTaskGraph, validateArguments } from "@super/agent-runtime"
-import { streamOriginalHarness, type BridgeInput } from "./bridge"
+import { streamTurn, type BridgeInput } from "./local"
 import type { HarnessChatTool } from "./client"
 import { stableHash } from "./durable"
 import type { SubagentEvent } from "./subagent-events"
@@ -67,7 +67,7 @@ export function createNovaSessionTools(input: BridgeInput, adapters: SessionAdap
       if (chatTransport && childTransports.has(chatTransport)) throw new Error("Child transports must not share continuation state")
       if (chatTransport) childTransports.add(chatTransport)
       // Child calls are another invocation of the original CLI harness, not a web loop.
-      for await (const event of streamOriginalHarness({
+      for await (const event of streamTurn({
         ...input, mode, tools, signal,
         journal: input.journal?.fork(key),
         budget: Math.min(30, Math.max(1, Number(item.budget ?? 6))),

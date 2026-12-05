@@ -77,8 +77,21 @@ export class StdioCodex implements CodexRpc {
         const message = JSON.parse(line) as NativeMessage
         if (!message || typeof message !== "object" || Array.isArray(message)) throw new Error("message")
         if (message.method && message.id !== undefined) {
-          // Unsupported server requests must never gain execution or permissions.
-          this.write({ id: message.id, error: { code: -32601, message: "Unsupported in Nova read-only mode" } })
+          // Server→client requests. Approval/permission/user-input requests get
+          // protocol-shaped declines — never silent grants; everything else is
+          // unsupported in Nova mode.
+          const method = String(message.method)
+          if (method === "item/permissions/requestApproval") {
+            this.write({ id: message.id, result: { permissions: {}, scope: "turn" } })
+          } else if (method.endsWith("requestApproval")) {
+            this.write({ id: message.id, result: { decision: "decline" } })
+          } else if (method === "item/tool/requestUserInput") {
+            this.write({ id: message.id, result: { answers: {} } })
+          } else if (method === "mcpServer/elicitation/request") {
+            this.write({ id: message.id, result: { action: "decline" } })
+          } else {
+            this.write({ id: message.id, error: { code: -32601, message: "Unsupported in Nova mode" } })
+          }
         } else if (message.id !== undefined) {
           const pending = typeof message.id === "number" ? this.pending.get(message.id) : undefined
           if (!pending) continue

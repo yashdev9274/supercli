@@ -66,6 +66,7 @@ export function ThreadView({
   localProject,
   workspaceControls,
   readWorkspaceFile,
+  writeWorkspaceFile,
   onLocalProjectChange,
   onProjectChange,
   onManageProjects,
@@ -97,7 +98,9 @@ export function ThreadView({
   onToggleDetails,
   onDecision,
   onInteractionAnswer,
+  onInteractionDecision,
   decidingInteractionId,
+  onResumeInterrupted,
   chatOnly = false,
   agentName = "Nova",
 }: {
@@ -115,6 +118,7 @@ export function ThreadView({
   localProject?: LocalProjectDto | null
   workspaceControls?: ReactNode
   readWorkspaceFile?: (path: string) => Promise<string>
+  writeWorkspaceFile?: (path: string, content: string) => Promise<void>
   onLocalProjectChange?: (project: LocalWorkspaceState) => void
   onProjectChange?: (selection: ProjectSelection) => void
   onManageProjects?: () => void
@@ -146,7 +150,10 @@ export function ThreadView({
   onToggleDetails: () => void
   onDecision: (approval: ApprovalRequest, decision: "approved" | "denied") => void
   onInteractionAnswer?: (activity: TimelineActivity, answers: string[]) => void
+  onInteractionDecision?: (activity: TimelineActivity, decision: "approve" | "deny") => void
   decidingInteractionId?: string | null
+  /** Offer to continue a provider session whose last run was interrupted. */
+  onResumeInterrupted?: () => void
 }) {
   const conversationSplit = useContext(ConversationSplitContext)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -159,6 +166,9 @@ export function ThreadView({
     (approval) => approval.sessionId === session.id && approval.status === "pending",
   )
   const uiStatus = streaming ? "working" : sessionUiStatus(session)
+  // Provider-lane runs that ended interrupted keep their native thread —
+  // offer a one-click resume while the latest run is the interrupted one.
+  const interruptedRun = !streaming && session.runs[0]?.status === "interrupted" ? session.runs[0] : null
 
   useEffect(() => {
     if (!workingSince && !streaming) return
@@ -270,6 +280,7 @@ export function ThreadView({
             streaming={streaming}
             localProject={localProject}
             readWorkspaceFile={readWorkspaceFile}
+            writeWorkspaceFile={writeWorkspaceFile}
             localFiles={localFiles}
             fileProposals={fileProposals}
             expanded={expanded}
@@ -339,7 +350,7 @@ export function ThreadView({
                   return (
                     <div key={`${entry.kind}-${entry.id}`}>
                       {showWorked && workedMs != null ? <WorkedFor ms={workedMs} /> : null}
-                      <TimelineItem entry={entry} onInteractionAnswer={onInteractionAnswer} decidingInteractionId={decidingInteractionId} />
+                      <TimelineItem entry={entry} onInteractionAnswer={onInteractionAnswer} onInteractionDecision={onInteractionDecision} decidingInteractionId={decidingInteractionId} />
                     </div>
                   )
                 })}
@@ -401,6 +412,21 @@ export function ThreadView({
       <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6">
         <div className="mx-auto max-w-[760px]">
           {!chatOnly && workspaceControls && <div className="mb-2 flex items-center gap-3">{workspaceControls}</div>}
+          {interruptedRun && onResumeInterrupted ? (
+            <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2">
+              <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-amber-100/80">
+                The agent session was interrupted — its thread is preserved.
+              </p>
+              <button
+                type="button"
+                onClick={onResumeInterrupted}
+                disabled={loading}
+                className="shrink-0 rounded-full bg-amber-300 px-3.5 py-1.5 text-[12.5px] font-medium text-[#0c0c0c] transition hover:bg-amber-200 disabled:opacity-50"
+              >
+                Resume session
+              </button>
+            </div>
+          ) : null}
           {fileProposals && fileProposals.length > 0 ? (
             <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#2dd4bf]/25 bg-[#2dd4bf]/[0.06] px-3 py-2">
               <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-[#b8d9d4]">
