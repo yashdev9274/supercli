@@ -14,7 +14,8 @@
     "./computer-use": "./computer-use.ts",
     "./computer-device": "./computer-device.ts",
     "./client-platform": "./client-platform.ts",
-    "./local-opencode": "./local-opencode.ts"
+    "./local-opencode": "./local-opencode.ts",
+    "./provider-instances": "./provider-instances.ts"
   },
   "scripts": {
     "build": "echo 'nova contracts are consumed as TypeScript source'",

@@ -495,6 +495,8 @@ fn main() {
             app.set_menu(menu)?;
             tauri::WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Nova")
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
                 .inner_size(1440.0, 960.0)
                 .min_inner_size(900.0, 600.0)
                 .on_navigation(|url| {

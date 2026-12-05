@@ -1,5 +1,5 @@
 import chalk from "chalk"
-import { tools as registryTools } from "src/tools/registry.ts"
+import { tools as registryTools } from "src/agents/tools/registry.ts"
 
 type ToolConfig = {
   id: string

@@ -1,5 +1,5 @@
 import { canonicalAccess, classifyComposioTool, responsePolicy } from "@super/agent-runtime"
-import { streamOriginalHarness, type BridgeInput } from "./bridge"
+import { streamTurn, type BridgeInput } from "./local"
 import { createNovaSessionTools, type SessionAdapters } from "./session-tools"
 import {
   type HarnessChatMessage,
@@ -90,6 +90,8 @@ export async function* streamHarnessAgent(input: {
   signal?: AbortSignal
   /** chat = reads only; agent = reads + writes; plan = reads only */
   mode?: string
+  /** Max agent-loop rounds for this turn (defaults to the response policy). */
+  budget?: number
   /** Extra tools (e.g. native GitHub) always available on Nova web. */
   extraTools?: HarnessChatTool[]
   /** Cloud coding runs expose only their isolated workspace tools. */
@@ -159,7 +161,7 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
   if (input.responseStyle === "voice" && mode === "chat") {
     const frozen = await input.checkpoint?.({ messages: bridge.messages, tools: bridge.tools, provider: bridge.provider, model: bridge.model, mode: bridge.mode })
     if (frozen && frozen.tools.some((tool) => !bridge.tools.some((current) => current.function.name === tool.function.name && current.access === tool.access))) throw new Error("Checkpoint capabilities are no longer available")
-    yield* streamOriginalHarness({ ...bridge, ...frozen })
+    yield* streamTurn({ ...bridge, ...frozen })
     return
   }
   yield* multiplexEvents<HarnessAgentEvent>(async function* (emit, signal) {
@@ -169,7 +171,7 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
     const allTools = [...bridge.tools, ...coordinationTools]
     const frozen = await input.checkpoint?.({ messages: bridge.messages, tools: allTools, provider: bridge.provider, model: bridge.model, mode: bridge.mode })
     if (frozen && frozen.tools.some((tool) => !allTools.some((current) => current.function.name === tool.function.name && current.access === tool.access))) throw new Error("Checkpoint capabilities are no longer available")
-    yield* streamOriginalHarness({
+    yield* streamTurn({
       ...bridge,
       ...frozen,
       signal,

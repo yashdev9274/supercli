@@ -1,6 +1,6 @@
 import type { LanguageModel } from "ai"
-import { agentService } from "src/agent/index.ts"
-import type { GenerateResult } from "src/agent/agent.ts"
+import { agentService } from "src/agents/index.ts"
+import type { GenerateResult } from "src/agents/index.ts"
 
 export interface CompactionResult {
   summary: string

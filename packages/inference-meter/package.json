@@ -1,0 +1,34 @@
+{
+  "name": "@super/inference-meter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./plan-gate": "./plan-gate.ts",
+    "./inference-meter": "./inference-meter.ts",
+    "./credit-meter": "./credit-meter.ts",
+    "./subscription-check": "./subscription-check.ts",
+    "./model-access": "./model-access.ts",
+    "./pricing": "./pricing.ts",
+    "./context-enforcer": "./context-enforcer.ts",
+    "./token-budget": "./token-budget.ts",
+    "./request-counter": "./request-counter.ts",
+    "./context-windows": "./context-windows.ts",
+    "./track-usage": "./track-usage.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@super/billing": "workspace:*",
+    "@super/db-terminal": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "typescript": "^5"
+  }
+}

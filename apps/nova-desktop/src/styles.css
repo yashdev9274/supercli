@@ -2,3 +2,284 @@
 @source "../../web/modules/nova-web";
 @source "../../web/components";
 @source "../../web/modules/pull-requests/components";
+
+/*
+ * Desktop-only explorer styling.
+ * The direct-child search selector identifies FilesPane without affecting
+ * overview lists, file previews, browser content, or the web application.
+ */
+aside[aria-label="Workspace panel"] {
+  --explorer-bg: #101011;
+  --explorer-surface: #161618;
+  --explorer-border: rgb(255 255 255 / 7%);
+  --explorer-text: #b7b7bf;
+  --explorer-muted: #7d7d87;
+  --explorer-accent: #91b9e6;
+}
+
+aside[aria-label="Workspace panel"]
+  div:has(> div > input[placeholder="Search files"]) {
+  min-width: 0;
+  background: var(--explorer-bg);
+  color: var(--explorer-text);
+  color-scheme: dark;
+
+  /* Project identity and search remain above the scrolling tree. */
+  > div:has(> input[placeholder="Search files"]) {
+    flex-shrink: 0;
+    padding: 14px 12px 12px;
+    border-bottom: 1px solid var(--explorer-border);
+    background: var(--explorer-bg);
+  }
+
+  > div > p:first-child {
+    overflow: hidden;
+    margin: 0;
+    color: #dedee4;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  > div > p:nth-child(2) {
+    margin-top: 3px;
+    color: var(--explorer-muted);
+    font-size: 11px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  input[placeholder="Search files"] {
+    box-sizing: border-box;
+    width: 100%;
+    height: 30px;
+    margin-top: 12px;
+    padding: 0 10px 0 30px;
+    border: 1px solid rgb(255 255 255 / 9%);
+    border-radius: 7px;
+    outline: none;
+    background-color: var(--explorer-surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237d7d87' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m16 16 4 4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: 10px center;
+    color: #e3e3e8;
+    font-size: 12px;
+    line-height: 20px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+
+    &::placeholder {
+      color: var(--explorer-muted);
+    }
+
+    &:hover {
+      border-color: rgb(255 255 255 / 17%);
+    }
+
+    &:focus-visible {
+      border-color: var(--explorer-accent);
+      background-color: #19191c;
+      box-shadow: 0 0 0 2px rgb(145 185 230 / 12%);
+    }
+  }
+
+  > div:last-child {
+    padding: 7px 6px 20px;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 15%) transparent;
+    scrollbar-gutter: stable;
+
+    &::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      border: 2px solid var(--explorer-bg);
+      border-radius: 8px;
+      background: rgb(255 255 255 / 15%);
+    }
+
+    &::-webkit-scrollbar-thumb:hover {
+      background: rgb(255 255 255 / 26%);
+    }
+
+    /* Search empty state, not the project metadata. */
+    > p {
+      margin: 16px 6px;
+      padding: 24px 12px;
+      border: 1px dashed rgb(255 255 255 / 10%);
+      border-radius: 8px;
+      color: #91919b;
+      font-size: 12px;
+      line-height: 20px;
+      text-align: center;
+    }
+  }
+
+  ul {
+    min-width: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    list-style: none;
+  }
+
+  /* One consistent indentation step at every level. */
+  ul ul {
+    margin-left: 12px;
+    padding-left: 7px;
+    border-left: 1px solid rgb(255 255 255 / 6%);
+  }
+
+  li {
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  li > button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 28px;
+    gap: 6px;
+    padding: 4px 7px;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--explorer-text);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 20px;
+    text-align: left;
+    transition:
+      color 100ms ease,
+      background-color 100ms ease;
+
+    &:hover {
+      background: rgb(255 255 255 / 5%);
+      color: #eeeef2;
+    }
+
+    &:active {
+      background: rgb(255 255 255 / 8%);
+    }
+
+    &:focus-visible {
+      z-index: 1;
+      outline: 1px solid var(--explorer-accent);
+      outline-offset: -1px;
+      background: rgb(145 185 230 / 10%);
+      color: #eeeef2;
+    }
+
+    /* Preserve the component's selected-row state when supplied. */
+    &[class~="bg-white/[0.06]"] {
+      background: rgb(145 185 230 / 11%);
+      color: #edf4ff;
+      box-shadow: inset 2px 0 0 var(--explorer-accent);
+    }
+
+    > svg {
+      flex: 0 0 14px;
+      width: 14px;
+      height: 14px;
+      color: #92929d;
+      stroke-width: 1.5;
+    }
+
+    > svg:first-child:not(:last-of-type) {
+      flex-basis: 12px;
+      width: 12px;
+      height: 12px;
+      color: #73737e;
+    }
+
+    > svg.lucide-folder,
+    > svg.lucide-folder-open {
+      color: #a49b89;
+    }
+
+    > span {
+      min-width: 0;
+    }
+
+    > span:first-child:empty {
+      flex: 0 0 12px;
+      width: 12px;
+    }
+
+    /*
+     * Use the filename as the row label. Keep language badges elsewhere,
+     * including file tabs, preview headers, and the overview.
+     */
+    > span.inline-flex {
+      flex: 1;
+      overflow: hidden;
+      gap: 0;
+
+      > span:first-child {
+        display: none;
+      }
+
+      > span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+
+    /*
+     * Color the existing file icon using FileBadge's language metadata.
+     * No generated labels or replacement filename content.
+     */
+    > svg.lucide-file-code-2 {
+      color: #8d96a4;
+    }
+
+    &:has(> span.inline-flex > span[class~="text-[#f9a8d4]"])
+      > svg.lucide-file-code-2 {
+      color: #c498ce;
+    }
+
+    &:has(> span.inline-flex > span[class~="text-[#5eead4]"])
+      > svg.lucide-file-code-2 {
+      color: #79b8d6;
+    }
+
+    &:has(> span.inline-flex > span[class~="text-sky-300"])
+      > svg.lucide-file-code-2 {
+      color: #8aabdf;
+    }
+
+    &:has(> span.inline-flex > span[class~="text-amber-200"])
+      > svg.lucide-file-code-2 {
+      color: #c8b477;
+    }
+
+    &:has(> span.inline-flex > span[class~="text-violet-200"])
+      > svg.lucide-file-code-2 {
+      color: #b19bd7;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  aside[aria-label="Workspace panel"]
+    div:has(> div > input[placeholder="Search files"]) {
+    input,
+    li > button {
+      transition: none;
+    }
+  }
+}

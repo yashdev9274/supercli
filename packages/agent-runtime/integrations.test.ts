@@ -31,7 +31,8 @@ test("only explicitly pinned public endpoints have an OpenAI-compatible Eve adap
 test("external agent activity is distinct from model tool execution", () => {
   expect(integrationFor("cursor")).toMatchObject({ kind: "agent", webTransport: "remote-job", eveAdapter: "missing" })
   expect(integrationFor("cursor").capabilities.tools).toBe("not-applicable")
-  for (const id of ["claude-code", "github-copilot", "supergrok"] as const) expect(integrationFor(id).kind).toBe("unverified")
+  for (const id of ["github-copilot", "supergrok"] as const) expect(integrationFor(id).kind).toBe("unverified")
+  for (const id of ["claude-code", "opencode"] as const) expect(integrationFor(id).kind).toBe("agent")
 })
 
 test("generic web paths cannot advertise upstream tool or continuation capabilities", () => {

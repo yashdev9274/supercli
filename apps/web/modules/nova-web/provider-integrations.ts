@@ -49,3 +49,7 @@ export const PROVIDER_INTEGRATIONS: ProviderIntegration[] = [
 export const PROVIDER_INTEGRATION_BY_ID = Object.fromEntries(PROVIDER_INTEGRATIONS.map((item) => [item.id, item])) as Record<string, ProviderIntegration>
 export const API_KEY_PROVIDER_IDS: string[] = PROVIDER_INTEGRATIONS.filter((item) => integrationFor(item.id).credential === "provider-key").map((item) => item.id)
 export const SUBSCRIPTION_PROVIDER_IDS = PROVIDER_INTEGRATIONS.filter((item) => item.category === "subscription").map((item) => item.id)
+/** Connections whose subscription/key also powers the Lane B agent-session transport. */
+export const AGENT_PROVIDER_IDS: string[] = PROVIDER_INTEGRATIONS
+  .filter((item) => { const transport = integrationFor(item.id).agentTransport; return transport !== undefined && transport !== "unimplemented" })
+  .map((item) => item.id)

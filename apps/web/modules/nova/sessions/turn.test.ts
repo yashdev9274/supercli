@@ -4,9 +4,45 @@ const originalUrl = process.env.SUPERCODE_TERMINAL_API_URL
 let sequence = 2
 const activities: Array<Record<string, unknown>> = []
 const runUpdates: Array<Record<string, unknown>> = []
+const invocations = new Map<string, Record<string, unknown>>()
+let invocationSeq = 0
+const toolInvocation = {
+  upsert: async ({ where, create }: { where: { idempotencyKey: string }; create: Record<string, unknown> }) => {
+    const key = where.idempotencyKey
+    let row = invocations.get(key)
+    if (!row) {
+      row = { id: `inv_${++invocationSeq}`, status: "pending", result: null, ...create }
+      invocations.set(key, row)
+    }
+    return row
+  },
+  updateMany: async ({ where, data }: { where: { id?: string; runId?: string; status?: string | { in?: string[] } }; data: Record<string, unknown> }) => {
+    let count = 0
+    for (const row of invocations.values()) {
+      if (where.id !== undefined && row.id !== where.id) continue
+      if (where.runId !== undefined && row.runId !== where.runId) continue
+      const status = where.status
+      if (typeof status === "string" && row.status !== status) continue
+      if (status && typeof status === "object" && Array.isArray(status.in) && !status.in.includes(String(row.status))) continue
+      Object.assign(row, data)
+      count++
+    }
+    return { count }
+  },
+  findUniqueOrThrow: async ({ where }: { where: { id?: string; idempotencyKey?: string } }) => {
+    for (const row of invocations.values()) {
+      if (row.id === where.id || row.idempotencyKey === where.idempotencyKey) return row
+    }
+    throw new Error("Invocation not found")
+  },
+  findUnique: async () => null,
+  findFirst: async () => null,
+  count: async () => 0,
+}
 const prisma = {
   agentSession: {
     findUniqueOrThrow: async () => ({ objective: "Read Linear workspace", nextSequence: sequence }),
+    findFirst: async () => ({ localWorkspaceBinding: null, activeRunId: null, parentSessionId: null, policySnapshot: null }),
     update: async () => ({ nextSequence: ++sequence }),
     updateMany: async () => ({ count: 1 }),
   },
@@ -22,7 +58,10 @@ const prisma = {
   },
   agentRun: {
     updateMany: async ({ data }: { data: Record<string, unknown> }) => { runUpdates.push(data); return { count: 1 } },
+    findUniqueOrThrow: async () => ({ cancellationAt: null, status: "executing" }),
+    findFirst: async () => null,
   },
+  toolInvocation,
   $transaction: async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma),
 }
 mock.module("@super/db", () => ({ default: prisma }))

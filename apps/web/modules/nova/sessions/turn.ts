@@ -49,13 +49,17 @@ import { getLocalWorktreeBinding } from "@/modules/nova/local-projects/worktree-
 import type { NovaReference, ReferenceInput } from "@/modules/nova/references/contracts"
 import { resolveNovaReferences } from "@/modules/nova/references/service"
 import {
-  MAX_NOVA_CONTEXT_CHARS,
-  MAX_NOVA_CONTEXT_ENTRIES,
-} from "@/modules/nova/runs/prompt"
+  DIGEST_ACTIVITY_LIMIT,
+  DIGEST_MESSAGE_LIMIT,
+  TURN_CONTEXT_MAX_CHARS,
+  TURN_CONTEXT_MAX_ENTRIES,
+  buildEarlierContextDigest,
+} from "@/modules/nova/harness/compaction"
 import { postSessionMessage } from "@/modules/nova/sessions/service"
 import { watchCancellation } from "@/modules/nova/sessions/desktop-cancellation"
 import { rememberAgentMemory, searchAgentMemory } from "@/modules/nova/agent-memory/service"
-import { resolveHarnessSelection } from "@/modules/nova-web/models"
+import { resolveHarnessSelection, type HarnessProvider } from "@/modules/nova-web/models"
+import { agentTurnFor } from "@/modules/nova/providers/agent-turn"
 import { resolveNovaTurnMode } from "@/modules/nova-web/resolve-mode"
 import { WORK_MS } from "@/modules/nova/sandbox/policy"
 import { openSandboxWorkspace, sandboxEligibility } from "@/modules/nova/sandbox/service"
@@ -95,6 +99,7 @@ export type TurnStreamEvent =
         status: string
         title: string | null
         body: string | null
+        data?: Record<string, unknown> | null
         createdAt: string
       }
     }
@@ -137,7 +142,7 @@ function modeDirective(mode?: string | null): string {
   - Or unified diffs with --- a/path +++ b/path.
 - Never end with “attach these files and I'll patch” when those files are already attached or clearly listed in the path index.
 - Lead with the patches; keep narrative short. Call out what you changed in a brief summary after the patches.
-- You cannot write back to disk from Nova web — still produce copy-pasteable / mergeable file bodies as if applying the change.`
+- Use offered write/edit tools when available. Otherwise return full file proposals with exact path= metadata for the client to apply; clearly distinguish proposed changes from applied changes. Never ask the user to copy an unlabelled code block as a substitute for an applicable file proposal.`
   }
 }
 
@@ -162,7 +167,8 @@ ${agent ? "- This is a separate NovaBot conversation. Do not present yourself as
 - Before a potentially lengthy tool-based task, briefly tell the user what you will check or do in ordinary user-facing text. During longer work, share concise updates when useful. Do not expose private reasoning or claim work that has not happened. Give the final answer after the tools finish.
 - ${effortHint(effort)}
 - ${modeDirective(mode)}
-- Session objective: ${objective}${localProjectNote ? `\n- ${localProjectNote}` : ""}${memoryContext?.length ? `\n\nRelevant long-term agent memory:\n${memoryContext.map((item) => `- ${item}`).join("\n")}` : ""}`
+- Thread background (historical, not a task to repeat): ${objective}
+- The latest user message defines the current task. Earlier requests and assistant answers are context, not pending instructions. Do not redo previous work unless the latest request asks for it. A previous proposed patch is not proof that it was applied; inspect the current relevant files before editing.${localProjectNote ? `\n- ${localProjectNote}` : ""}${memoryContext?.length ? `\n\nRelevant long-term agent memory:\n${memoryContext.map((item) => `- ${item}`).join("\n")}` : ""}`
 }
 
 async function buildTurnContext(
@@ -204,7 +210,7 @@ async function buildTurnContext(
         role: { in: ["user", "assistant"] },
       },
       orderBy: { sequence: "desc" },
-      take: MAX_NOVA_CONTEXT_ENTRIES,
+      take: TURN_CONTEXT_MAX_ENTRIES,
       select: { sequence: true, content: true, role: true },
     }),
     prisma.agentActivity.findMany({
@@ -215,7 +221,7 @@ async function buildTurnContext(
         body: { not: null },
       },
       orderBy: { sequence: "desc" },
-      take: MAX_NOVA_CONTEXT_ENTRIES,
+      take: TURN_CONTEXT_MAX_ENTRIES,
       select: { sequence: true, body: true },
     }),
   ])
@@ -236,14 +242,39 @@ async function buildTurnContext(
     .sort((a, b) => b.sequence - a.sequence)
 
   const window: typeof entries = []
-  let remaining = MAX_NOVA_CONTEXT_CHARS
+  let remaining = TURN_CONTEXT_MAX_CHARS
   for (const entry of entries) {
-    if (window.length >= MAX_NOVA_CONTEXT_ENTRIES || remaining <= 0) break
+    if (window.length >= TURN_CONTEXT_MAX_ENTRIES || remaining <= 0) break
     const bounded = entry.content.slice(Math.max(0, entry.content.length - remaining))
     window.push({ ...entry, content: bounded })
     remaining -= bounded.length
   }
   window.reverse()
+
+  const oldestWindowSequence = window[0]?.sequence ?? triggerSequence
+  const [earlierMessages, earlierActivities] = await Promise.all([
+    prisma.agentSessionMessage.findMany({
+      where: {
+        agentSessionId: sessionId,
+        sequence: { lt: oldestWindowSequence },
+        role: { in: ["user", "assistant"] },
+      },
+      orderBy: { sequence: "desc" },
+      take: DIGEST_MESSAGE_LIMIT,
+      select: { sequence: true, content: true, role: true },
+    }),
+    prisma.agentActivity.findMany({
+      where: {
+        agentSessionId: sessionId,
+        sequence: { lt: oldestWindowSequence },
+        body: { not: null },
+      },
+      orderBy: { sequence: "desc" },
+      take: DIGEST_ACTIVITY_LIMIT,
+      select: { sequence: true, type: true, title: true, body: true },
+    }),
+  ])
+  const earlierContext = buildEarlierContextDigest({ messages: earlierMessages, activities: earlierActivities })
 
   if (!window.some((entry) => entry.role === "user")) {
     window.push({
@@ -285,6 +316,7 @@ async function buildTurnContext(
 
   const chatMessages: HarnessChatMessage[] = [
     { role: "system", content: buildSystemPrompt(session.objective, effort, localProjectNote, mode, memoryContext, session.agent ?? undefined) },
+    ...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []),
     ...window.map((entry) => ({
       role: entry.role,
       content: entry.content,
@@ -325,13 +357,15 @@ function transactionStartFailed(error: unknown): boolean {
   return /unable to start a transaction|transaction api error/i.test(message)
 }
 
-async function completeRun(input: {
+export async function completeRun(input: {
   runId: string
   sessionId: string
   surfaceId: string
   body: string
   model: string
   failed?: boolean
+  /** Explicit terminal status; defaults to failed/completed from `failed`. */
+  status?: "completed" | "failed" | "interrupted"
 }) {
   let last: unknown
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -353,7 +387,9 @@ async function writeCompletedRun(input: {
   body: string
   model: string
   failed?: boolean
+  status?: "completed" | "failed" | "interrupted"
 }) {
+  const runStatus = input.status ?? (input.failed ? "failed" : "completed")
   return prisma.$transaction(async (tx) => {
     const seq = await tx.agentSession.update({
       where: { id: input.sessionId },
@@ -366,9 +402,9 @@ async function writeCompletedRun(input: {
         surfaceId: input.surfaceId,
         runId: input.runId,
         sequence: seq.nextSequence - 1,
-        type: input.failed ? "error" : "response",
-        status: input.failed ? "failed" : "completed",
-        title: input.failed ? "Nova hit an error" : "Nova",
+        type: runStatus === "completed" ? "response" : "error",
+        status: runStatus,
+        title: runStatus === "completed" ? "Nova" : runStatus === "interrupted" ? "Turn interrupted" : "Nova hit an error",
         body: input.body,
         data: {
           model: input.model,
@@ -390,10 +426,10 @@ async function writeCompletedRun(input: {
     await tx.agentRun.updateMany({
       where: {
         id: input.runId,
-        status: { notIn: ["completed", "cancelled", "failed"] },
+        status: { notIn: ["completed", "cancelled", "failed", "interrupted"] },
       },
       data: {
-        status: input.failed ? "failed" : "completed",
+        status: runStatus,
         version: { increment: 1 },
         completedAt: new Date(),
       },
@@ -468,9 +504,12 @@ export async function* runWebTurn(input: {
     return
   }
   const content = input.content.trim()
-  const selection = input.chatTransport && input.provider && input.model
-    ? { provider: input.provider, model: input.model }
-    : resolveHarnessSelection(input.model, input.provider)
+  const agentRunner = agentTurnFor(input.provider)
+  const selection = agentRunner
+    ? { provider: input.provider as HarnessProvider, model: input.model?.trim() ?? "" }
+    : input.chatTransport && input.provider && input.model
+      ? { provider: input.provider, model: input.model }
+      : resolveHarnessSelection(input.model, input.provider)
   const mode = (input.mode ?? resolveNovaTurnMode({ message: content }).mode).toLowerCase()
 
   yield {
@@ -591,6 +630,28 @@ export async function* runWebTurn(input: {
       message: "Gathering project context",
       runId: posted.runId,
       model: selection.model,
+    }
+
+    // Lane B: persistent provider session owns its loop; Nova keeps the run
+    // record, activity feed, and gateway tools. Skips Lane A context packing.
+    if (agentRunner) {
+      const contextNote = [
+        resolvedReferences.context,
+        formatLocalAttachmentsContext(localAttachments),
+      ].filter(Boolean).join("\n\n") || null
+      yield* agentRunner({
+        userId: input.userId,
+        sessionId: input.sessionId,
+        runId: posted.runId,
+        surfaceId: posted.surfaceId,
+        content,
+        model: selection.model || undefined,
+        effort: input.effort,
+        mode,
+        signal: turnSignal,
+        contextNote,
+      })
+      return
     }
 
     const context = await buildTurnContext(
@@ -747,6 +808,7 @@ export async function* runWebTurn(input: {
     }
     const perceivedIssues: { kind: string; detail: string; atSequence?: number }[] = []
     let outcome: "completed" | "failed" | "cancelled" = "completed"
+    let pendingCloseout: Promise<void> | null = null
 
     for await (const event of withFeedbackRecording(streamHarnessAgent({
       responseStyle: input.responseStyle,
@@ -901,20 +963,26 @@ export async function* runWebTurn(input: {
         perceivedIssues: perceived,
         feedbackId,
       })
-      try {
-        await feedbackRecorder.closeout({
-          summary,
-          body,
-          severity,
-          improvements,
-          perceivedIssues: perceived,
-          timeTakenMs: Date.now() - exchangeStartMs,
-        })
-      } catch {
-        // recorder failures must never interrupt the response
-      } finally {
-        await feedbackRecorder.dispose().catch(() => undefined)
-      }
+      // Run the feedback closeout concurrently with the run completion below —
+      // both are independent DB writes and serializing them adds latency to
+      // every finished turn.
+      const closeoutDone = (async () => {
+        try {
+          await feedbackRecorder.closeout({
+            summary,
+            body,
+            severity,
+            improvements,
+            perceivedIssues: perceived,
+            timeTakenMs: Date.now() - exchangeStartMs,
+          })
+        } catch {
+          // recorder failures must never interrupt the response
+        } finally {
+          await feedbackRecorder.dispose().catch(() => undefined)
+        }
+      })()
+      pendingCloseout = closeoutDone
     }
 
     if (!text.trim()) {
@@ -935,8 +1003,11 @@ export async function* runWebTurn(input: {
       proposals = remapProposals(proposals, context.localProject.paths)
     }
 
+    if (mode === "agent" && !workspace && (localAttachments.length > 0 || readTarget) && proposals.length === 0 && /```/.test(text)) {
+      throw new Error("The agent returned code without an applicable file path. No file changes were applied. Retry with a request to produce path-labelled file changes.")
+    }
+
     if (mode === "agent" && !workspace && localAttachments.length > 0 && proposals.length === 0) {
-      // Soft nudge only in the working log — answer still delivers.
       yield {
         type: "status",
         phase: "proposals",
@@ -1015,13 +1086,16 @@ export async function* runWebTurn(input: {
       body = `${body}${trailer}`
     }
 
-    const completed = await completeRun({
-      runId: posted.runId,
-      sessionId: input.sessionId,
-      surfaceId: posted.surfaceId,
-      body,
-      model: modelTag,
-    })
+    const [completed] = await Promise.all([
+      completeRun({
+        runId: posted.runId,
+        sessionId: input.sessionId,
+        surfaceId: posted.surfaceId,
+        body,
+        model: modelTag,
+      }),
+      pendingCloseout ?? Promise.resolve(),
+    ])
     if (context.agentId) {
       void rememberAgentMemory({
         userId: input.userId,

@@ -1,6 +1,6 @@
 import type { HarnessIntegrationId } from "@super/agent-runtime/integrations"
 
-export type HarnessProvider = HarnessIntegrationId | "local"
+export type HarnessProvider = HarnessIntegrationId | "local" | "codex-agent" | "claude-code-agent" | "gemini-agent" | "opencode-agent" | "droid-agent" | "cursor-agent" | "devin-agent"
 
 export type NovaModelEntry = {
   id: string
@@ -57,7 +57,58 @@ export const OPENCODE_MODELS: NovaModelEntry[] = [
   { id: "glm-5.3", provider: "opencode", label: "GLM 5.3", desc: "OpenCode Go · Chat Completions" },
 ]
 
+// Claude Code agent sessions run the local `claude` CLI in stream-json mode.
+// Model ids are the CLI's own aliases; "default" omits --model entirely.
+export const CLAUDE_AGENT_MODELS: NovaModelEntry[] = [
+  { id: "default", provider: "claude-code-agent", label: "Claude (default)", desc: "Claude Code agent session · CLI default model" },
+  { id: "opus", provider: "claude-code-agent", label: "Claude Opus", desc: "Claude Code agent session · --model opus" },
+  { id: "sonnet", provider: "claude-code-agent", label: "Claude Sonnet", desc: "Claude Code agent session · --model sonnet" },
+  { id: "haiku", provider: "claude-code-agent", label: "Claude Haiku", desc: "Claude Code agent session · --model haiku" },
+]
+
+// ACP agent sessions (`gemini --experimental-acp`, `opencode acp`) run a
+// persistent agent process per thread; the model is the CLI's own selection.
+export const GEMINI_AGENT_MODELS: NovaModelEntry[] = [
+  { id: "default", provider: "gemini-agent", label: "Gemini (default)", desc: "Gemini CLI agent session · ACP" },
+  { id: "gemini-2.5-pro", provider: "gemini-agent", label: "Gemini 2.5 Pro", desc: "Gemini CLI agent session · ACP" },
+  { id: "gemini-2.5-flash", provider: "gemini-agent", label: "Gemini 2.5 Flash", desc: "Gemini CLI agent session · ACP" },
+]
+export const OPENCODE_AGENT_MODELS: NovaModelEntry[] = [
+  { id: "default", provider: "opencode-agent", label: "OpenCode (default)", desc: "OpenCode agent session · ACP" },
+]
+
+// Factory Droid agent sessions run `droid exec` in stream-jsonrpc mode;
+// model ids are the CLI's own catalog ids ("default" omits modelId).
+export const DROID_AGENT_MODELS: NovaModelEntry[] = [
+  { id: "default", provider: "droid-agent", label: "Droid (default)", desc: "Factory Droid agent session · CLI login" },
+  { id: "auto", provider: "droid-agent", label: "Droid Auto", desc: "Factory Droid agent session · Auto Model" },
+  { id: "claude-opus-4-8", provider: "droid-agent", label: "Droid · Claude Opus 4.8", desc: "Factory Droid agent session" },
+  { id: "claude-sonnet-4-6", provider: "droid-agent", label: "Droid · Claude Sonnet 4.6", desc: "Factory Droid agent session" },
+  { id: "gpt-5.5", provider: "droid-agent", label: "Droid · GPT-5.5", desc: "Factory Droid agent session" },
+  { id: "gemini-3.1-pro-preview", provider: "droid-agent", label: "Droid · Gemini 3.1 Pro", desc: "Factory Droid agent session" },
+]
+
+// Cursor Cloud Agent sessions map Nova threads onto durable Cursor agents
+// (Cloud Agents API v1); model ids come from GET /v1/models.
+export const CURSOR_AGENT_MODELS: NovaModelEntry[] = [
+  { id: "default", provider: "cursor-agent", label: "Cursor (default)", desc: "Cursor Cloud Agent session · API default model" },
+  { id: "composer-2", provider: "cursor-agent", label: "Composer 2", desc: "Cursor Cloud Agent session" },
+  { id: "claude-4-sonnet-thinking", provider: "cursor-agent", label: "Claude 4 Sonnet Thinking", desc: "Cursor Cloud Agent session" },
+]
+
+// Devin agent sessions map Nova threads onto Devin v3 sessions; follow-up
+// messages resume the same Devin session. Server env: DEVIN_API_KEY + DEVIN_ORG_ID.
+export const DEVIN_AGENT_MODELS: NovaModelEntry[] = [
+  { id: "default", provider: "devin-agent", label: "Devin (default)", desc: "Devin agent session · API v3" },
+]
+
 export const ALL_MODELS: NovaModelEntry[] = [
+  ...CLAUDE_AGENT_MODELS,
+  ...GEMINI_AGENT_MODELS,
+  ...OPENCODE_AGENT_MODELS,
+  ...DROID_AGENT_MODELS,
+  ...CURSOR_AGENT_MODELS,
+  ...DEVIN_AGENT_MODELS,
   ...NEON_MODELS,
   ...CURSOR_MODELS,
   ...OPENCODE_MODELS,
@@ -198,7 +249,7 @@ export const ALL_MODELS: NovaModelEntry[] = [
 
 export const CLOUD_MODELS = ALL_MODELS.filter((m) => m.provider === "supercode")
 export const BYOK_MODELS = ALL_MODELS.filter((m) => m.provider !== "supercode")
-export const BYOK_PROVIDERS = HARNESS_PROVIDERS.filter((p) => !p.isCloud && p.id !== "codex")
+export const BYOK_PROVIDERS = HARNESS_PROVIDERS.filter((p) => !p.isCloud && p.id !== "codex" && p.id !== "codex-agent")
 export const NOVA_MODELS = CLOUD_MODELS
 
 export const DEFAULT_NOVA_PROVIDER: HarnessProvider = "supercode"
@@ -237,6 +288,13 @@ export function modelsForProvider(provider: HarnessProvider) {
 }
 export function modelChipLabel(provider: string, model: string) {
   if (provider === "local" && model === "cursor-agent") return "Cursor Agent · Local"
+  if (provider === "codex-agent") return `Codex Agent · ${model}`
+  if (provider === "claude-code-agent") return `Claude Agent · ${model === "default" ? "default" : model}`
+  if (provider === "gemini-agent") return `Gemini Agent · ${model === "default" ? "default" : model}`
+  if (provider === "opencode-agent") return `OpenCode Agent · ${model === "default" ? "default" : model}`
+  if (provider === "droid-agent") return `Droid Agent · ${model === "default" ? "default" : model}`
+  if (provider === "cursor-agent") return `Cursor Agent · ${model === "default" ? "default" : model}`
+  if (provider === "devin-agent") return `Devin Agent · ${model === "default" ? "default" : model}`
   const entry = findModel(provider, model)
   if (!entry) return model
   if (entry.provider === "supercode") return entry.label

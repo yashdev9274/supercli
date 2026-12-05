@@ -81,11 +81,13 @@ import { serveWorkspaceReads } from "@super/nova/workspace-reader"
 import { NovaComputerClient } from "./computer-client"
 import { computerUseCommand } from "./computer-command"
 import {
+  ensureLocalWorkspaceWritable,
   getActiveLocalProjectId,
   getLocalWorkspace,
   readLocalWorkspaceFile,
   restoreLocalWorkspace,
   setVirtualProjectIndex,
+  writeLocalWorkspaceFile,
   type LocalWorkspaceState,
 } from "@/modules/nova-web/local-workspace"
 import { useGitWorkspace } from "@/modules/nova-web/use-git-workspace"
@@ -552,6 +554,7 @@ function NovaWorkspace({
 
   async function applyProjectSelection(selection: ProjectSelection) {
     if (embedded || projectLocked) return
+    if (selection.kind === "local" && selection.workspace) setError(null)
     if (selection.kind === "none") {
       setLocalProject(null)
       setVirtualProjectIndex(null)
@@ -724,9 +727,15 @@ function NovaWorkspace({
         finally { streamingRef.current = false }
       }
       if (!connection.client) { openSettingsSection("models"); setError("Pair the local companion in Models settings first."); return }
+      const localMode = resolveNovaTurnMode({ message: content, explicitMode: opts?.mode, lockExplicit: Boolean(opts?.mode) })
+      if (localMode.mode === "agent") {
+        setError("Local CLI chat does not support Nova Agent mode. Select Codex or a cloud model to execute workspace changes.")
+        return
+      }
       if (!localAgentEnabled(opts?.model ?? model)) { setError("This local agent or model is turned off. Enable it in Models → Your connections."); return }
       if (opts?.localAttachments?.length || opts?.references?.length) { setError("Local agent chat currently accepts text only."); return }
       streamingRef.current = true
+      setError(null)
       setStreaming(true)
       setStreamingText("")
       setDraft("")
@@ -767,6 +776,7 @@ function NovaWorkspace({
     }
     if (streamingRef.current) return
     streamingRef.current = true
+    setError(null)
     abortRef.current = false
     turnStartedRef.current = sessionId
     setStreaming(true)
@@ -979,7 +989,7 @@ function NovaWorkspace({
           })
           // Browsers block write permission without a user gesture — don't auto-apply.
           // Probe quietly; if write is already granted, apply. Otherwise wait for the button.
-          if (!embedded && !localGitWorkspace && !session?.githubSource && (opts?.mode ?? agentMode) === "agent") {
+          if (!embedded && !localGitWorkspace && !session?.githubSource && turnMode === "agent") {
             void applyFileProposalsLocally(event.proposals, { interactive: false }).then((batch) => {
               if (batch.applied > 0) {
                 setApplyStatus(batch.message)
@@ -1118,7 +1128,7 @@ function NovaWorkspace({
   function onInteractionAnswer(activity: TimelineActivity, answers: string[]) {
     if (!selectedId || !activity.runId || decidingInteractionId) return
     const runId = activity.runId
-    const data = activity.data as { invocationId?: string; normalizedArgsHash?: string } | null
+    const data = activity.data as { invocationId?: string; normalizedArgsHash?: string; lane?: string } | null
     if (!data?.invocationId || !data.normalizedArgsHash) return
     setDecidingInteractionId(activity.id)
     void decideHarnessInteraction(selectedId, {
@@ -1128,10 +1138,34 @@ function NovaWorkspace({
       decision: "answer",
       answers,
     })
-      .then(() => runTurn(selectedId, "", { resumeRunId: runId, mode: isAgentChat ? "chat" : agentMode }))
-      .then(() => loadSharedState())
+      // Agent-lane provider turns stay open and continue on the live stream;
+      // only journal-lane runs need an explicit resume turn.
+      .then(() => data.lane === "agent-session"
+        ? loadSharedState()
+        : runTurn(selectedId, "", { resumeRunId: runId, mode: isAgentChat ? "chat" : agentMode }).then(() => loadSharedState()))
       .catch((decisionError) => {
         setError(decisionError instanceof Error ? decisionError.message : "Could not continue Nova")
+      })
+      .finally(() => setDecidingInteractionId(null))
+  }
+
+  function onInteractionDecision(activity: TimelineActivity, decision: "approve" | "deny") {
+    if (!selectedId || !activity.runId || decidingInteractionId) return
+    const runId = activity.runId
+    const data = activity.data as { invocationId?: string; normalizedArgsHash?: string; lane?: string } | null
+    if (!data?.invocationId || !data.normalizedArgsHash) return
+    setDecidingInteractionId(activity.id)
+    void decideHarnessInteraction(selectedId, {
+      runId,
+      invocationId: data.invocationId,
+      hash: data.normalizedArgsHash,
+      decision,
+    })
+      .then(() => data.lane === "agent-session"
+        ? loadSharedState()
+        : runTurn(selectedId, "", { resumeRunId: runId, mode: isAgentChat ? "chat" : agentMode }).then(() => loadSharedState()))
+      .catch((decisionError) => {
+        setError(decisionError instanceof Error ? decisionError.message : "Could not record decision")
       })
       .finally(() => setDecidingInteractionId(null))
   }
@@ -1212,6 +1246,12 @@ function NovaWorkspace({
           onLocalFilesChange={setLocalFiles}
           localProject={gitWorkspace.workspace ? { id: localProject?.id ?? gitWorkspace.workspace.projectId, displayName: gitWorkspace.workspace.path.split(/[\\/]/).pop() ?? "Worktree", rootName: "Worktree", fileCount: gitWorkspace.paths.length, truncated: false, repositoryFullName: localProject?.repositoryFullName ?? null, status: "active", lastUsedAt: null, updatedAt: session.updatedAt, paths: gitWorkspace.paths } : session.githubSource && session.localProject ? { ...session.localProject, paths: gitWorkspace.paths, fileCount: gitWorkspace.paths.length } : localProject ?? session.localProject ?? null}
           readWorkspaceFile={gitWorkspace.workspace ? path => gitClient.read(gitWorkspace.workspace!.id, path) : session.githubSource ? async path => (await readGithubSourceFile(session.id, path)).text : undefined}
+          writeWorkspaceFile={gitWorkspace.workspace ? (path, content) => gitClient.write(gitWorkspace.workspace!.id, path, content) : session.githubSource ? undefined : async (path, content) => {
+            const grant = await ensureLocalWorkspaceWritable()
+            if (!grant.ok) throw new Error(grant.error ?? "Could not get write access to the project folder")
+            const written = await writeLocalWorkspaceFile(path, content)
+            if (!written.ok) throw new Error(written.error)
+          }}
           workspaceControls={!embedded ? <GitWorkspaceControls state={gitWorkspace} disabled={isPending || streaming} repositoryFullName={localProject?.repositoryFullName} localRootName={localProject?.rootName} onOpenWorkspace={id => navigate(`/s/${id}`)} workspaceLabels={Object.fromEntries(sessions.map(item => [item.id, item.objective]))} agentUsage={<AgentUsage userId={user.id} provider={provider} />}/> : undefined}
           onLocalProjectChange={(workspace) => void handleLocalProjectChange(workspace)}
           onProjectChange={(selection) => void applyProjectSelection(selection)}
@@ -1278,7 +1318,11 @@ function NovaWorkspace({
           onToggleDetails={() => setDetailsOpen((value) => !value)}
           onDecision={onDecision}
            onInteractionAnswer={onInteractionAnswer}
+           onInteractionDecision={onInteractionDecision}
            decidingInteractionId={decidingInteractionId}
+           onResumeInterrupted={selectedId ? () => {
+             void runTurn(selectedId, "Continue where you left off.", { mode: isAgentChat ? "chat" : agentMode })
+           } : undefined}
           chatOnly={isAgentChat}
           agentName={agentChatAgent?.name ?? "Agent"}
         />

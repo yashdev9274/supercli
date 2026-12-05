@@ -9,7 +9,9 @@ import { configuredProviderVault, ProviderCredentialError } from "./vault"
 import type { StoredProviderConfig } from "@super/provider-runtime/config"
 export type { StoredProviderConfig } from "@super/provider-runtime/config"
 
-export const SUPPORTED_PROVIDER_CREDENTIALS = ["cursor", "opencode", ...API_KEY_PROVIDER_IDS] as const
+// "claude-code" stores a Claude setup token or Anthropic API key in the same
+// sealed apiKey slot; claudeSessionTokens maps it onto the right env var.
+export const SUPPORTED_PROVIDER_CREDENTIALS = ["cursor", "opencode", "claude-code", ...API_KEY_PROVIDER_IDS] as const
 export type ProviderCredentialProvider = typeof SUPPORTED_PROVIDER_CREDENTIALS[number]
 
 export function isProviderCredentialProvider(value: string): value is ProviderCredentialProvider {

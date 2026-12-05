@@ -45,8 +45,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pr
     const parsed = configSchema.safeParse(await request.json())
     if (!parsed.success) return Response.json({ error: "Enter a valid API key and base URL" }, { status: 400 })
     const config = parsed.data satisfies StoredProviderConfig
-    if (!config.baseUrl || (requiresProviderApiKey(state.provider, config.baseUrl) && !config.apiKey)) {
-      return Response.json({ error: state.provider === "ollama" ? "Use a local Ollama URL without a key, or provide an Ollama Cloud API key" : "Enter a valid API key and base URL" }, { status: 400 })
+    // claude-code stores a setup token / API key only — no endpoint URL.
+    const missingBaseUrl = state.provider !== "claude-code" && !config.baseUrl
+    if (missingBaseUrl || (requiresProviderApiKey(state.provider, config.baseUrl) && !config.apiKey)) {
+      return Response.json({ error: state.provider === "ollama" ? "Use a local Ollama URL without a key, or provide an Ollama Cloud API key" : state.provider === "claude-code" ? "Enter a Claude setup token or API key" : "Enter a valid API key and base URL" }, { status: 400 })
     }
     const models = await fetchProviderCatalog(state.provider, config, request.signal).catch((error) => {
       if (config.models?.length) return config.models

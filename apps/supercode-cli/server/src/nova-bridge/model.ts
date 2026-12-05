@@ -34,6 +34,7 @@ export function createBridgeModel(rpc: Rpc): Model {
       }
       let raw = await rpc("inference", payload)
       if (!Array.isArray(raw) || raw.length > 10_000) throw new Error("Invalid inference reply")
+      if (!raw.some((event) => event?.type === "finish" || event?.type === "error")) throw new Error("Inference stream ended without a terminal outcome")
       const events = raw as Record<string, unknown>[]
       const failed = events.some((event) => event.type === "error" || (event.type === "finish" && event.reason === "error"))
       const hasCalls = events.some((event) => event.type === "tool-call")
@@ -45,6 +46,7 @@ export function createBridgeModel(rpc: Rpc): Model {
           tools: [],
         })
         if (!Array.isArray(raw) || raw.length > 10_000) throw new Error("Invalid inference reply")
+        if (!raw.some((event) => event?.type === "finish" || event?.type === "error")) throw new Error("Inference stream ended without a terminal outcome")
         if ((raw as Record<string, unknown>[]).some((event) => event.type === "tool-call")) throw new Error("Unexpected tool call during answer recovery")
       }
       type Part = Awaited<ReturnType<Model["doStream"]>>["stream"] extends ReadableStream<infer P> ? P : never

@@ -287,6 +287,9 @@ export class GitWorkspaceClient {
       await this.request<{ content: string }>("/read", { workspaceId, path })
     ).content
   }
+  async write(workspaceId: string, path: string, content: string) {
+    await this.request("/write", { workspaceId, path, content })
+  }
   async status(workspaceId: string) {
     return (
       await this.request<{ status: GitStatus }>("/status", { workspaceId })

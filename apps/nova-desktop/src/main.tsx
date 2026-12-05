@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ThemeProvider } from "next-themes"
 import { Toaster } from "sonner"
+import { getCurrentWindow } from "@tauri-apps/api/window"
 
 import { NovaApp } from "../../web/modules/nova-web/nova-app"
 import { NovaLogin } from "../../web/modules/nova-web/nova-login"
@@ -14,6 +15,31 @@ import { installDesktopPlatform } from "./platform"
 
 installDesktopPlatform()
 const queryClient = new QueryClient()
+
+function DesktopTitleBar() {
+  return (
+    <div
+      onMouseDown={event => {
+        if (event.button === 0) void getCurrentWindow().startDragging()
+      }}
+      className="h-10 shrink-0 cursor-default border-b border-white/[0.06] bg-[#0c0c0d]"
+    />
+  )
+}
+
+function DesktopShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="desktop-shell flex h-dvh flex-col bg-[#0c0c0d]">
+      <style>{`
+        .desktop-shell .h-dvh { height: calc(100dvh - 2.5rem); }
+        .desktop-shell .min-h-dvh { min-height: calc(100dvh - 2.5rem); }
+      `}</style>
+      <DesktopTitleBar />
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+    </div>
+  )
+}
+
 function DesktopApp() {
   const { data, isPending, error: authError } = useSession()
   const [sessions, setSessions] = useState<AgentSessionSummary[] | null>(null)
@@ -25,9 +51,9 @@ function DesktopApp() {
     void listSessions().then(result => { if (active) { setSessions(result.sessions); setError(null) } }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : "Could not load threads") })
     return () => { active = false }
   }, [data, retry])
-  if (error || authError) return <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#0c0c0d] p-8 text-white"><p role="alert">{error ?? authError}</p><button onClick={() => { if (authError) window.location.reload(); else setRetry(n => n + 1) }}>Retry</button></main>
-  if (!data && !isPending) return <NovaLogin />
-  if (!data || !sessions) return <main className="h-dvh bg-[#0c0c0d]" role="status" aria-label="Loading Nova" />
-  return <NovaApp initialSessions={sessions} user={data.user} />
+  if (error || authError) return <DesktopShell><main className="flex h-full min-h-0 flex-col items-center justify-center gap-4 bg-[#0c0c0d] p-8 text-white"><p role="alert">{error ?? authError}</p><button onClick={() => { if (authError) window.location.reload(); else setRetry(n => n + 1) }}>Retry</button></main></DesktopShell>
+  if (!data && !isPending) return <DesktopShell><NovaLogin /></DesktopShell>
+  if (!data || !sessions) return <DesktopShell><main className="h-full bg-[#0c0c0d]" role="status" aria-label="Loading Nova" /></DesktopShell>
+  return <DesktopShell><NovaApp initialSessions={sessions} user={data.user} /></DesktopShell>
 }
 createRoot(document.getElementById("root")!).render(<QueryClientProvider client={queryClient}><ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange><DesktopApp /><Toaster /></ThemeProvider></QueryClientProvider>)

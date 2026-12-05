@@ -61,6 +61,9 @@ export type AgentRunInput = {
   mode?: AgentMode
   signal?: AbortSignal
   authorize?: (tool: AgentTool, args: Record<string, unknown>) => Promise<boolean>
-  limits?: Partial<{ rounds: number; calls: number; resultChars: number; contextChars: number }>
+  limits?: Partial<{ rounds: number; calls: number; callsPerRound: number; resultChars: number; contextChars: number }>
   describeResult?: (toolName: string, args: Record<string, unknown>, outcome: ToolOutcome) => string
+  /** Errors matching this predicate abort the run instead of becoming a failed tool result
+   *  (e.g. pending user approvals that must suspend the turn, not fail the call). */
+  fatal?: (error: unknown) => boolean
 }

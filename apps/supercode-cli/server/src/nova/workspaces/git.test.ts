@@ -448,4 +448,50 @@ describe("NovaWorkspaceGit", () => {
     await expect(f.create("too-many", "worktree", { copyIgnored: true })).rejects.toThrow("100 files")
     expect((await git(f.repo, "worktree", "list", "--porcelain")).match(/^worktree /gm)).toHaveLength(1)
   })
+
+  test("checkpoint snapshots worktree state and revert restores it", async () => {
+    const f = await fixture()
+    const workspace = await f.create()
+    await fs.writeFile(join(workspace.path, "a.txt"), "checkpointed\n")
+    await fs.writeFile(join(workspace.path, "new.txt"), "kept-in-snapshot\n")
+    const checkpoint = await f.engine.checkpoint(workspace.id)
+    expect(checkpoint.sha).toMatch(/^[0-9a-f]{40}$/)
+    expect(await f.engine.checkpoints(workspace.id)).toEqual([checkpoint])
+
+    // Mutate after the checkpoint: edit tracked, delete tracked, add untracked, add ignored.
+    await fs.writeFile(join(workspace.path, "a.txt"), "changed\n")
+    await fs.rm(join(workspace.path, "b.txt"))
+    await fs.writeFile(join(workspace.path, "later.txt"), "delete me\n")
+    await fs.writeFile(join(workspace.path, ".env"), "SECRET=hidden")
+
+    const preview = await f.engine.previewRevert(workspace.id, checkpoint.sha)
+    expect(preview.checkpointSha).toBe(checkpoint.sha)
+    expect(preview.diff).toContain("checkpointed")
+    expect(preview.removes).toContain("later.txt")
+    expect(preview.removes).not.toContain(".env")
+    await expect(f.engine.revert(workspace.id, preview.id, "bogus")).rejects.toThrow("changed or was already consumed")
+
+    await f.engine.revert(workspace.id, preview.id, preview.hash)
+    expect(await fs.readFile(join(workspace.path, "a.txt"), "utf8")).toBe("checkpointed\n")
+    expect(await fs.readFile(join(workspace.path, "b.txt"), "utf8")).toBe("other\n")
+    expect(await fs.readFile(join(workspace.path, "new.txt"), "utf8")).toBe("kept-in-snapshot\n")
+    await expect(fs.stat(join(workspace.path, "later.txt"))).rejects.toThrow()
+    // Ignored files are never touched by revert.
+    expect(await fs.readFile(join(workspace.path, ".env"), "utf8")).toBe("SECRET=hidden")
+    // The revert is single-use.
+    await expect(f.engine.revert(workspace.id, preview.id, preview.hash)).rejects.toThrow("changed or was already consumed")
+  })
+
+  test("revert preview refuses foreign checkpoints and stale fingerprints", async () => {
+    const f = await fixture()
+    const workspace = await f.create()
+    const other = await f.create("other-thread")
+    const foreign = await f.engine.checkpoint(other.id)
+    await expect(f.engine.previewRevert(workspace.id, foreign.sha)).rejects.toThrow("Unknown checkpoint")
+
+    const checkpoint = await f.engine.checkpoint(workspace.id)
+    const preview = await f.engine.previewRevert(workspace.id, checkpoint.sha)
+    await fs.writeFile(join(workspace.path, "a.txt"), "drifted\n")
+    await expect(f.engine.revert(workspace.id, preview.id, preview.hash)).rejects.toThrow("changed since revert review")
+  })
 })

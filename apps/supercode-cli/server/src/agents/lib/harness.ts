@@ -19,6 +19,15 @@ import {
   createThinkSplitter,
   finalizeAnswerVsProcess,
 } from "src/runtime/stream/split-think-content.ts"
+import {
+  ExplorationGuard,
+  actionClaimNotice,
+  claimsActionWithoutTools,
+} from "@super/agent-runtime"
+import {
+  ToolCallRepetitionGuard,
+  repetitionNotice,
+} from "@super/agent-runtime/tool-result"
 
 const DEFAULT_SUBAGENT_BUDGET = 6
 const DEFAULT_PRIMARY_BUDGET = 50
@@ -73,7 +82,10 @@ export async function runAgent(
   let outputTokens = 0
 
   const seenStepResults: Array<{ toolName: string; result: string }> = []
-  const toolCallHistory: Array<{ toolName: string; argsKey: string }> = []
+  const repetitionGuard = new ToolCallRepetitionGuard()
+  const explorationGuard = new ExplorationGuard()
+  let stepStartedAt = performance.now()
+  let completedRounds = 0
   let stopForRepetition = false
   let lastStepHadToolCalls = false
   let lastStepHadActionClaim = false
@@ -146,13 +158,7 @@ export async function runAgent(
             activeTools: [],
             messages: [
               ...currentMessages,
-              {
-                role: "system" as const,
-                content:
-                  "SYSTEM NOTICE: You have called the same tools with the same arguments " +
-                  "multiple times without making progress. Stop repeating yourself. " +
-                  "Analyze what you already know and respond to the user.",
-              },
+              { role: "system" as const, content: repetitionNotice() },
             ],
           }
         }
@@ -161,15 +167,17 @@ export async function runAgent(
           return {
             messages: [
               ...currentMessages,
-              {
-                role: "system" as const,
-                content:
-                  "SYSTEM NOTICE: Your previous response claimed to have made changes " +
-                  "(e.g., wrote, edited, refactored) but you did not call any tools. " +
-                  "Do not describe changes — actually execute them by calling the appropriate " +
-                  "tool (edit_file, write_file, run_command, etc.). Then summarize what you did.",
-              },
+              { role: "system" as const, content: actionClaimNotice() },
             ],
+          }
+        }
+        const explorationNotice = explorationGuard.notice()
+        if (explorationNotice) {
+          return {
+            messages: [...currentMessages, {
+              role: "system" as const,
+              content: explorationNotice,
+            }],
           }
         }
         if (seenStepResults.length === 0) return undefined
@@ -194,6 +202,12 @@ export async function runAgent(
         }
       },
       onStepFinish: async (event: StepEvent) => {
+        const elapsed = performance.now() - stepStartedAt
+        completedRounds++
+        opts.onStatus?.(`Round ${completedRounds}: ${event.toolCalls?.length ?? 0} tool calls, ${(elapsed / 1000).toFixed(1)}s`)
+        stepStartedAt = performance.now()
+        explorationGuard.observe(event.toolCalls)
+
         if (event.toolCalls?.length) {
           for (const tc of event.toolCalls) {
             const toolName = tc.toolName
@@ -239,29 +253,17 @@ export async function runAgent(
 
         if (event.toolCalls?.length) {
           for (const tc of event.toolCalls) {
-            const args = tc.input ?? {}
-            const argsKey = JSON.stringify(args)
-            toolCallHistory.push({ toolName: tc.toolName, argsKey })
-            let count = 0
-            for (const h of toolCallHistory) {
-              if (h.toolName === tc.toolName && h.argsKey === argsKey) count++
-            }
-            if (count >= 3) {
+            if (repetitionGuard.record(tc.toolName, tc.input)) {
               stopForRepetition = true
               break
             }
-          }
-          if (toolCallHistory.length > 12) {
-            toolCallHistory.splice(0, toolCallHistory.length - 12)
           }
         }
 
         lastStepHadToolCalls = (event.toolCalls?.length ?? 0) > 0
         lastStepHadActionClaim = false
-        if (!lastStepHadToolCalls && event.text) {
-          const actionClaimRe =
-            /\b(wrote|updated|added|created|ran|executed|fixed|refactored|removed|deleted|installed|modified|edited|applied|saved|generated|wired|hooked)\b/i
-          lastStepHadActionClaim = actionClaimRe.test(event.text)
+        if (!lastStepHadToolCalls) {
+          lastStepHadActionClaim = claimsActionWithoutTools(event.text)
         }
         opts.onStepFinish?.(event)
         await emitHook({

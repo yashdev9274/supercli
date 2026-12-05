@@ -245,7 +245,46 @@ export function HarnessQuestionCard({
   )
 }
 
-export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId }: { entry: TimelineEntry; onInteractionAnswer?: (activity: TimelineActivity, answers: string[]) => void; decidingInteractionId?: string | null }) {
+export function HarnessApprovalCard({
+  activity,
+  deciding,
+  onDecision,
+}: {
+  activity: TimelineActivity
+  deciding: boolean
+  onDecision: (activity: TimelineActivity, decision: "approve" | "deny") => void
+}) {
+  const data = activity.data as HarnessInteractionData | null
+  if (activity.status !== "pending" || data?.kind !== "approval") return null
+  const args = data.payload?.args ?? {}
+  const command = typeof args.command === "string" ? args.command : null
+  const reason = typeof args.reason === "string" ? args.reason : null
+  const cwd = typeof args.cwd === "string" ? args.cwd : null
+  return (
+    <article className="nova-ai my-3 max-w-[620px] rounded-xl border border-amber-400/20 bg-amber-400/[0.04] p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-medium text-white">{activity.title || "Approval required"}</p>
+          {command ? <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-black/30 p-2.5 font-mono text-[11px] leading-5 text-[#d6d6de]">{command}</pre> : null}
+          {reason ? <p className="mt-2 text-[12px] leading-5 text-[#b8b8bf]">{reason}</p> : null}
+          {cwd ? <p className="mt-1 text-[11px] text-[#7a7a82]">{cwd}</p> : null}
+        </div>
+        <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-400/20 px-2 py-1 text-[10px] text-amber-200/80">Approval needed</span>
+      </div>
+      <div className="mt-4 flex items-center justify-end gap-2">
+        <button type="button" disabled={deciding} onClick={() => onDecision(activity, "deny")} className="rounded-lg px-3 py-1.5 text-[12px] text-[#9a9a9a] hover:bg-white/[0.05] disabled:opacity-50">{deciding ? "Saving…" : "Deny"}</button>
+        <button type="button" disabled={deciding} onClick={() => onDecision(activity, "approve")} className="rounded-lg bg-[#2dd4bf] px-4 py-1.5 text-[12px] font-medium text-[#0a0a0a] transition hover:bg-[#43e0c8] disabled:opacity-50">{deciding ? "Saving…" : "Approve"}</button>
+      </div>
+    </article>
+  )
+}
+
+export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision, decidingInteractionId }: {
+  entry: TimelineEntry
+  onInteractionAnswer?: (activity: TimelineActivity, answers: string[]) => void
+  onInteractionDecision?: (activity: TimelineActivity, decision: "approve" | "deny") => void
+  decidingInteractionId?: string | null
+}) {
   if (entry.kind === "message") {
     const fromUser = entry.role === "user"
     if (fromUser) {
@@ -290,6 +329,10 @@ export function TimelineItem({ entry, onInteractionAnswer, decidingInteractionId
   const isResponse = entry.type === "response"
 
   if (entry.type === "harness_interaction") {
+    const kind = (entry.data as HarnessInteractionData | null)?.kind
+    if (kind === "approval") {
+      return onInteractionDecision ? <HarnessApprovalCard activity={entry} deciding={decidingInteractionId === entry.id} onDecision={onInteractionDecision} /> : null
+    }
     return onInteractionAnswer ? <HarnessQuestionCard activity={entry} deciding={decidingInteractionId === entry.id} onSubmit={onInteractionAnswer} /> : null
   }
 

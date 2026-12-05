@@ -153,6 +153,14 @@ export function ProjectPicker({
       let workspace: LocalWorkspaceState | null = null
       if (!project.repositoryFullName) {
         workspace = await restoreLocalWorkspace(project.id).catch(() => null)
+        if (!workspace && canOpenFolder) {
+          workspace = await pickLocalWorkspaceFolder({
+            projectId: project.id,
+            displayName: project.displayName,
+            rootName: project.rootName,
+          })
+          if (!workspace) return
+        }
       }
       onChange({
         kind: project.repositoryFullName ? "github" : "local",

@@ -23,7 +23,7 @@ export async function* streamAgentTurn(input: AgentRunInput): AsyncGenerator<Age
   input.signal?.throwIfAborted()
   const limits = { rounds: 50, calls: 200, resultChars: 24_000, contextChars: 192_000, ...input.limits }
   for (const value of Object.values(limits)) {
-    if (!Number.isSafeInteger(value) || value < 1) throw new Error("Invalid agent budget")
+    if (value !== undefined && (!Number.isSafeInteger(value) || (value as number) < 1)) throw new Error("Invalid agent budget")
   }
   const mode = input.mode ?? "agent"
   const messages = structuredClone(input.messages)
@@ -55,6 +55,9 @@ export async function* streamAgentTurn(input: AgentRunInput): AsyncGenerator<Age
           if (typeof value === "number" && Number.isFinite(value)) usage[key] = (usage[key] ?? 0) + value
         }
       } else if (event.type === "tool-call") {
+        if (limits.callsPerRound !== undefined && calls.length >= limits.callsPerRound) {
+          throw new Error("Agent reached its tool-call budget. Narrow the request and try again.")
+        }
         const id = `${round}_${event.toolCallId}`
         if (calls.some((call) => call.toolCallId === id)) continue
         if (callsUsed + calls.length >= limits.calls) throw new Error("Agent reached its tool-call budget. Narrow the request and try again.")
@@ -98,12 +101,18 @@ export async function* streamAgentTurn(input: AgentRunInput): AsyncGenerator<Age
           outcome = normalizeOutcome(await tool.execute(call.args, { signal: input.signal, callId: call.toolCallId }))
         } catch (error) {
           input.signal?.throwIfAborted()
+          if (input.fatal?.(error)) throw error
           outcome = { status: "failed", value: { successful: false, error: error instanceof Error ? error.message : "Tool failed" } }
         }
       }
       input.signal?.throwIfAborted()
       let content = typeof outcome.value === "string" ? outcome.value : JSON.stringify(outcome.value) ?? "null"
-      if (content.length > limits.resultChars) content = JSON.stringify({ successful: outcome.status === "completed", truncated: true, data: content.slice(0, limits.resultChars) })
+      if (content.length > limits.resultChars) {
+        const head = Math.floor(limits.resultChars * 0.7)
+        const tail = limits.resultChars - head
+        const clipped = `${content.slice(0, head)}\n…[${content.length - limits.resultChars} chars omitted]…\n${content.slice(content.length - tail)}`
+        content = JSON.stringify({ successful: outcome.status === "completed", truncated: true, data: clipped })
+      }
       contextChars += content.length
       if (contextChars > limits.contextChars) throw new Error("Agent reached its tool-result context budget. Narrow the request and try again.")
       messages.push({ role: "tool", tool_call_id: call.toolCallId, content })

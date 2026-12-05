@@ -1,12 +1,18 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 
+const originalHarnessUrl = process.env.SUPERCODE_TERMINAL_API_URL
+
 mock.module("next/headers", () => ({ headers: async () => new Headers() }))
 mock.module("@super/auth/server", () => ({ auth: { api: { getSession: async () => null } } }))
 mock.module("@/modules/nova/harness/auth", () => ({ ensureHarnessToken: async () => ({ token: "fixture" }) }))
-mock.module("@/modules/nova/harness/client", () => ({ terminalHarnessUrl: () => "http://harness.invalid" }))
+process.env.SUPERCODE_TERMINAL_API_URL = "http://harness.invalid"
 
 const { getBillingInfo } = await import("./billing-service")
-afterEach(() => mock.restore())
+afterEach(() => {
+  mock.restore()
+  if (originalHarnessUrl === undefined) delete process.env.SUPERCODE_TERMINAL_API_URL
+  else process.env.SUPERCODE_TERMINAL_API_URL = originalHarnessUrl
+})
 
 test("billing displays product credits without treating 1000 credits as dollars", async () => {
   spyOn(globalThis, "fetch")

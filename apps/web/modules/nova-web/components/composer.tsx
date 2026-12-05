@@ -53,7 +53,13 @@ import {
 } from "@/modules/nova-web/mention-helpers"
 import {
   BYOK_PROVIDERS,
+  CLAUDE_AGENT_MODELS,
   CLOUD_MODELS,
+  CURSOR_AGENT_MODELS,
+  DEVIN_AGENT_MODELS,
+  DROID_AGENT_MODELS,
+  GEMINI_AGENT_MODELS,
+  OPENCODE_AGENT_MODELS,
   DEFAULT_NOVA_MODEL,
   DEFAULT_NOVA_PROVIDER,
   HARNESS_PROVIDERS,
@@ -175,7 +181,7 @@ export function Composer({
   ].filter((command) => /^\/[a-z-]*$/i.test(value.trim()) && command.name.startsWith(value.trim().toLowerCase()))
   const codex = useCodexCatalog()
   const codexModel = codex.models.find((item) => item.id === model)
-  const effortOptions = provider === "codex" ? CODEX_EFFORT_LABELS.filter((item) => codexModel?.efforts.includes(item.id)) : NOVA_EFFORTS
+  const effortOptions = provider === "local" ? [] : provider === "codex" ? CODEX_EFFORT_LABELS.filter((item) => codexModel?.efforts.includes(item.id)) : NOVA_EFFORTS
   const effortMeta = CODEX_EFFORT_LABELS.find((item) => item.id === effort)!
   const chip = provider === "codex" ? `Codex · ${codexModel?.label ?? model}` : modelChipLabel(provider, model)
 
@@ -700,8 +706,8 @@ export function Composer({
 
         {onModeChange ? <DropdownMenu open={openMenu === "mode"} onOpenChange={(open) => setMenu("mode", open)}>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label={`Conversation mode: ${NOVA_AGENT_MODES.find((item) => item.id === mode)?.label ?? mode}`} disabled={disabled || streaming} className="rounded-lg focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40">
-              <Pill>{NOVA_AGENT_MODES.find((item) => item.id === mode)?.label ?? mode}</Pill>
+            <button type="button" aria-label={`Conversation mode: ${provider === "local" ? "Local CLI default" : NOVA_AGENT_MODES.find((item) => item.id === mode)?.label ?? mode}`} disabled={disabled || streaming || provider === "local"} className="rounded-lg focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40">
+              <Pill>{provider === "local" ? "Local CLI default" : NOVA_AGENT_MODES.find((item) => item.id === mode)?.label ?? mode}</Pill>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={12} className="nova-dropdown dark w-64">
@@ -861,12 +867,26 @@ export function ModelPicker({
   const providerConnections = useProviderConnectionStates()
   const localAgents = useLocalAgentConnection()
   const codexEntries = useMemo(() => codexModelEntries(codex.models), [codex.models])
+  // Codex agent sessions reuse the connected ChatGPT account's model catalog;
+  // the provider id selects the persistent app-server lane instead of the
+  // stateless Codex transport.
+  const agentEntries = useMemo<NovaModelEntry[]>(() => codex.models.map((model) => ({
+    id: model.id,
+    provider: "codex-agent",
+    label: model.label,
+    desc: `Codex agent session · ${model.description}`,
+  })), [codex.models])
+  const claudeEntries = useMemo<NovaModelEntry[]>(() => [...CLAUDE_AGENT_MODELS], [])
+  const acpEntries = useMemo<NovaModelEntry[]>(() => [...GEMINI_AGENT_MODELS, ...OPENCODE_AGENT_MODELS], [])
+  const droidEntries = useMemo<NovaModelEntry[]>(() => [...DROID_AGENT_MODELS], [])
+  const cursorAgentEntries = useMemo<NovaModelEntry[]>(() => [...CURSOR_AGENT_MODELS], [])
+  const devinEntries = useMemo<NovaModelEntry[]>(() => [...DEVIN_AGENT_MODELS], [])
   const dynamicProviders = useMemo(() => Object.entries(providerConnections.states)
     .filter(([id, state]) => Boolean(state?.connected && !HARNESS_PROVIDERS.some((item) => item.id === id)))
     .map(([id, state]) => ({ id: id as HarnessProvider, label: providerConnections.states[id]?.name || PROVIDER_INTEGRATION_BY_ID[id]?.label || id, models: (state?.models ?? []).map((entry) => ({ id: entry.id, provider: id as HarnessProvider, label: entry.label, desc: entry.description ?? "Available through the connected provider" })) })), [providerConnections.states])
   const dynamicModels = useMemo(() => dynamicProviders.flatMap((item) => item.models), [dynamicProviders])
   const codexModel = codex.models.find((item) => item.id === model)
-  const effortOptions = provider === "codex" ? CODEX_EFFORT_LABELS.filter((item) => codexModel?.efforts.includes(item.id)) : NOVA_EFFORTS
+  const effortOptions = provider === "local" ? [] : provider === "codex" ? CODEX_EFFORT_LABELS.filter((item) => codexModel?.efforts.includes(item.id)) : NOVA_EFFORTS
   function changeOpen(nextOpen: boolean) {
     if (controlledOpen === undefined) setInternalOpen(nextOpen)
     onOpenChange?.(nextOpen)
@@ -878,8 +898,14 @@ export function ModelPicker({
     const q = query.trim().toLowerCase()
     let list =
       activeProvider === "all"
-        ? [...codexEntries, ...CLOUD_MODELS, ...BYOK_PROVIDERS.flatMap((p) => modelsForProvider(p.id)), ...dynamicModels]
+        ? [...codexEntries, ...agentEntries, ...claudeEntries, ...acpEntries, ...droidEntries, ...cursorAgentEntries, ...devinEntries, ...CLOUD_MODELS, ...BYOK_PROVIDERS.flatMap((p) => modelsForProvider(p.id)), ...dynamicModels]
         : activeProvider === "codex" ? codexEntries
+        : activeProvider === "codex-agent" ? agentEntries
+        : activeProvider === "claude-code-agent" ? claudeEntries
+        : activeProvider === "gemini-agent" || activeProvider === "opencode-agent" ? acpEntries.filter((entry) => entry.provider === activeProvider)
+        : activeProvider === "droid-agent" ? droidEntries
+        : activeProvider === "cursor-agent" ? cursorAgentEntries
+        : activeProvider === "devin-agent" ? devinEntries
         : activeProvider === "supercode"
           ? CLOUD_MODELS
           : modelsForProvider(activeProvider).length ? modelsForProvider(activeProvider) : dynamicProviders.find((item) => item.id === activeProvider)?.models ?? []
@@ -893,7 +919,7 @@ export function ModelPicker({
       )
     }
     return list
-  }, [activeProvider, query, codexEntries, dynamicModels, dynamicProviders])
+  }, [activeProvider, query, codexEntries, agentEntries, claudeEntries, acpEntries, droidEntries, cursorAgentEntries, devinEntries, dynamicModels, dynamicProviders])
 
   function providerReady(providerId: HarnessProvider) {
     const state = providerConnections.states[providerId]
@@ -941,6 +967,13 @@ export function ModelPicker({
             />
             <ProviderRailItem active={activeProvider === "local"} label="Local agents" onClick={() => setActiveProvider("local")} />
             <ProviderRailItem active={activeProvider === "codex"} label="OpenAI Codex" onClick={() => setActiveProvider("codex")} />
+            <ProviderRailItem active={activeProvider === "codex-agent"} label="Codex Agent" onClick={() => setActiveProvider("codex-agent")} />
+            <ProviderRailItem active={activeProvider === "claude-code-agent"} label="Claude Agent" onClick={() => setActiveProvider("claude-code-agent")} />
+            <ProviderRailItem active={activeProvider === "gemini-agent"} label="Gemini Agent" onClick={() => setActiveProvider("gemini-agent")} />
+            <ProviderRailItem active={activeProvider === "opencode-agent"} label="OpenCode Agent" onClick={() => setActiveProvider("opencode-agent")} />
+            <ProviderRailItem active={activeProvider === "droid-agent"} label="Droid Agent" onClick={() => setActiveProvider("droid-agent")} />
+            <ProviderRailItem active={activeProvider === "cursor-agent"} label="Cursor Agent" onClick={() => setActiveProvider("cursor-agent")} />
+            <ProviderRailItem active={activeProvider === "devin-agent"} label="Devin Agent" onClick={() => setActiveProvider("devin-agent")} />
             {BYOK_PROVIDERS.map((item) => (
               <ProviderRailItem key={item.id} active={activeProvider === item.id} label={item.id === "cursor" && localAgents.agents.some((agent) => agent.id === "cursor-agent") ? "Cursor" : item.label} onClick={() => setActiveProvider(item.id)} />
             ))}
@@ -973,6 +1006,61 @@ export function ModelPicker({
                   : !codexEntries.length ? <p className="px-3 py-3 text-xs text-[#999]">No models available for this account.</p> : null}
                 {activeProvider === "all" ? filtered.filter((entry) => entry.provider === "codex").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "codex" && model === entry.id} onClick={() => pick(entry)} />) : null}
               </> : null}
+              {activeProvider === "codex-agent" || activeProvider === "all" ? (
+                <>
+                  <div className="flex items-center justify-between px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Codex Agent <button type="button" onClick={codex.retry} className="normal-case hover:text-white">Refresh</button></div>
+                  {codex.loading ? <p role="status" className="px-3 py-3 text-xs text-[#999]">Loading account models…</p>
+                    : codex.error ? <p role="alert" className="px-3 py-3 text-xs text-amber-300">{codex.error}</p>
+                    : !codex.connected ? <p className="px-3 py-3 text-xs text-[#999]">Connect Codex in Settings → Models to run agent sessions.</p>
+                    : !agentEntries.length ? <p className="px-3 py-3 text-xs text-[#999]">No models available for this account.</p> : null}
+                  {activeProvider === "all"
+                    ? filtered.filter((entry) => entry.provider === "codex-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "codex-agent" && model === entry.id} onClick={() => pick(entry)} />)
+                    : null}
+                </>
+              ) : null}
+              {activeProvider === "claude-code-agent" || activeProvider === "all" ? (
+                <>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Claude Agent</div>
+                  {!providerConnections.states["claude-code"]?.connected ? (
+                    <p className="px-3 py-2 text-[11px] leading-4 text-[#999]">Connect a Claude setup token or API key in Settings → Models, or set CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY on the server.</p>
+                  ) : null}
+                  {activeProvider === "all"
+                    ? filtered.filter((entry) => entry.provider === "claude-code-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "claude-code-agent" && model === entry.id} onClick={() => pick(entry)} />)
+                    : null}
+                </>
+              ) : null}
+              {(["gemini-agent", "opencode-agent"] as const).map((id) => (activeProvider === id || activeProvider === "all") ? (
+                <div key={id}>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">{id === "gemini-agent" ? "Gemini Agent" : "OpenCode Agent"}</div>
+                  {activeProvider === "all"
+                    ? filtered.filter((entry) => entry.provider === id).map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === id && model === entry.id} onClick={() => pick(entry)} />)
+                    : null}
+                </div>
+              ) : null)}
+              {activeProvider === "droid-agent" || activeProvider === "all" ? (
+                <div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Droid Agent</div>
+                  {activeProvider === "all"
+                    ? filtered.filter((entry) => entry.provider === "droid-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "droid-agent" && model === entry.id} onClick={() => pick(entry)} />)
+                    : null}
+                </div>
+              ) : null}
+              {activeProvider === "cursor-agent" || activeProvider === "all" ? (
+                <div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Cursor Agent</div>
+                  {activeProvider === "all"
+                    ? filtered.filter((entry) => entry.provider === "cursor-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "cursor-agent" && model === entry.id} onClick={() => pick(entry)} />)
+                    : null}
+                </div>
+              ) : null}
+              {activeProvider === "devin-agent" || activeProvider === "all" ? (
+                <div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Devin Agent</div>
+                  {activeProvider === "all"
+                    ? filtered.filter((entry) => entry.provider === "devin-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "devin-agent" && model === entry.id} onClick={() => pick(entry)} />)
+                    : null}
+                </div>
+              ) : null}
               {activeProvider === "cursor" || activeProvider === "opencode" ? (
                 !providerReady(activeProvider) && !(activeProvider === "opencode" && localAgents.client && localAgents.opencode?.models.length) && !(activeProvider === "cursor" && localAgents.agents.some((agent) => agent.id === "cursor-agent")) ? <div className="px-3 py-6 text-center"><p className="text-[12px] text-[#bdbdbd]">Connect and turn on {activeProvider === "cursor" ? "Cursor Cloud Agents" : "OpenCode Go"} first.</p><button type="button" onClick={openProviderSettings} className="mt-3 rounded-md bg-[#2dd4bf] px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-[#5eead4]">Manage providers</button></div> : null
               ) : null}
@@ -1028,7 +1116,7 @@ export function ModelPicker({
                     ))
                   : null}
 
-              {filtered.length === 0 && activeProvider !== "local" && (activeProvider !== "codex" || (codexEntries.length > 0 && !codex.loading && !codex.error)) ? (
+              {filtered.length === 0 && activeProvider !== "local" && (activeProvider !== "codex" && activeProvider !== "codex-agent" || (codexEntries.length + agentEntries.length > 0 && !codex.loading && !codex.error)) ? (
                 <p className="px-3 py-6 text-center text-[12px] text-[#5c5c5c]">No models match</p>
               ) : null}
             </div>
