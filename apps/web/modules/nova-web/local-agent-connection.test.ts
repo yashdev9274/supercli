@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { LocalCodexClient } from "./codex-local"
 import { localAgentConnection, localAgentEnabled, readDesktopLocalAgents, refreshDesktopLocalAgents, setLocalAgentConnection, setLocalAgentEnabled } from "./local-agent-connection"
-import { installNovaClientPlatform } from "@super/nova/client-platform"
+import { installNovaClientPlatform, novaClientPlatform } from "@super/nova/client-platform"
 
 test("local provider and model controls gate execution independently", () => {
   const client = {} as LocalCodexClient
@@ -21,14 +21,15 @@ test("local provider and model controls gate execution independently", () => {
 })
 
 test("desktop discovery rejects SPA HTML and malformed responses with actionable errors", async () => {
-  const html = (async () => new Response("<!doctype html><div id='root'></div>", { headers: { "Content-Type": "text/html" } })) as typeof fetch
+  const html = (async () => new Response("<!doctype html><div id='root'></div>", { headers: { "Content-Type": "text/html" } })) as unknown as typeof fetch
   await expect(readDesktopLocalAgents(html)).rejects.toThrow("local agent service needs a restart")
-  await expect(readDesktopLocalAgents((async () => Response.json({ agents: null })) as typeof fetch)).rejects.toThrow("Invalid local agent discovery response")
-  await expect(readDesktopLocalAgents((async () => new Response("invalid", { headers: { "Content-Type": "application/json" } })) as typeof fetch)).rejects.toThrow("invalid local agent response")
+  await expect(readDesktopLocalAgents((async () => Response.json({ agents: null })) as unknown as typeof fetch)).rejects.toThrow("Invalid local agent discovery response")
+  await expect(readDesktopLocalAgents((async () => new Response("invalid", { headers: { "Content-Type": "application/json" } })) as unknown as typeof fetch)).rejects.toThrow("invalid local agent response")
 })
 
 test("automatic desktop discovery lists Cursor before pairing and refresh bypasses stale companions", async () => {
   const originalFetch = globalThis.fetch
+  const previousPlatform = novaClientPlatform()
   const agents = [{ id: "cursor-agent", label: "Cursor Agent" }]
   installNovaClientPlatform({ connectLocalCodex: async () => ({ port: 43127, code: "fixture" }), workspaceRequest: async () => Response.json({}) })
   globalThis.fetch = (async (url) => {
@@ -47,12 +48,13 @@ test("automatic desktop discovery lists Cursor before pairing and refresh bypass
   } finally {
     globalThis.fetch = originalFetch
     setLocalAgentConnection(null)
-    installNovaClientPlatform({ workspaceRequest: async () => Response.json({}) })
+    installNovaClientPlatform(previousPlatform)
   }
 })
 
 test("desktop Cursor enables and answers without invoking the Codex folder picker", async () => {
   const originalFetch = globalThis.fetch
+  const previousPlatform = novaClientPlatform()
   let turns = 0
   installNovaClientPlatform({
     connectLocalCodex: async () => { throw new Error("Folder picker must not open") },
@@ -63,7 +65,7 @@ test("desktop Cursor enables and answers without invoking the Codex folder picke
       return new Response('{"type":"text","content":"Hello from Cursor"}\n{"type":"finish","reason":"completed"}\n', { headers: { "Content-Type": "application/x-ndjson" } })
     },
   })
-  globalThis.fetch = (async () => Response.json({ agents: [{ id: "cursor-agent", label: "Cursor Agent" }] })) as typeof fetch
+  globalThis.fetch = (async () => Response.json({ agents: [{ id: "cursor-agent", label: "Cursor Agent" }] })) as unknown as typeof fetch
   try {
     setLocalAgentConnection(null)
     await refreshDesktopLocalAgents()
@@ -78,6 +80,12 @@ test("desktop Cursor enables and answers without invoking the Codex folder picke
   } finally {
     globalThis.fetch = originalFetch
     setLocalAgentConnection(null)
-    installNovaClientPlatform({ workspaceRequest: async () => Response.json({}) })
+    installNovaClientPlatform(previousPlatform)
   }
+})
+
+test("web companion rejects workspace selection instead of running in its startup folder", async () => {
+  const { LocalCodexClient } = await import("./codex-local")
+  const client = new LocalCodexClient(43127, "http://localhost:3000")
+  await expect(client.agentTurn("claude-code", "Inspect project", new AbortController().signal, "selected-workspace").next()).rejects.toThrow("cannot select this workspace")
 })

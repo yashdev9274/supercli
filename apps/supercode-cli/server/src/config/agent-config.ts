@@ -1,13 +1,13 @@
 import { z } from "zod"
 import { ToolLoopAgent, stepCountIs, tool } from "ai"
 import type { LanguageModel } from "ai"
-import { writeFileTool } from "../tools/definitions/write-file"
-import { runCommandTool } from "../tools/definitions/run-command"
-import { firecrawlSearchTool } from "../tools/definitions/firecrawl-search"
-import { firecrawlScrapeTool } from "../tools/definitions/firecrawl-scrape"
-import { firecrawlMapTool } from "../tools/definitions/firecrawl-map"
-import { exaSearchTool } from "../tools/definitions/exa-search"
-import { exaFetchTool } from "../tools/definitions/exa-fetch"
+import { writeFileTool } from "../agents/tools/write_file"
+import { runCommandTool } from "../agents/tools/run_command"
+import { firecrawlSearchTool } from "../agents/tools/firecrawl_search"
+import { firecrawlScrapeTool } from "../agents/tools/firecrawl_scrape"
+import { firecrawlMapTool } from "../agents/tools/firecrawl_map"
+import { exaSearchTool } from "../agents/tools/exa_search"
+import { exaFetchTool } from "../agents/tools/exa_fetch"
 
 const agentInstructions = `You are a full-stack coding agent that creates complete, production-ready applications.
 

@@ -15,8 +15,9 @@ const bindingOf = (workspace: Workspace): DesktopBinding => ({ workspaceId: work
 export function createDesktopWorkspaces(options: DesktopApiOptions & { home?: string } = {}) {
   const roots = new Set<string>()
   const edits = new Map<string, { sessionId: string; workspaceId: string; preview: DesktopEditPreview }>()
-  const publications = new Map<string, { sessionId: string; expiresAt: string }>()
+  const publications = new Map<string, { sessionId: string; workspaceId?: string; expiresAt: string }>()
   const patches = new Map<string, { sessionId: string; workspaceId: string; hash: string; expiresAt: string; token: string }>()
+  const reverts = new Map<string, { sessionId: string; workspaceId: string; hash: string; expiresAt: string; token: string }>()
   async function patchToken() {
     const token = (await (options.readToken ?? desktopAuth.token)())?.access_token
     if (!token) throw new Error("Sign in before reviewing local changes")
@@ -50,25 +51,95 @@ export function createDesktopWorkspaces(options: DesktopApiOptions & { home?: st
     if (!workspace) throw new Error("This thread has no local workspace")
     return workspace
   }
+  /**
+   * Agent-facing workspace resolution: the session's bound workspace by
+   * default, or an extra worktree the agent created for this session
+   * (threadId `${sessionId}-*`, same granted project).
+   */
+  async function agentWorkspace(sessionId: string, workspaceId?: string) {
+    const primary = await requiredWorkspace(sessionId)
+    if (!workspaceId || workspaceId === primary.id) return primary
+    desktopIdSchema.parse(workspaceId)
+    const candidate = await engine().get(workspaceId)
+    if (candidate.projectId !== primary.projectId || !candidate.threadId.startsWith(sessionId + "-")) throw new Error("Workspace does not belong to this thread")
+    return candidate
+  }
   return {
-    clear() { roots.clear(); edits.clear(); publications.clear(); patches.clear() },
+    clear() { roots.clear(); edits.clear(); publications.clear(); patches.clear(); reverts.clear() },
     access: requiredWorkspace,
-    async agentFiles(sessionId: string, workspaceId: string) {
-      const workspace = await requiredWorkspace(sessionId)
-      if (workspace.id !== workspaceId) throw new Error("Workspace identity changed")
+    async agentWorkspace(sessionId: string, workspaceId?: string) {
+      return agentWorkspace(sessionId, workspaceId)
+    },
+    async agentFiles(sessionId: string, workspaceId?: string) {
+      const workspace = await agentWorkspace(sessionId, workspaceId)
       return engine().files(workspace.id)
     },
-    async agentRead(sessionId: string, workspaceId: string, path: string) {
+    async agentRead(sessionId: string, workspaceId: string | undefined, path: string) {
       desktopFilePathSchema.parse(path)
-      const workspace = await requiredWorkspace(sessionId)
-      if (workspace.id !== workspaceId) throw new Error("Workspace identity changed")
+      const workspace = await agentWorkspace(sessionId, workspaceId)
       const text = await engine().read(workspace.id, path)
       return text
     },
-    async previewPatch(value: { sessionId: string; changes: unknown }) {
+    async agentStatus(sessionId: string, workspaceId?: string) {
+      const workspace = await agentWorkspace(sessionId, workspaceId)
+      const git = engine()
+      const { paths: _paths, ...status } = await git.inspect(workspace.id, 4000)
+      return {
+        workspaceId: workspace.id, projectId: workspace.projectId, path: workspace.path,
+        mode: workspace.mode, branch: workspace.branch, threadId: workspace.threadId,
+        head: status.head, files: status.files,
+        diff: status.diff.slice(0, 100_000), diffTruncated: status.diff.length > 100_000,
+        pendingPatch: await git.pendingPatch(workspace.id),
+      }
+    },
+    async agentNewWorktree(sessionId: string, value: { branch?: string; name?: string }) {
+      const binding = await remoteBinding(sessionId)
+      if (!binding) throw new Error("This thread has no local workspace")
+      await localWorkspace(sessionId)
+      const git = engine()
+      const project = (await git.listProjects()).find((entry) => entry.id === binding.projectId && roots.has(entry.path))
+      if (!project?.isGit) throw new Error("This thread's project is not a granted Git repository")
+      const branches = await git.branches(project.id)
+      const sourceRef = branches.find((branch) => branch.current)?.ref ?? branches.find((branch) => !branch.remote)?.ref ?? branches[0]?.ref
+      if (!sourceRef) throw new Error("Project has no branch to base a worktree on")
+      const slug = (value.name ?? "agent").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "agent"
+      const suffix = randomUUID().slice(0, 8)
+      const workspace = await git.create({
+        projectId: project.id, threadId: `${sessionId}-${suffix}`, mode: "worktree",
+        sourceRef, newBranch: value.branch ?? `nova/${slug}-${suffix}`,
+      })
+      return { workspaceId: workspace.id, path: workspace.path, branch: workspace.branch, threadId: workspace.threadId }
+    },
+    async agentCheckpoints(sessionId: string, workspaceId?: string) {
+      const workspace = await agentWorkspace(sessionId, workspaceId)
+      return engine().checkpoints(workspace.id)
+    },
+    async agentCheckpoint(sessionId: string, workspaceId?: string) {
+      const workspace = await agentWorkspace(sessionId, workspaceId)
+      return engine().checkpoint(workspace.id)
+    },
+    async agentPreviewRevert(value: { sessionId: string; workspaceId?: string; checkpointSha: string }) {
+      const token = await patchToken()
+      const workspace = await agentWorkspace(value.sessionId, value.workspaceId)
+      for (const [id, preview] of reverts) if (Date.parse(preview.expiresAt) <= Date.now()) reverts.delete(id)
+      if (reverts.size >= 50) throw new Error("Too many revert previews")
+      const preview = await engine().previewRevert(workspace.id, value.checkpointSha)
+      if (await patchToken() !== token) throw new Error("Account changed; review the revert again")
+      reverts.set(preview.id, { sessionId: value.sessionId, workspaceId: workspace.id, hash: preview.hash, expiresAt: preview.expiresAt, token })
+      return preview
+    },
+    async agentRevert(sessionId: string, previewId: string) {
+      const stored = reverts.get(previewId)
+      if (!stored || stored.sessionId !== sessionId || Date.parse(stored.expiresAt) <= Date.now() || stored.token !== await patchToken()) throw new Error("Revert preview expired or belongs to another thread or account")
+      const workspace = await agentWorkspace(sessionId, stored.workspaceId)
+      if (workspace.id !== stored.workspaceId) throw new Error("Workspace identity changed")
+      reverts.delete(previewId)
+      return engine().revert(workspace.id, previewId, stored.hash)
+    },
+    async previewPatch(value: { sessionId: string; workspaceId?: string; changes: unknown }) {
       const changes = workspacePatchChangesSchema.parse(value.changes)
       const token = await patchToken()
-      const workspace = await requiredWorkspace(value.sessionId)
+      const workspace = await agentWorkspace(value.sessionId, value.workspaceId)
       for (const [id, preview] of patches) if (Date.parse(preview.expiresAt) <= Date.now()) patches.delete(id)
       if (patches.size >= 50) throw new Error("Too many patch previews")
       const preview = await engine().previewPatch(workspace.id, changes)
@@ -77,8 +148,8 @@ export function createDesktopWorkspaces(options: DesktopApiOptions & { home?: st
       return preview
     },
     async applyPatch(sessionId: string, previewId: string) {
-      const workspace = await requiredWorkspace(sessionId)
       const preview = patches.get(previewId)
+      const workspace = await agentWorkspace(sessionId, preview?.workspaceId)
       if (!preview || preview.sessionId !== sessionId || preview.workspaceId !== workspace.id || Date.parse(preview.expiresAt) <= Date.now() || preview.token !== await patchToken()) throw new Error("Patch preview expired or belongs to another thread or account")
       patches.delete(previewId)
       return engine().applyPatch(workspace.id, previewId, preview.hash)
@@ -88,18 +159,20 @@ export function createDesktopWorkspaces(options: DesktopApiOptions & { home?: st
       return engine().acknowledgePatch(workspace.id, previewId)
     },
     async previewPublish(value: unknown) {
+      const raw = value as Record<string, unknown>
+      const workspaceId = typeof raw.workspaceId === "string" ? raw.workspaceId : undefined
       const { sessionId, ...input } = desktopPublishInputSchema.parse(value)
-      const workspace = await requiredWorkspace(sessionId)
+      const workspace = await agentWorkspace(sessionId, workspaceId)
       for (const [id, preview] of publications) if (Date.parse(preview.expiresAt) <= Date.now()) publications.delete(id)
       if (publications.size >= 50) throw new Error("Too many publication previews")
       const preview = await engine().preview({ ...input, workspaceId: workspace.id })
       if (preview.diff.length > 100_000) throw new Error("Publication preview exceeds 100,000 characters; select fewer files")
-      publications.set(preview.id, { sessionId, expiresAt: preview.expiresAt })
+      publications.set(preview.id, { sessionId, workspaceId: workspace.id, expiresAt: preview.expiresAt })
       return preview
     },
     async publish(sessionId: string, previewId: string) {
-      await requiredWorkspace(sessionId)
       const preview = publications.get(previewId)
+      await agentWorkspace(sessionId, preview?.workspaceId)
       if (!preview || preview.sessionId !== sessionId || Date.parse(preview.expiresAt) <= Date.now()) throw new Error("Publication preview expired or belongs to another thread")
       // A failed/uncertain publication is never automatically retried.
       publications.delete(previewId)
@@ -110,6 +183,7 @@ export function createDesktopWorkspaces(options: DesktopApiOptions & { home?: st
       roots.delete(project.path)
       edits.clear()
       patches.clear()
+      reverts.clear()
       return true
     },
     async branches(projectId: string) {

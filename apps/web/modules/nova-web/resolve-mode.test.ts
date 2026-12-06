@@ -95,3 +95,16 @@ test("explicit lock wins", () => {
   expect(result.mode).toBe("chat")
   expect(result.auto).toBe(false)
 })
+
+for (const message of [
+  "improve the file explorers ui as well",
+  "polish the sidebar",
+  "optimize the file explorer",
+  "redesign the settings page",
+  "Can you improve this component?",
+]) {
+  test(`follow-up implementation overrides inherited chat: ${message}`, () => {
+    expect(resolveNovaTurnMode({ message, explicitMode: "chat", hasProject: true }).mode).toBe("agent")
+    expect(resolveNovaTurnMode({ message, explicitMode: "plan", lockExplicit: true }).mode).toBe("plan")
+  })
+}

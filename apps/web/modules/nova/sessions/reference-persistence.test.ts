@@ -28,6 +28,10 @@ const db = {
     },
     findFirst: async () => duplicate ? { ...messageData, agentSession: { nextSequence: sequence, activeRunId: "run_1" } } : null,
     findMany: async () => messageData ? [messageData] : [],
+    update: async ({ data }: { data: Record<string, unknown> }) => {
+      messageData = { ...messageData, ...data }
+      return messageData
+    },
   },
   agentRun: { create: async () => ({ id: "run_1" }) },
   agentActivity: {
@@ -37,11 +41,15 @@ const db = {
     },
     findMany: async () => activityData ? [activityData] : [],
   },
+  $queryRaw: async () => [],
   $transaction: async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
 }
 mock.module("@super/db", () => ({ default: db }))
 mock.module("@/modules/integrations/lib/org", () => ({ ensureUserOrganization: async () => "org_1" }))
-const { postSessionMessage, syncAgentSession } = await import("./service")
+// Other session tests mock "./service" process-wide; the query suffix bypasses
+// that leaked mock so this file exercises the real module against its own db.
+const serviceSpecifier = "./service?real"
+const { postSessionMessage, syncAgentSession } = await import(serviceSpecifier)
 
 test("reference chips are persisted, hydrated on sync, and retained for duplicate message IDs", async () => {
   const posted = await postSessionMessage({ userId: "user_1", sessionId: "session_1", content: "Explain this file", clientMessageId: "client_1", surface: "web", references: [reference] })

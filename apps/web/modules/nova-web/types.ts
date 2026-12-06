@@ -39,9 +39,11 @@ export type HarnessQuestion = { question: string; header?: string; options?: Har
 export type HarnessInteractionData = {
   invocationId: string
   kind: "question" | "approval"
-  payload: { toolName: string; args: { questions?: HarnessQuestion[] } }
+  payload: { toolName: string; args: { questions?: HarnessQuestion[] } & Record<string, unknown> }
   expiresAt: string
   decision?: string
+  /** "agent-session" marks provider-lane interactions that resume in place. */
+  lane?: string
 }
 
 export type NovaUser = {

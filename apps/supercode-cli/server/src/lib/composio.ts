@@ -9,6 +9,12 @@ const WRITE_TOOL_PATTERN =
 export class ServerComposioService {
   constructor(private client?: Composio) {}
 
+  // listTools fans out to connectedAccounts + up to 1000 tool schemas per
+  // toolkit on every Nova turn. The catalog only changes on connect/disconnect,
+  // so cache it briefly per user and invalidate on those mutations.
+  private toolsCache = new Map<string, { at: number; tools: Awaited<ReturnType<ServerComposioService["listToolsUncached"]>> }>()
+  private static readonly TOOLS_TTL_MS = 60_000
+
   private get composio(): Composio {
     if (this.client) return this.client
     const apiKey = process.env.COMPOSIO_API_KEY?.trim()
@@ -88,12 +94,15 @@ export class ServerComposioService {
     })).id
     const connection = await this.composio.connectedAccounts.link(userId, configId, { callbackUrl })
     if (!connection.redirectUrl) throw new Error("Composio did not return an authorization URL")
+    this.invalidateTools(userId)
     return { connectedAccountId: connection.id, redirectUrl: connection.redirectUrl }
   }
 
   async verifyConnection(userId: string, slug: string, connectedAccountId: string) {
     const accounts = await this.activeAccounts(userId)
-    return accounts.some((account) => account.id === connectedAccountId && account.toolkit.slug === slug)
+    const valid = accounts.some((account) => account.id === connectedAccountId && account.toolkit.slug === slug)
+    if (valid) this.invalidateTools(userId)
+    return valid
   }
 
   async disconnect(userId: string, connectedAccountId: string) {
@@ -102,9 +111,23 @@ export class ServerComposioService {
       throw Object.assign(new Error("Connected account not found"), { statusCode: 404 })
     }
     await this.composio.connectedAccounts.delete(connectedAccountId)
+    this.invalidateTools(userId)
   }
 
   async listTools(userId: string) {
+    const hit = this.toolsCache.get(userId)
+    if (hit && Date.now() - hit.at < ServerComposioService.TOOLS_TTL_MS) return hit.tools
+    const tools = await this.listToolsUncached(userId)
+    if (this.toolsCache.size > 10_000) this.toolsCache.clear()
+    this.toolsCache.set(userId, { at: Date.now(), tools })
+    return tools
+  }
+
+  private invalidateTools(userId: string) {
+    this.toolsCache.delete(userId)
+  }
+
+  private async listToolsUncached(userId: string) {
     const accounts = await this.activeAccounts(userId)
     const toolkits = [...new Set(accounts.map((account) => account.toolkit.slug))]
     if (toolkits.length === 0) return []

@@ -99,9 +99,9 @@ for (const mode of ["chat", "plan", "agent"]) {
   test(`search tool executes and feeds sources back in ${mode} without connected apps`, async () => {
     let round = 0
     const chatTransport: ChatTransport = async function* (input) {
-      expect(input.tools?.some((tool) => tool.function.name === "nova_web_search")).toBe(true)
+      expect(input.tools?.some((tool) => tool.function.name === "exa_search")).toBe(true)
       if (round++ === 0) {
-        yield { type: "tool-call", toolName: "nova_web_search", toolCallId: "search", args: { query: "context.dev" } }
+        yield { type: "tool-call", toolName: "exa_search", toolCallId: "search", args: { query: "context.dev" } }
         yield { type: "finish", reason: "tool_calls" }
       } else {
         expect(input.messages.some((message) => message.role === "tool" && String(message.content).includes(hit.url))).toBe(true)

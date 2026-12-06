@@ -27,11 +27,16 @@ export function isOpenAICompatibleIntegration(id: IntegrationId): id is OpenAICo
 export type HarnessIntegrationId = Exclude<IntegrationId, "claude-code" | "github-copilot" | "supergrok">
 export type CapabilityStatus = "contract-tested" | "implemented-unverified" | "unsupported" | "unknown" | "not-applicable"
 export type IntegrationCapabilities = Record<"streaming" | "tools" | "reasoning" | "images" | "structuredOutput" | "cancellation" | "continuation" | "parallelCalls" | "usage", CapabilityStatus>
+/** Lane B (agent-session) transport: the provider runs a persistent agent session Nova mediates. */
+export type AgentTransport = "codex-app-server" | "claude-stream-json" | "acp" | "remote-job" | "unimplemented"
+export type AgentCapabilities = Record<"sessions" | "approvals" | "worktrees" | "mcpGateway", CapabilityStatus>
 export type IntegrationDefinition = {
   id: IntegrationId
   kind: "model" | "agent" | "unverified"
   credential: "subscription" | "provider-key" | "managed"
   webTransport: "codex-native" | "generic-text" | "remote-job" | "cli-proxy" | "unimplemented"
+  agentTransport?: AgentTransport
+  agentCapabilities?: AgentCapabilities
   eveAdapter: "codex-contract-tested" | "openai-compatible-contract-tested" | "anthropic-contract-tested" | "missing"
   eveCapabilities?: IntegrationCapabilities
   capabilities: IntegrationCapabilities
@@ -54,17 +59,37 @@ const GENERIC_WEB_CAPABILITIES: IntegrationCapabilities = {
 export const INTEGRATIONS: readonly IntegrationDefinition[] = INTEGRATION_IDS.map((id): IntegrationDefinition => {
   if (id === "codex") return {
     id, kind: "model", credential: "subscription", webTransport: "codex-native", eveAdapter: "codex-contract-tested",
+    agentTransport: "codex-app-server",
+    agentCapabilities: { sessions: "implemented-unverified", approvals: "implemented-unverified", worktrees: "implemented-unverified", mcpGateway: "implemented-unverified" },
     capabilities: { ...UNKNOWN_CAPABILITIES, streaming: "contract-tested", tools: "contract-tested", reasoning: "contract-tested", images: "unsupported", structuredOutput: "unsupported", cancellation: "contract-tested", continuation: "contract-tested", parallelCalls: "unsupported", usage: "implemented-unverified" },
     evidence: ["packages/codex-runtime/runtime.ts", "apps/nova-agent/tests/codex-model.test.ts", "apps/nova-agent/tests/fixtures/codex/evals/codex.eval.ts"],
     limitation: "Offline protocol and saved-history contracts only; live account, process-restart recovery and deployment remain unverified",
   }
   if (id === "cursor") return {
     id, kind: "agent", credential: "provider-key", webTransport: "remote-job", eveAdapter: "missing",
+    agentTransport: "remote-job",
+    agentCapabilities: { sessions: "implemented-unverified", approvals: "unsupported", worktrees: "unsupported", mcpGateway: "unsupported" },
     capabilities: { ...UNKNOWN_CAPABILITIES, streaming: "implemented-unverified", tools: "not-applicable", cancellation: "unsupported", continuation: "unsupported", parallelCalls: "not-applicable" },
     evidence: ["apps/web/modules/nova/provider-credentials/runtime.ts"],
     limitation: "Creates and streams an external agent run; lacks durable job identity, resume and remote cancellation. Its tool activity must not be executed by Eve",
   }
-  if (["claude-code", "github-copilot", "supergrok"].includes(id)) return {
+  if (id === "claude-code") return {
+    id, kind: "agent", credential: "provider-key", webTransport: "unimplemented", eveAdapter: "missing",
+    agentTransport: "claude-stream-json",
+    agentCapabilities: { sessions: "implemented-unverified", approvals: "implemented-unverified", worktrees: "unsupported", mcpGateway: "implemented-unverified" },
+    capabilities: { ...UNKNOWN_CAPABILITIES },
+    evidence: ["apps/web/modules/nova/providers/sessions/claude-session.ts", "apps/web/modules/nova/providers/agent-turn.ts"],
+    limitation: "Persistent `claude` stream-json sessions with vault/env credentials and gateway MCP; live account verification pending (setup token or ANTHROPIC_API_KEY required)",
+  }
+  if (id === "opencode") return {
+    id, kind: "agent", credential: "provider-key", webTransport: "unimplemented", eveAdapter: "missing",
+    agentTransport: "acp",
+    agentCapabilities: { sessions: "implemented-unverified", approvals: "implemented-unverified", worktrees: "unsupported", mcpGateway: "implemented-unverified" },
+    capabilities: { ...UNKNOWN_CAPABILITIES },
+    evidence: ["apps/web/modules/nova/providers/sessions/acp-session.ts", "apps/web/modules/nova/providers/agent-turn.ts"],
+    limitation: "Persistent `opencode acp` sessions (handshake + session/new live-verified); gateway MCP via stdio bridge; live prompt verification pending opencode auth",
+  }
+  if (["github-copilot", "supergrok"].includes(id)) return {
     id, kind: "unverified", credential: "subscription", webTransport: "unimplemented", eveAdapter: "missing", capabilities: { ...UNKNOWN_CAPABILITIES },
     evidence: ["apps/web/modules/nova-web/provider-integrations.ts", "apps/web/modules/nova-web/components/provider-connections.tsx"],
     limitation: "Listed subscription integration; no verified executable model or autonomous-agent transport in the audited web path",

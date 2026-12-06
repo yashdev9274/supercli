@@ -2,7 +2,7 @@ import { readResponsesSSE } from "./sse"
 import { ResponsesAccumulator, type CompletedResponse, type ResponseItem } from "./responses"
 import type { ChatTransport } from "./contracts"
 import { codexAccountId, createCodexCredentials, type CodexCredentialContext } from "./credentials"
-import { parseCodexModels, validateCodexSelection } from "./models"
+import { parseCodexModels, validateCodexSelection, type CodexModel } from "./models"
 import { boundedJson, CodexError, refreshCodexTokens } from "./provider"
 import { inferenceDeadline } from "./deadline"
 
@@ -10,11 +10,18 @@ const BASE = "https://chatgpt.com/backend-api/codex"
 // The upstream catalog is client-version scoped. Keep this aligned with the
 // supported Codex release; an outdated version can receive an empty catalog.
 const CLIENT_VERSION = "0.164.0"
+// The /models catalog is fetched on every turn before streaming starts. It is
+// account-scoped and changes rarely, so cache it per credential version — a
+// reconnect rotates the version and naturally invalidates the entry.
+const CATALOG_TTL_MS = 10 * 60_000
+const catalogCache = new Map<string, { at: number; models: CodexModel[] }>()
 
 export type NativeCodexInput = {
   items: ResponseItem[]
   instructions: string
   tools?: import("./contracts").HarnessChatTool[]
+  /** The caller must enforce tool permissions and execution ordering. */
+  parallelToolCalls?: boolean
   toolChoice?: "auto" | "none" | "required" | { type: "function"; name: string }
   signal?: AbortSignal
 }
@@ -63,10 +70,25 @@ export function createCodexRuntime(context: CodexCredentialContext, fetcher: typ
     throw new CodexError("Reconnect Codex in Settings → Models.", 401)
   }
   async function catalog(signal?: AbortSignal) {
+    // Tests inject a custom fetcher; only the production fetch path shares the
+    // cross-request cache.
+    const cacheKey = fetcher === fetch
+      ? `${context.owner.organizationId}:${context.owner.userId}:${context.owner.membershipId}:${(await credentials.read(signal)).version}`
+      : null
+    if (cacheKey) {
+      const hit = catalogCache.get(cacheKey)
+      if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return hit.models
+    }
     const deadline = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(20_000)])
     const response = await request("/models", undefined, deadline)
-    try { return parseCodexModels(await boundedJson(response, 2_097_152)) }
-    catch { throw new CodexError("Codex returned an invalid model catalog. Please retry.") }
+    try {
+      const models = parseCodexModels(await boundedJson(response, 2_097_152))
+      if (cacheKey) {
+        if (catalogCache.size > 1_000) catalogCache.clear()
+        catalogCache.set(cacheKey, { at: Date.now(), models })
+      }
+      return models
+    } catch { throw new CodexError("Codex returned an invalid model catalog. Please retry.") }
   }
   async function prepareNative(model: string | undefined, effort?: string, signal?: AbortSignal): Promise<NativeCodexTransport> {
     let entry
@@ -85,7 +107,7 @@ export function createCodexRuntime(context: CodexCredentialContext, fetcher: typ
       const body = {
         model: entry.id, store: false, stream: true,
         instructions: input.instructions,
-        input: input.items, tools, tool_choice: input.toolChoice ?? "auto", parallel_tool_calls: false,
+        input: input.items, tools, tool_choice: input.toolChoice ?? "auto", parallel_tool_calls: input.parallelToolCalls ?? false,
         include: ["reasoning.encrypted_content"],
         ...(selectedEffort ? { reasoning: { effort: selectedEffort, summary: "auto" } } : {}),
       }
@@ -155,6 +177,7 @@ export function createCodexRuntime(context: CodexCredentialContext, fetcher: typ
         items,
         instructions: input.messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n"),
         tools: input.tools,
+        parallelToolCalls: true,
         signal: input.signal,
       })
       try {

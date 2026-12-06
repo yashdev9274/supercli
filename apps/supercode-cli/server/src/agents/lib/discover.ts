@@ -215,12 +215,10 @@ export async function loadInstructions(
 ): Promise<string | undefined> {
   if (!name) return undefined
 
-  // Prefer subagent instructions.md, then root, then legacy .txt prompts
+  // Prefer subagent instructions.md, then root instructions.md
   const candidates = [
     path.join(SUBAGENTS_DIR, name, "instructions.md"),
     path.join(AGENTS_ROOT, "instructions.md"),
-    // legacy fallback under src/agent/prompts
-    path.join(AGENTS_ROOT, "..", "agent", "prompts", `${name}.txt`),
   ]
 
   // Root build agent uses root instructions when name is "build"
@@ -244,7 +242,6 @@ export function loadInstructionsSync(name: string | undefined): string | undefin
   const candidates = [
     path.join(SUBAGENTS_DIR, name, "instructions.md"),
     path.join(AGENTS_ROOT, "instructions.md"),
-    path.join(AGENTS_ROOT, "..", "agent", "prompts", `${name}.txt`),
   ]
   if (name === "build") {
     candidates.unshift(path.join(AGENTS_ROOT, "instructions.md"))

@@ -115,3 +115,39 @@ test("rejects HTML, truncated SSE, empty bodies and JSON errors without exposing
     expect((failure as Error).message).not.toContain("private upstream details")
   }
 })
+
+test("harness Codex batches independent reads and preserves every continuation result", async () => {
+  const bodies: any[] = []
+  const calls = Array.from({ length: 4 }, (_, i) => ({
+    type: "function_call", id: `item-${i}`, call_id: `call-${i}`, name: "read_file", arguments: JSON.stringify({ path: `file-${i}` }),
+  }))
+  const fetcher = (async (url, init) => {
+    if (String(url).includes("/models?")) return Response.json({ models: [{ slug: "account-model", display_name: "Account Model" }] })
+    bodies.push(JSON.parse(String(init?.body)))
+    return Response.json(bodies.length === 1 ? { status: "completed", output: calls } : completion)
+  }) as typeof fetch
+  const transport = await createCodexRuntime(context(), fetcher).prepare("account-model")
+  const messages: Parameters<typeof transport>[0]["messages"] = [{ role: "user", content: "Read four files" }]
+  const input = { token: "fixture", provider: "codex", model: "account-model", messages }
+  const events = []
+  for await (const event of transport(input)) events.push(event)
+  expect(events.filter(event => event.type === "tool-call")).toHaveLength(4)
+  messages.push({ role: "assistant", content: "" })
+  for (let i = 0; i < 4; i++) messages.push({ role: "tool", tool_call_id: `0_call-${i}`, content: `evidence-${i}` })
+  for await (const event of transport(input)) void event
+  expect(bodies).toHaveLength(2)
+  expect(bodies.every(body => body.parallel_tool_calls === true)).toBe(true)
+  expect(bodies[1].input.filter((item: any) => item.type === "function_call_output")).toEqual(
+    calls.map((call, i) => ({ type: "function_call_output", call_id: call.call_id, output: `evidence-${i}` })),
+  )
+})
+
+test("native callers retain serial tool selection unless they opt into batching", async () => {
+  const fetcher = (async (url, init) => {
+    if (String(url).includes("/models?")) return Response.json({ models: [{ slug: "account-model", display_name: "Account Model" }] })
+    expect(JSON.parse(String(init?.body)).parallel_tool_calls).toBe(false)
+    return Response.json(completion)
+  }) as typeof fetch
+  const transport = await createCodexRuntime(context(), fetcher).prepareNative("account-model")
+  for await (const event of transport({ items: [{ role: "user", content: "Hi" }], instructions: "" })) void event
+})

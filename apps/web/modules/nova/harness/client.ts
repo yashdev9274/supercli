@@ -161,6 +161,7 @@ export async function* streamHarnessChat(input: {
   const decoder = new TextDecoder()
   let buffer = ""
 
+  try {
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
@@ -173,10 +174,15 @@ export async function* streamHarnessChat(input: {
     }
   }
 
+  buffer += decoder.decode()
   const tail = buffer.trim()
   if (tail) {
     const event = parseEvent(tail)
     if (event) yield event
+  }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 }
 

@@ -18,9 +18,9 @@ describe("Models settings", () => {
   test("has documented configuration and models for every provider", () => {
     for (const provider of HARNESS_PROVIDERS) {
       expect(PROVIDER_CONFIGURATION[provider.id].description.length).toBeGreaterThan(0)
-      if (provider.id === "codex") {
+      if (provider.id === "codex" || provider.id === "codex-agent") {
         expect(PROVIDER_CONFIGURATION[provider.id].credential).toBe("ChatGPT subscription")
-        expect(BYOK_PROVIDERS.some((entry) => entry.id === "codex")).toBe(false)
+        expect(BYOK_PROVIDERS.some((entry) => entry.id === provider.id)).toBe(false)
         expect(modelsForProvider(provider.id)).toEqual([])
       } else {
         expect(PROVIDER_CONFIGURATION[provider.id].credential).toMatch(/^[A-Z_]+$/)

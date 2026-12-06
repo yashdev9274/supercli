@@ -12,6 +12,7 @@
     ]
   },
   "permissions": [
+    "core:window:allow-start-dragging",
     "allow-choose-folder",
     "allow-open-external",
     "allow-capture-screen",

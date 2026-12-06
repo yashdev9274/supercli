@@ -6,6 +6,19 @@ import { loadInstructions } from "../agents/lib/discover"
 import { createBridgeModel, type Rpc } from "./model"
 import type { BridgeStart } from "./protocol"
 
+const TOOL_RESULT_CHARS = 48_000
+const TOOL_RESULT_CONTEXT_CHARS = 512_000
+
+/** Keep the head and tail of oversized results — failures and conclusions
+ * usually live at the end, while the head carries the requested structure. */
+function truncateToolResult(content: string): string {
+  if (content.length <= TOOL_RESULT_CHARS) return content
+  const head = Math.floor(TOOL_RESULT_CHARS * 0.7)
+  const tail = TOOL_RESULT_CHARS - head
+  const omitted = content.length - head - tail
+  return `${content.slice(0, head)}\n…[${omitted} chars omitted]…\n${content.slice(content.length - tail)}`
+}
+
 export async function runBridgeTurn(input: BridgeStart, rpc: Rpc, emit: (event: Record<string, unknown>) => void, signal: AbortSignal): Promise<void> {
   const policy = responsePolicy(input.messages.findLast((message) => message.role === "user")?.content ?? "", input.mode)
   const id = input.mode === "agent" ? "build" : "plan"
@@ -36,9 +49,9 @@ export async function runBridgeTurn(input: BridgeStart, rpc: Rpc, emit: (event: 
         const value = await rpc("tool", { toolName: schema.name, args, toolCallId: context.toolCallId })
         signal.throwIfAborted()
         let content = typeof value === "string" ? value : JSON.stringify(value) ?? "null"
-        if (content.length > 24_000) content = JSON.stringify({ success: true, truncated: true, data: content.slice(0, 24_000) })
+        if (content.length > TOOL_RESULT_CHARS) content = JSON.stringify({ success: true, truncated: true, data: truncateToolResult(content) })
         resultChars += content.length
-        if (resultChars > 192_000) throw new Error("Agent reached its tool-result context budget")
+        if (resultChars > TOOL_RESULT_CONTEXT_CHARS) throw new Error("Agent reached its tool-result context budget")
         return content
       },
     }
@@ -68,7 +81,7 @@ export async function runBridgeTurn(input: BridgeStart, rpc: Rpc, emit: (event: 
   })
   signal.throwIfAborted()
   if (result.error) throw new Error(result.error)
-  if (!result.text.trim()) throw new Error("Harness returned an empty response")
   if (result.finishReason === "tool-calls") throw new Error("Agent reached its tool-step budget")
+  if (!result.text.trim()) throw new Error("Harness returned an empty response")
   emit({ type: "finish", reason: result.finishReason ?? "stop", usage: { inputTokens: result.tokens?.input ?? 0, outputTokens: result.tokens?.output ?? 0 } })
 }

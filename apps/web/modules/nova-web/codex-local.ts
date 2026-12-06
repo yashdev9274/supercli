@@ -134,7 +134,8 @@ export class LocalCodexClient {
     if (!response.body || !response.headers.get("content-type")?.startsWith("application/x-ndjson")) throw new Error("Invalid local stream")
     yield* readLocalEvents(response.body, signal)
   }
-  async *agentTurn(provider: string, content: string, signal: AbortSignal) {
+  async *agentTurn(provider: string, content: string, signal: AbortSignal, workspaceId?: string) {
+    if (workspaceId) throw new Error("The web companion cannot select this workspace. Use Nova Desktop for local-agent workspace tasks, or start a chat without an attached project.")
     const response = await this.request("/agent-turn", provider.startsWith("opencode:") ? { provider: "opencode", model: provider.slice(9), content } : { provider, content }, signal)
     if (!response.body || !response.headers.get("content-type")?.startsWith("application/x-ndjson")) throw new Error("Invalid local stream")
     yield* readLocalEvents(response.body, signal)

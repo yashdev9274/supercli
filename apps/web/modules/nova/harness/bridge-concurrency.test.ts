@@ -253,7 +253,7 @@ test("journal receipts stay ordered, replay, and stop at approval", async () => 
   expect([...rows.keys()]).toEqual(["primary:0", "primary:1", "primary:2"])
 })
 
-test("normal durable inference exposes live reasoning and CLI heartbeats before completion without duplicate reasoning", async () => {
+test("normal durable inference exposes live reasoning and text plus CLI heartbeats before completion without duplicates", async () => {
   await fixture(async ({ input, send, close, replies }) => {
     const release = gate()
     input.journal = createDurableJournal({
@@ -275,6 +275,7 @@ test("normal durable inference exposes live reasoning and CLI heartbeats before 
     send({ type: "status", message: "CLI heartbeat while model works" })
     expect((await iterator.next()).value).toEqual({ type: "status", message: "CLI heartbeat while model works" })
     release.resolve()
+    expect((await iterator.next()).value).toEqual({ type: "text", content: "Actual completed answer" })
     send({ type: "reasoning", content: "Investigating " })
     send({ type: "reasoning", content: "the source" })
     send({ type: "text", content: "Actual completed answer" })
@@ -282,7 +283,7 @@ test("normal durable inference exposes live reasoning and CLI heartbeats before 
     close()
     const remaining = []
     for await (const event of iterator) remaining.push(event)
-    expect(remaining).toEqual([{ type: "text", content: "Actual completed answer" }, { type: "finish", reason: "stop" }])
+    expect(remaining).toEqual([{ type: "finish", reason: "stop" }])
     expect(replies).toHaveLength(1)
     expect(replies[0].value).toContainEqual({ type: "text", content: "Actual completed answer" })
   })

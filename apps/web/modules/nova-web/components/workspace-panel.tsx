@@ -2,15 +2,19 @@
 
 import { ArtifactCard } from "@/components/assistant-ui/elements/artifact-card"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   Check,
   ChevronDown,
   ChevronRight,
   Circle,
+  Database,
   Diff,
   File as FileIcon,
   FileCode2,
+  FileImage,
+  FileJson,
+  FileText,
   Folder,
   FolderOpen,
   Globe,
@@ -22,7 +26,11 @@ import {
   Minimize2,
   PanelRightClose,
   Plus,
+  RotateCcw,
+  Save,
+  Search,
   Settings2,
+  Terminal,
   X,
 } from "lucide-react"
 
@@ -84,6 +92,126 @@ function FileBadge({ path }: { path: string }) {
       <span className="truncate">{name}</span>
     </span>
   )
+}
+
+const FILE_ICON_COLORS = {
+  ts: "#4b8bbe",
+  js: "#e8d44d",
+  json: "#cbcb41",
+  css: "#a074c4",
+  html: "#e37933",
+  md: "#519aba",
+  image: "#e06c75",
+  data: "#c586c0",
+  config: "#d19a66",
+  shell: "#98c379",
+  python: "#4b8bbe",
+  go: "#22d3ee",
+  rust: "#e08e45",
+  ruby: "#f47067",
+  java: "#e8a33d",
+  cpp: "#f47067",
+  csharp: "#9b4f96",
+  php: "#8b9bb4",
+  swift: "#f0883e",
+  kotlin: "#a97bff",
+  dart: "#4fd1c5",
+  lua: "#7aa2f7",
+  elixir: "#b48ead",
+  haskell: "#a074c4",
+  scala: "#c22d40",
+  generic: "#98c379",
+  file: "#8b949e",
+} as const
+
+function fileGlyph(path: string): { icon: typeof FileText; color: string } {
+  const base = path.split("/").pop() ?? path
+  const ext = base.includes(".") ? base.split(".").pop()!.toLowerCase() : ""
+  const color = (key: keyof typeof FILE_ICON_COLORS) => FILE_ICON_COLORS[key]
+  if (["ts", "tsx", "mts", "cts"].includes(ext)) return { icon: FileCode2, color: color("ts") }
+  if (["js", "jsx", "mjs", "cjs"].includes(ext)) return { icon: FileCode2, color: color("js") }
+  if (ext === "json" || ext === "jsonc") return { icon: FileJson, color: color("json") }
+  if (["css", "scss", "sass", "less"].includes(ext)) return { icon: FileCode2, color: color("css") }
+  if (["html", "htm", "vue", "svelte", "astro"].includes(ext)) return { icon: FileCode2, color: color("html") }
+  if (["md", "mdx", "rst"].includes(ext)) return { icon: FileText, color: color("md") }
+  if (ext === "txt") return { icon: FileText, color: color("file") }
+  if (["sql", "prisma", "graphql", "gql"].includes(ext)) return { icon: Database, color: color("data") }
+  if (["yml", "yaml", "toml", "ini", "env", "xml", "lock", "cfg", "conf"].includes(ext)) {
+    return { icon: Settings2, color: color("config") }
+  }
+  if (["sh", "bash", "zsh", "fish"].includes(ext)) return { icon: Terminal, color: color("shell") }
+  if (["png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "svg"].includes(ext)) {
+    return { icon: FileImage, color: color("image") }
+  }
+  if (ext === "py") return { icon: FileCode2, color: color("python") }
+  if (ext === "go") return { icon: FileCode2, color: color("go") }
+  if (ext === "rs") return { icon: FileCode2, color: color("rust") }
+  if (ext === "rb") return { icon: FileCode2, color: color("ruby") }
+  if (["java", "kt", "kts"].includes(ext)) return { icon: FileCode2, color: ext === "java" ? color("java") : color("kotlin") }
+  if (["c", "h"].includes(ext)) return { icon: FileCode2, color: color("cpp") }
+  if (["cpp", "hpp", "cc", "cxx"].includes(ext)) return { icon: FileCode2, color: color("cpp") }
+  if (ext === "cs") return { icon: FileCode2, color: color("csharp") }
+  if (ext === "php") return { icon: FileCode2, color: color("php") }
+  if (ext === "swift") return { icon: FileCode2, color: color("swift") }
+  if (ext === "dart") return { icon: FileCode2, color: color("dart") }
+  if (ext === "lua") return { icon: FileCode2, color: color("lua") }
+  if (["ex", "exs"].includes(ext)) return { icon: FileCode2, color: color("elixir") }
+  if (ext === "hs") return { icon: FileCode2, color: color("haskell") }
+  if (ext === "scala") return { icon: FileCode2, color: color("scala") }
+  if (["cjs", "mjs"].includes(ext)) return { icon: FileCode2, color: color("js") }
+  if (["vue", "svelte"].includes(ext)) return { icon: FileCode2, color: color("html") }
+  if (SOURCE_CODE_EXTENSIONS.has(ext)) return { icon: FileCode2, color: color("generic") }
+  return { icon: FileText, color: color("file") }
+}
+
+const SOURCE_CODE_EXTENSIONS = new Set([
+  "r", "jl", "m", "mm", "pl", "pm", "tcl", "awk", "sed", "vim",
+  "ps1", "bat", "cmd", "asm", "s", "fs", "fsx", "clj", "cljs", "edn",
+  "erl", "hrl", "pro", "sol", "vy", "cairo", "move", "cairo",
+  "zig", "nim", "cr", "d", "pas", "pp", "adb", "ads", "v", "sv", "vhd",
+  "groovy", "gradle", "coffee", "litcoffee", "elm", "purs", "idr", "lagda",
+  "agda", "lean", "vhdl", "tex", "sty", "cls", "bib", "rst", "adoc",
+  "asciidoc", "org", "typ", "nix", "dhall", "cue", "jsonnet", "hcl",
+  "tf", "tfvars", "proto", "thrift", "capnp", "avsc", "csv", "tsv",
+  "graphqls", "gql", "wasm", "wat", "wgsl", "glsl", "metal", "hlsl",
+  "cu", "cuh", "mli", "ml", "mll", "mly", "fsi", "fs", "fsx", "vb",
+  "bas", "frm", "cls", "vbs", "wsf", "ps1", "psm1", "psd1", "rake",
+  "gemspec", "podspec", "cmake", "make", "mk", "just", "task",
+])
+
+function FileGlyph({ path, className }: { path: string; className?: string }) {
+  const { icon: Icon, color } = fileGlyph(path)
+  return <Icon className={cn("size-3.5 shrink-0", className)} style={{ color }} />
+}
+
+const MAX_EDITABLE_CHARS = 2 * 1024 * 1024
+
+const BINARY_EXTENSIONS = new Set([
+  "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "tiff", "heic",
+  "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+  "zip", "gz", "tgz", "bz2", "xz", "tar", "rar", "7z",
+  "mp3", "mp4", "mov", "avi", "mkv", "wav", "ogg", "flac", "m4a",
+  "ttf", "otf", "woff", "woff2", "eot",
+  "exe", "dll", "so", "dylib", "bin", "dat", "db", "sqlite", "sqlite3",
+  "wasm", "class", "jar", "pyc", "o", "a", "iso", "dmg", "apk", "keystore",
+])
+
+function isEditableTextPath(path: string): boolean {
+  const base = path.split("/").pop() ?? path
+  if (!base.includes(".")) return true
+  return !BINARY_EXTENSIONS.has(base.split(".").pop()!.toLowerCase())
+}
+
+type FileEditState = {
+  draft: string
+  saved: string
+  saving: boolean
+  error: string | null
+  savedAt: number | null
+}
+
+function fileEditDirty(edit: FileEditState | undefined): boolean {
+  return Boolean(edit && edit.draft !== edit.saved)
 }
 
 function buildTodos(steps: WorkingStep[], streaming: boolean): OverviewTodo[] {
@@ -255,7 +383,9 @@ function TreeRow({
           className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12.5px] text-[#a8a8a8] transition hover:bg-white/[0.04] hover:text-[#ededf0]"
         >
           {open ? <ChevronDown className="size-3 opacity-70" /> : <ChevronRight className="size-3 opacity-70" />}
-          {open ? <FolderOpen className="size-3.5 text-[#a1a1aa]" /> : <Folder className="size-3.5 text-[#a1a1aa]" />}
+          {open
+            ? <FolderOpen className="size-3.5" style={{ color: "#8ab4ff" }} />
+            : <Folder className="size-3.5" style={{ color: "#8ab4ff" }} />}
           <span className="truncate">{node.name}</span>
         </button>
         {open && node.children?.length ? (
@@ -277,8 +407,8 @@ function TreeRow({
         )}
       >
         <span className="w-3" />
-        <FileCode2 className="size-3.5 shrink-0 text-[#92929b]" />
-        <FileBadge path={node.path} />
+        <FileGlyph path={node.path} />
+        <span className="min-w-0 flex-1 truncate">{node.name}</span>
       </button>
     </li>
   )
@@ -469,15 +599,23 @@ function FilesPane({
   activePath?: string | null
 }) {
   const [query, setQuery] = useState("")
+  const allPaths = useMemo(() => {
+    const merged = new Set<string>()
+    for (const path of localProject?.paths ?? []) merged.add(path)
+    for (const entry of getLocalWorkspace()?.entries ?? []) merged.add(entry.path)
+    return [...merged]
+  }, [localProject])
   const filtered = useMemo(() => {
-    const paths = localProject?.paths ?? []
     const q = query.trim().toLowerCase()
-    if (!q) return paths
-    return paths.filter((path) => path.toLowerCase().includes(q))
-  }, [localProject?.paths, query])
-  const tree = useMemo(() => buildTree(filtered.slice(0, 800)), [filtered])
+    if (!q) return allPaths
+    return allPaths.filter((path) => path.toLowerCase().includes(q))
+  }, [allPaths, query])
+  const tree = useMemo(() => buildTree(filtered.slice(0, 4000)), [filtered])
+  const hiddenCount = Math.max(0, filtered.length - 4000)
+  const title = localProject?.displayName || getLocalWorkspace()?.displayName || "Explorer"
+  const fileCount = allPaths.length
 
-  if (!localProject) {
+  if (fileCount === 0) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
         <FolderOpen className="size-8 text-[#66666e]" />
@@ -491,23 +629,36 @@ function FilesPane({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-white/[0.08] px-3 py-2">
-        <p className="truncate text-[12px] font-medium text-[#c8c8c8]">{localProject.displayName}</p>
-        <p className="text-[11px] text-[#85858e]">
-          {localProject.fileCount} files{localProject.truncated ? " · partial" : ""}
-        </p>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search files"
-          className="mt-2 w-full rounded-md border border-white/[0.08] bg-[#0e0e10] px-2.5 py-1.5 text-[12.5px] text-[#ededf0] outline-none placeholder:text-[#777780] focus:border-white/30"
-        />
+      <div className="border-b border-white/[0.08] px-3 pb-2.5 pt-3">
+        <div className="flex items-center gap-2 px-0.5">
+          <p className="min-w-0 flex-1 truncate text-[12px] font-medium text-[#c8c8c8]">{title}</p>
+          <span className="shrink-0 text-[10.5px] tabular-nums text-[#777780]">
+            {fileCount.toLocaleString()} file{fileCount === 1 ? "" : "s"}
+            {localProject?.truncated ? " · partial" : ""}
+          </span>
+        </div>
+        <div className="relative mt-2">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3 -translate-y-1/2 text-[#66666e]" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search files."
+            className="w-full rounded-md border border-white/[0.08] bg-[#0e0e10] py-1.5 pl-8 pr-2.5 text-[12.5px] text-[#ededf0] outline-none placeholder:text-[#777780] focus:border-white/30"
+          />
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {tree.length === 0 ? (
           <p className="px-2 py-6 text-center text-[12px] text-[#777780]">No files match.</p>
         ) : (
-          <TreeView nodes={tree} onOpen={onOpenPath} activePath={activePath} />
+          <>
+            <TreeView nodes={tree} onOpen={onOpenPath} activePath={activePath} />
+            {hiddenCount > 0 ? (
+              <p className="px-2 py-3 text-center text-[11px] text-[#66666e]">
+                Showing first 4,000 of {filtered.length.toLocaleString()} matches — refine your search to narrow the list.
+              </p>
+            ) : null}
+          </>
         )}
       </div>
     </div>
@@ -519,19 +670,104 @@ function FileViewerPane({
   content,
   loading,
   error,
+  edit,
+  writable,
+  onDraftChange,
+  onSave,
+  onRevert,
 }: {
   path: string
   content: string | null
   loading: boolean
   error: string | null
+  edit?: FileEditState
+  writable: boolean
+  onDraftChange: (value: string) => void
+  onSave: () => void
+  onRevert: () => void
 }) {
+  const gutterRef = useRef<HTMLPreElement>(null)
+  const editorRef = useRef<HTMLTextAreaElement>(null)
+  const editable =
+    writable &&
+    !loading &&
+    !error &&
+    content != null &&
+    content.length <= MAX_EDITABLE_CHARS &&
+    isEditableTextPath(path)
+  const draft = edit?.draft ?? content ?? ""
+  const dirty = fileEditDirty(edit)
+  const lineCount = useMemo(() => (draft ? draft.split("\n").length : 1), [draft])
+  const lineNumbers = useMemo(
+    () => Array.from({ length: lineCount }, (_, index) => index + 1).join("\n"),
+    [lineCount],
+  )
+
+  function syncGutter() {
+    const editor = editorRef.current
+    const gutter = gutterRef.current
+    if (editor && gutter) gutter.scrollTop = editor.scrollTop
+  }
+
+  function insertTab() {
+    const editor = editorRef.current
+    if (!editor) return
+    const start = editor.selectionStart
+    const end = editor.selectionEnd
+    const next = `${draft.slice(0, start)}  ${draft.slice(end)}`
+    onDraftChange(next)
+    requestAnimationFrame(() => {
+      editor.focus()
+      editor.selectionStart = editor.selectionEnd = start + 2
+    })
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-white/[0.08] px-3 py-2">
-        <FileBadge path={path} />
+        <FileGlyph path={path} className="size-3.5" />
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#85858e]">{path}</span>
+        {editable ? (
+          <div className="flex shrink-0 items-center gap-2">
+            {edit?.saving ? (
+              <span className="flex items-center gap-1 text-[10.5px] text-[#85858e]">
+                <Loader2 className="size-3 animate-spin" /> Saving…
+              </span>
+            ) : dirty ? (
+              <>
+                <span className="flex items-center gap-1.5 text-[10.5px] text-amber-300/90">
+                  <span className="size-1.5 rounded-full bg-amber-300" /> Unsaved changes
+                </span>
+                <button
+                  type="button"
+                  onClick={onRevert}
+                  title="Revert changes"
+                  className="flex size-6 items-center justify-center rounded-md text-[#85858e] transition hover:bg-white/[0.06] hover:text-[#d0d0d0]"
+                >
+                  <RotateCcw className="size-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onSave}
+                  className="flex items-center gap-1 rounded-md bg-white/[0.08] px-2 py-1 text-[10.5px] font-medium text-[#e8e8ea] transition hover:bg-white/[0.14]"
+                >
+                  <Save className="size-3" /> Save
+                </button>
+              </>
+            ) : (
+              <span className="flex items-center gap-1 text-[10.5px] text-[#66666e]">
+                <Check className="size-3" /> Saved
+              </span>
+            )}
+          </div>
+        ) : content != null && !loading && !error ? (
+          <span className="shrink-0 text-[10.5px] text-[#66666e]">Read-only</span>
+        ) : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      {edit?.error ? (
+        <p className="border-b border-white/[0.08] bg-amber-400/[0.06] px-3 py-1.5 text-[11px] text-amber-200/90">{edit.error}</p>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-hidden">
         {loading ? (
           <p className="flex items-center gap-2 px-4 py-6 text-[12.5px] text-[#92929b]">
             <Loader2 className="size-3.5 animate-spin" /> Reading…
@@ -540,11 +776,41 @@ function FileViewerPane({
           <p className="px-4 py-6 text-[12.5px] leading-5 text-amber-200/90">{error}</p>
         ) : content == null ? (
           <p className="px-4 py-6 text-[12.5px] text-[#777780]">No content</p>
+        ) : editable ? (
+          <div className="flex h-full min-h-0 bg-[#1a1a1d]">
+            <div className="w-12 shrink-0 overflow-hidden border-r border-white/[0.06] bg-[#161618]">
+              <pre
+                ref={gutterRef}
+                className="py-3 pl-3 pr-2 text-right font-mono text-[11.5px] leading-5 text-[#6e7681] select-none"
+              >
+                {lineNumbers}
+              </pre>
+            </div>
+            <textarea
+              ref={editorRef}
+              value={draft}
+              onChange={(event) => onDraftChange(event.target.value)}
+              onScroll={syncGutter}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+                  event.preventDefault()
+                  onSave()
+                } else if (event.key === "Tab") {
+                  event.preventDefault()
+                  insertTab()
+                }
+              }}
+              spellCheck={false}
+              wrap="off"
+              aria-label={`Edit ${path}`}
+              className="min-h-0 min-w-0 flex-1 resize-none overflow-auto whitespace-pre bg-transparent p-3 font-mono text-[11.5px] leading-5 text-[#d4d4d4] caret-[#7dd3fc] outline-none selection:bg-[#264f78]"
+            />
+          </div>
         ) : (
-          <pre className="whitespace-pre p-3 font-mono text-[11.5px] leading-5 text-[#c8c8c8]">
+          <pre className="h-full overflow-auto whitespace-pre bg-[#1a1a1d] p-3 font-mono text-[11.5px] leading-5 text-[#d4d4d4]">
             {content.split("\n").map((line, index) => (
               <div key={index} className="flex gap-3">
-                <span className="w-8 shrink-0 select-none text-right text-[#66666e]">{index + 1}</span>
+                <span className="w-8 shrink-0 select-none text-right text-[#6e7681]">{index + 1}</span>
                 <span className="min-w-0 flex-1">{line || " "}</span>
               </div>
             ))}
@@ -577,6 +843,7 @@ export function WorkspacePanel({
   streaming,
   localProject,
   readWorkspaceFile,
+  writeWorkspaceFile,
   localFiles = [],
   fileProposals = [],
   className,
@@ -593,6 +860,7 @@ export function WorkspacePanel({
   streaming: boolean
   localProject?: LocalProjectDto | null
   readWorkspaceFile?: (path: string) => Promise<string>
+  writeWorkspaceFile?: (path: string, content: string) => Promise<void>
   localFiles?: LocalAttachment[]
   fileProposals?: Array<{ path: string; content: string; language?: string }>
   className?: string
@@ -603,6 +871,8 @@ export function WorkspacePanel({
   const [activeId, setActiveId] = useState("overview")
   const [menuOpen, setMenuOpen] = useState(false)
   const [fileBodies, setFileBodies] = useState<Record<string, { content: string | null; loading: boolean; error: string | null }>>({})
+  const [fileEdits, setFileEdits] = useState<Record<string, FileEditState>>({})
+  const [lastFilePath, setLastFilePath] = useState<string | null>(null)
 
   const todos = useMemo(() => buildTodos(workingSteps, streaming), [workingSteps, streaming])
   const tasks = useMemo(() => buildTasks(workingSteps, timeline, streaming), [workingSteps, timeline, streaming])
@@ -633,6 +903,7 @@ export function WorkspacePanel({
 
   function openFileTab(path: string, activate = true) {
     const id = `file:${path}`
+    setLastFilePath(path)
     ensureTab({ id, kind: "file", title: path.split("/").pop() || path, path }, activate)
     void loadFileBody(path)
   }
@@ -730,6 +1001,95 @@ export function WorkspacePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileProposals])
 
+  // Seed editor drafts from loaded file bodies; refresh clean drafts when the
+  // underlying content changes (new proposal, external write) but never clobber
+  // in-progress edits.
+  useEffect(() => {
+    setFileEdits((current) => {
+      let changed = false
+      const next = { ...current }
+      for (const [path, body] of Object.entries(fileBodies)) {
+        if (body.loading || body.content == null) continue
+        const existing = next[path]
+        if (!existing) {
+          next[path] = { draft: body.content, saved: body.content, saving: false, error: null, savedAt: null }
+          changed = true
+        } else if (!fileEditDirty(existing) && existing.saved !== body.content) {
+          next[path] = { ...existing, draft: body.content, saved: body.content, error: null }
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+  }, [fileBodies])
+
+  function updateFileDraft(path: string, draft: string) {
+    setFileEdits((current) => {
+      const existing = current[path]
+      if (existing) {
+        return { ...current, [path]: { ...existing, draft, error: null } }
+      }
+      const base = fileBodies[path]?.content ?? draft
+      return {
+        ...current,
+        [path]: { draft, saved: base, saving: false, error: null, savedAt: null },
+      }
+    })
+  }
+
+  function revertFile(path: string) {
+    setFileEdits((current) => {
+      const existing = current[path]
+      if (!existing) return current
+      return { ...current, [path]: { ...existing, draft: existing.saved, error: null } }
+    })
+  }
+
+  async function saveFile(path: string) {
+    const edit = fileEdits[path]
+    if (!edit || !writeWorkspaceFile || edit.saving || edit.draft === edit.saved) return
+    const draft = edit.draft
+    setFileEdits((current) => ({
+      ...current,
+      [path]: { ...current[path]!, saving: true, error: null },
+    }))
+    try {
+      await writeWorkspaceFile(path, draft)
+      setFileEdits((current) => ({
+        ...current,
+        [path]: { ...current[path]!, saved: draft, saving: false, savedAt: Date.now(), error: null },
+      }))
+      setFileBodies((current) => ({
+        ...current,
+        [path]: { content: draft, loading: false, error: null },
+      }))
+    } catch (cause) {
+      setFileEdits((current) => ({
+        ...current,
+        [path]: {
+          ...current[path]!,
+          saving: false,
+          error: cause instanceof Error ? cause.message : "Could not save file",
+        },
+      }))
+    }
+  }
+
+  // Cmd/Ctrl+S saves the active file tab even when focus isn't in the editor.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return
+      const tab = tabs.find((item) => item.id === activeId)
+      if (!tab || tab.kind !== "file" || !writeWorkspaceFile) return
+      if (!fileEditDirty(fileEdits[tab.path])) return
+      event.preventDefault()
+      void saveFile(tab.path)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabs, activeId, fileEdits, writeWorkspaceFile])
+
   function closeTab(id: string) {
     if (id === "overview") return
     setTabs((current) => {
@@ -778,9 +1138,14 @@ export function WorkspacePanel({
                   {tab.kind === "subagent" ? <Laptop aria-hidden="true" className="size-3 shrink-0" /> : null}
                   {tab.kind === "files" ? <FolderOpen className="size-3 shrink-0" /> : null}
                   {tab.kind === "file" ? (
-                    <span className={cn("rounded px-0.5 font-mono text-[9px]", langTone(languageFromPath(tab.path)))}>
-                      {languageFromPath(tab.path)}
-                    </span>
+                    <>
+                      {fileEditDirty(fileEdits[tab.path]) ? (
+                        <span className="size-1.5 shrink-0 rounded-full bg-amber-300" />
+                      ) : null}
+                      <span className={cn("rounded px-0.5 font-mono text-[9px]", langTone(languageFromPath(tab.path)))}>
+                        {languageFromPath(tab.path)}
+                      </span>
+                    </>
                   ) : null}
                   <span className="truncate">{tab.title}</span>
                 </button>
@@ -891,7 +1256,7 @@ export function WorkspacePanel({
         {activeTab.kind === "files" ? (
           <FilesPane
             localProject={localProject}
-            activePath={null}
+            activePath={lastFilePath}
             onOpenPath={(path) => openFileTab(path)}
           />
         ) : null}
@@ -901,6 +1266,11 @@ export function WorkspacePanel({
             content={fileBodies[activeTab.path]?.content ?? null}
             loading={Boolean(fileBodies[activeTab.path]?.loading)}
             error={fileBodies[activeTab.path]?.error ?? null}
+            edit={fileEdits[activeTab.path]}
+            writable={Boolean(writeWorkspaceFile)}
+            onDraftChange={(value) => updateFileDraft(activeTab.path, value)}
+            onSave={() => void saveFile(activeTab.path)}
+            onRevert={() => revertFile(activeTab.path)}
           />
         ) : null}
         {activeTab.kind === "diffs" ? (

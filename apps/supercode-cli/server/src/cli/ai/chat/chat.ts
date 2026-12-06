@@ -247,6 +247,7 @@ async function streamAIResponse(
 
   let toolsToUse: Record<string, unknown> | undefined
   let modeSwitchRequest: { requested: boolean; reason?: string } = { requested: false }
+  let restoreDelegateRuntime: (() => void) | undefined
 
   if (workspaceInfo) {
     const built = await buildToolsForTurn(setTurnStatus)
@@ -256,7 +257,7 @@ async function streamAIResponse(
     }
 
     // Wire the subagent runtime so the `delegate` tool can spawn focused subtasks.
-    setDelegateRuntime({
+    restoreDelegateRuntime = setDelegateRuntime({
       model: (provider as any).model ?? null,
       allTools: toolsToUse,
       onChunk: (chunk) => {
@@ -740,6 +741,7 @@ async function streamAIResponse(
     if (statusBar) statusBar.update({ isStreaming: false, elapsed: 0 })
     throw error
   } finally {
+    restoreDelegateRuntime?.()
     streamAbort = null
   }
 }

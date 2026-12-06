@@ -67,3 +67,31 @@ test("common CLI instructions stay compact without a conflicting round target", 
   expect(reviewSection().join("\n")).toContain("Match the investigation to the question")
   expect(reviewSection().join("\n")).not.toContain("Deep Dive Per Module")
 })
+
+test("distinct sequential reads trigger an execution checkpoint without disabling tools", async () => {
+  let requests = 0
+  const statuses: string[] = []
+  const model = new MockLanguageModelV3({ doStream: async options => {
+    requests++
+    if (requests === 3) {
+      expect(JSON.stringify(options.prompt)).toContain("Execution checkpoint")
+      expect(options.toolChoice).not.toEqual({ type: "none" })
+      expect(options.tools?.length).toBeGreaterThan(0)
+    }
+    return { stream: convertArrayToReadableStream([
+      ...(requests < 3 ? [{ type: "tool-call" as const, toolCallId: `r${requests}`, toolName: "read_file", input: JSON.stringify({ path: `file${requests}` }) }] : [
+        { type: "text-start" as const, id: "answer" },
+        { type: "text-delta" as const, id: "answer", delta: "Found the relevant evidence." },
+        { type: "text-end" as const, id: "answer" },
+      ]),
+      { type: "finish", finishReason: { unified: requests < 3 ? "tool-calls" : "stop", raw: undefined }, usage: { inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 3, text: 3, reasoning: 0 } } },
+    ]) }
+  } })
+  const result = await runAgent(getAgent("explore")!, {
+    model, budget: 10, prompt: "Inspect relevant files", system: "Inspect only.", onStatus: status => statuses.push(status),
+    tools: { read_file: tool({ inputSchema: z.object({ path: z.string() }), execute: async () => JSON.stringify({ success: true, data: { content: "evidence" } }) }) },
+  })
+  expect(result.error).toBeUndefined()
+  expect(requests).toBe(3)
+  expect(statuses.some(status => /^Round 2: 1 tool calls,/.test(status))).toBe(true)
+})
