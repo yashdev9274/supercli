@@ -28,16 +28,25 @@
     "lint": {
       "dependsOn": [
         "^lint"
+      ],
+      "tags": [
+        "ci"
       ]
     },
     "test": {
       "dependsOn": [
         "^test"
+      ],
+      "tags": [
+        "ci"
       ]
     },
     "typecheck": {
       "dependsOn": [
         "^typecheck"
+      ],
+      "tags": [
+        "ci"
       ]
     }
   },
