@@ -33,7 +33,7 @@ import {
   Settings2,
   Terminal,
   X,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { BrowserPane } from "@/modules/nova-web/components/browser-pane"
@@ -184,7 +184,7 @@ const SOURCE_CODE_EXTENSIONS = new Set([
 
 function FileGlyph({ path, className }: { path: string; className?: string }) {
   const { icon: Icon, color } = fileGlyph(path)
-  return <Icon className={cn("size-3.5 shrink-0", className)} style={{ color }} />
+  return <Icon className={cn("size-3.5 shrink-0", className)} color={color} />
 }
 
 const MAX_EDITABLE_CHARS = 2 * 1024 * 1024

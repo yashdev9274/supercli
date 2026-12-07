@@ -1,7 +1,7 @@
 "use client"
 
 import { createContext, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { ChevronDown, Columns2, GitBranch, Plus, RotateCcw, X } from "lucide-react"
+import { ChevronDown, Columns2, GitBranch, Plus, RotateCcw, X } from "@/modules/nova-web/nova-icons"
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
@@ -18,12 +18,13 @@ function subscribe(callback: () => void) {
   return () => media.removeEventListener("change", callback)
 }
 
-export function SideThreadGroup({ parentId, title, children, renderSideThread, onProjectLock }: {
+export function SideThreadGroup({ parentId, title, children, renderSideThread, onProjectLock, newThreadSignal = 0 }: {
   parentId: string
   title: string
   children: ReactNode
   renderSideThread: (sessionId: string | null, onCreated: (session: AgentSessionSummary) => void) => ReactNode
   onProjectLock: (locked: boolean) => void
+  newThreadSignal?: number
 }) {
   const [tabs, setTabs] = useState<SideThreadTab[]>([])
   const [active, setActive] = useState<string | null>(null)
@@ -63,6 +64,14 @@ export function SideThreadGroup({ parentId, title, children, renderSideThread, o
     setTabs((current) => [...current, { key, sessionId: null, title: "New side thread", closed: false }])
     select(key)
   }
+
+  const addRef = useRef(add)
+  useEffect(() => {
+    addRef.current = add
+  })
+  useEffect(() => {
+    if (newThreadSignal > 0) addRef.current()
+  }, [newThreadSignal])
 
   return (
     <ConversationSplitContext.Provider value={splitVisible}>

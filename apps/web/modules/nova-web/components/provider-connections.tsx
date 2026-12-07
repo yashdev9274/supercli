@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Check, ChevronDown, Ellipsis, Loader2, Plus, Search, Trash2 } from "lucide-react"
+import { Check, ChevronDown, Ellipsis, Loader2, Plus, Search, Trash2 } from "@/modules/nova-web/nova-icons"
 import { novaClientPlatform } from "@super/nova/client-platform"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"

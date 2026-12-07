@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, type CSSProperties, type ReactNode } from "react"
-import { ChevronDown, Cloud } from "lucide-react"
+import { ChevronDown, Cloud } from "@/modules/nova-web/nova-icons"
 
 import { AsciiBackground } from "@/modules/nova-web/components/ascii-background"
 import { Composer } from "@/modules/nova-web/components/composer"

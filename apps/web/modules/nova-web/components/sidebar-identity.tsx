@@ -1,6 +1,6 @@
 "use client"
 
-import { CircleUserRound, Github, Globe, Monitor, Slack, Zap } from "lucide-react"
+import { CircleUserRound, Github, Globe, Monitor, Slack, Zap } from "@/modules/nova-web/nova-icons"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn } from "@/lib/utils"

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Check, Sparkles, X } from "lucide-react"
+import { Check, Sparkles, X } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { NovaIcon } from "@/modules/nova-web/components/nova-icon"

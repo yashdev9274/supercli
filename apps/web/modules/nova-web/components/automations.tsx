@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { ChevronRight, Clock3, Github, Globe, Inbox, Loader2, Pause, Play, Plus, Search, SlidersHorizontal, Trash2, X, Zap } from "lucide-react"
+import { ChevronRight, Clock3, Github, Globe, Inbox, Loader2, Pause, Play, Plus, Search, SlidersHorizontal, Trash2, X, Zap } from "@/modules/nova-web/nova-icons"
 
 import { novaProductOrigin } from "@super/nova/client-platform"
 

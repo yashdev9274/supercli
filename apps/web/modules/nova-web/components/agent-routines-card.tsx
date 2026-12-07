@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { CalendarDays, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react"
+import { CalendarDays, ChevronRight, Loader2, Plus, Trash2 } from "@/modules/nova-web/nova-icons"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 import { createAgentRoutine, deleteAgentRoutine, listAgentRoutines, updateAgentRoutine, type AgentRoutine } from "@/modules/nova-web/api"

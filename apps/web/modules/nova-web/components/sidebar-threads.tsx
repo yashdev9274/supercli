@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, type DragEvent } from "react"
-import { ArrowDown, ArrowUp, ChevronRight, Folder, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
+import { ArrowDown, ArrowUp, ChevronRight, Folder, MoreHorizontal, Pencil, Trash2 } from "@/modules/nova-web/nova-icons"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"

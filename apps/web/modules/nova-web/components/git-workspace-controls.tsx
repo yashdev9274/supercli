@@ -7,7 +7,7 @@ import {
   Laptop,
   Loader2,
   Search,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import {
   Dialog,

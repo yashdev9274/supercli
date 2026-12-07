@@ -317,3 +317,17 @@ body {
     @apply bg-background text-foreground;
   }
 }
+
+/* moving-icons-react renders each icon inside a .moving-icon div. Let the
+   inner SVG fill whatever size the wrapper's className gives it, so existing
+   `size-*` utilities keep working. */
+.moving-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.moving-icon > svg {
+  width: 100%;
+  height: 100%;
+}

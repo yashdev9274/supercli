@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { BotAvatar, botAvatarTypes, type BotAvatarType } from "bot-avatars"
-import { Brain, Bot, Check, ChevronDown, Loader2, Plus, Search, Trash2, X } from "lucide-react"
+import { Brain, Bot, Check, ChevronDown, Loader2, Plus, Search, Trash2, X } from "@/modules/nova-web/nova-icons"
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"

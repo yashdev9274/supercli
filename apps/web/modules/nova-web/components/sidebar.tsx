@@ -21,7 +21,7 @@ import {
   Trash2,
   Zap,
   X,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { createAgent, deleteAgent, listAgents, listSessions } from "@/modules/nova-web/api"

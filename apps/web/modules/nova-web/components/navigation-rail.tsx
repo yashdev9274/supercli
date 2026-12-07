@@ -1,6 +1,6 @@
 "use client"
 
-import { Bot, CircleCheck, GitPullRequest, Home, Link2, MoreHorizontal, PanelLeft, Settings2, Zap } from "lucide-react"
+import { Bot, CircleCheck, GitPullRequest, Home, Link2, MoreHorizontal, PanelLeft, Settings2, Zap } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { NovaIcon } from "./nova-icon"

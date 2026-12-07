@@ -9,7 +9,7 @@ import {
   LogOut,
   Settings2,
   UserRound,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { signOut } from "@/lib/auth-client"

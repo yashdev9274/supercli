@@ -13,7 +13,7 @@ import {
   Loader2,
   Search,
   Settings2,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"

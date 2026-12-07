@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Monitor } from "lucide-react"
+import { Monitor } from "@/modules/nova-web/nova-icons"
 import { novaClientPlatform } from "@super/nova/client-platform"
 import type { DesktopComputerSetup } from "@super/nova/computer-use"
 

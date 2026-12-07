@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { AlertTriangle, ChevronDown, GitMerge, GitPullRequest, Search } from "lucide-react"
+import { AlertTriangle, ChevronDown, GitMerge, GitPullRequest, Search } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"

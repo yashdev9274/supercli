@@ -173,7 +173,7 @@
     },
     "apps/supercode-cli/server": {
       "name": "supercode-cli",
-      "version": "0.1.104",
+      "version": "0.1.105",
       "bin": {
         "supercode": "dist/main.js",
       },
@@ -337,6 +337,7 @@
         "lucide-react": "^0.562.0",
         "mermaid": "12.1.0",
         "motion": "^13.1.1",
+        "moving-icons-react": "^1.0.2",
         "next": "16.1.1",
         "next-mdx-remote": "^6.0.0",
         "next-themes": "^0.4.6",
@@ -3438,6 +3439,8 @@
     "motion-dom": ["motion-dom@12.24.11", "", { "dependencies": { "motion-utils": "^12.24.10" } }, "sha512-DlWOmsXMJrV8lzZyd+LKjG2CXULUs++bkq8GZ2Sr0R0RRhs30K2wtY+LKiTjhmJU3W61HK+rB0GLz6XmPvTA1A=="],
 
     "motion-utils": ["motion-utils@12.24.10", "", {}, "sha512-x5TFgkCIP4pPsRLpKoI86jv/q8t8FQOiM/0E8QKBzfMozWHfkKap2gA1hOki+B5g3IsBNpxbUnfOum1+dgvYww=="],
+
+    "moving-icons-react": ["moving-icons-react@1.0.2", "", { "peerDependencies": { "react": ">=17", "react-dom": ">=17" } }, "sha512-gaz6GG5A28bXxF1UzDgYii2fRBfjuUqpFWhGqeF5E7nWYadvpaJ4P0y73f2FVdRPT2DOphLx52XiFLk7OdxfzQ=="],
 
     "mri": ["mri@1.2.0", "", {}, "sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA=="],
 

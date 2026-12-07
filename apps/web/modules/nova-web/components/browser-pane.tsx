@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Globe, Hand, Loader2, Play, RefreshCw, Square } from "lucide-react"
+import { Globe, Hand, Loader2, Play, RefreshCw, Square } from "@/modules/nova-web/nova-icons"
 
 import { browserLiveViewUrl } from "@/modules/nova-web/browser-view"
 import { readBrowserResponse } from "@/modules/nova-web/browser-response"

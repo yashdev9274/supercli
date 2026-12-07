@@ -6,7 +6,7 @@ import {
   GitPullRequest,
   Shield,
   Sparkles,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { NovaMark } from "@/modules/nova-web/components/timeline"
 

@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
   X,
   Zap,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import {
   Dialog,

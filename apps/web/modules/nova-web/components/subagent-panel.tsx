@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useId, useState } from "react"
-import { Check, ChevronDown, ChevronRight, Circle, Laptop, Loader2, X } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, Circle, Laptop, Loader2, X } from "@/modules/nova-web/nova-icons"
 
 import { TaskCard } from "@/components/assistant-ui/elements/task-card"
 

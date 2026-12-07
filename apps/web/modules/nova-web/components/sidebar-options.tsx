@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
-import { ArrowDownUp, Check, Clock3, Eye, Filter, Folder, FolderPlus, GitPullRequest, Globe, List, MailCheck, MoreHorizontal, UserRound, Users } from "lucide-react"
+import { ArrowDownUp, Check, Clock3, Eye, Filter, Folder, FolderPlus, GitPullRequest, Globe, List, MailCheck, MoreHorizontal, UserRound, Users } from "@/modules/nova-web/nova-icons"
 
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"

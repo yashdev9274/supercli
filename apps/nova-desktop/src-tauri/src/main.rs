@@ -205,6 +205,12 @@ fn trusted(window: &WebviewWindow) -> Result<(), String> {
     }
     Ok(())
 }
+fn shortcut_script(key: &str, alt: bool, shift: bool) -> String {
+    format!(
+        "window.dispatchEvent(new KeyboardEvent('keydown',{{key:'{}',metaKey:true,altKey:{},shiftKey:{}}}));",
+        key, alt, shift
+    )
+}
 fn external_url(value: &str) -> Result<Url, String> {
     if value.len() > 8192 {
         return Err("Invalid external URL".into());
@@ -460,6 +466,24 @@ fn main() {
                     &Submenu::with_items(app, "File", true, &[&MenuItem::with_id(app, "new-thread", "New Thread", true, Some("CmdOrCtrl+N"))?])?,
                     &Submenu::with_items(
                         app,
+                        "Go",
+                        true,
+                        &[
+                            &MenuItem::with_id(app, "command-menu", "Command Menu", true, Some("CmdOrCtrl+K"))?,
+                            &PredefinedMenuItem::separator(app)?,
+                            &MenuItem::with_id(app, "toggle-sidebar", "Toggle Sidebar", true, Some("CmdOrCtrl+B"))?,
+                            &MenuItem::with_id(app, "toggle-workspace", "Toggle Workspace", true, Some("CmdOrCtrl+Alt+B"))?,
+                            &MenuItem::with_id(app, "new-branch-thread", "New Branch Thread", true, Some("CmdOrCtrl+Shift+T"))?,
+                            &PredefinedMenuItem::separator(app)?,
+                            &MenuItem::with_id(app, "automations", "Automations", true, Some("CmdOrCtrl+Shift+A"))?,
+                            &MenuItem::with_id(app, "pull-requests", "Pull Requests", true, Some("CmdOrCtrl+P"))?,
+                            &MenuItem::with_id(app, "connections", "Connections", true, Some("CmdOrCtrl+Shift+C"))?,
+                            &MenuItem::with_id(app, "home", "Home", true, Some("CmdOrCtrl+Shift+H"))?,
+                            &MenuItem::with_id(app, "models", "Models", true, Some("CmdOrCtrl+M"))?,
+                        ],
+                    )?,
+                    &Submenu::with_items(
+                        app,
                         "Edit",
                         true,
                         &[
@@ -574,17 +598,30 @@ fn main() {
             }
         })
         .on_menu_event(|app, event| {
-            if matches!(event.id().as_ref(), "new-thread" | "settings") {
-                if let Some(window) = app.get_webview_window("main") {
-                    if trusted(&window).is_ok() {
-                        let path = if event.id().as_ref() == "settings" { "/settings" } else { "/app" };
-                        let _ = window.eval(format!("window.history.pushState(null, '', '{}');window.dispatchEvent(new PopStateEvent('popstate'));", path));
-                    }
-                }
-            }
-            if event.id().as_ref() == "reload" {
+            let id = event.id().as_ref();
+            if id == "reload" {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.reload();
+                }
+                return;
+            }
+            let script = match id {
+                "new-thread" => Some("window.history.pushState(null, '', '/app');window.dispatchEvent(new PopStateEvent('popstate'));".to_string()),
+                "settings" => Some("window.history.pushState(null, '', '/settings');window.dispatchEvent(new PopStateEvent('popstate'));".to_string()),
+                "command-menu" => Some(shortcut_script("k", false, false)),
+                "toggle-sidebar" => Some(shortcut_script("b", false, false)),
+                "toggle-workspace" => Some(shortcut_script("b", true, false)),
+                "new-branch-thread" => Some(shortcut_script("t", false, true)),
+                "automations" => Some(shortcut_script("a", false, true)),
+                "pull-requests" => Some(shortcut_script("p", false, false)),
+                "connections" => Some(shortcut_script("c", false, true)),
+                "home" => Some(shortcut_script("h", false, true)),
+                "models" => Some(shortcut_script("m", false, false)),
+                _ => None,
+            };
+            if let (Some(script), Some(window)) = (script, app.get_webview_window("main")) {
+                if trusted(&window).is_ok() {
+                    let _ = window.eval(script);
                 }
             }
         })

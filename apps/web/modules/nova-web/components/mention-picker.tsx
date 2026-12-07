@@ -14,7 +14,7 @@ import {
   Search,
   Sparkles,
   Users,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import type { NovaReference, ReferenceKind, ReferenceSearchResult } from "@/modules/nova/references/contracts"

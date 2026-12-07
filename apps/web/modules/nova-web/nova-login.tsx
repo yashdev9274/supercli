@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Github } from "lucide-react"
+import { Github } from "@/modules/nova-web/nova-icons"
 
 import { NovaIcon } from "@/modules/nova-web/components/nova-icon"
 
