@@ -1,9 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Loader2, Plus, Receipt, Wallet } from "lucide-react"
+import { Plus, Receipt, Wallet } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 import { requestJson } from "@/modules/nova-web/api"
 import { ChoosePlanModal } from "@/modules/nova-web/components/choose-plan-modal"
 
@@ -146,10 +147,10 @@ export function BillingSection() {
         <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
           <div className="min-w-0 flex-1">
             {state.loading ? (
-              <p className="flex items-center gap-2 text-[13.5px] text-[#a0a0a0]">
-                <Loader2 className="size-3.5 animate-spin" />
-                Loading plan…
-              </p>
+              <div className="space-y-2" aria-busy="true" aria-label="Loading plan">
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3 w-64 max-w-full" />
+              </div>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2">
@@ -222,7 +223,7 @@ export function BillingSection() {
           <p className="text-[14px] font-medium text-white">Balance</p>
           <p className="text-[22px] font-medium tracking-[-0.025em] tracking-tight tabular-nums">
             {state.loading
-              ? "Loading…"
+              ? <Skeleton className="inline-block h-7 w-28 align-middle" />
               : productCredits
                 ? `${state.balanceCredits?.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits`
                 : `$${(state.balanceUsd ?? 0).toFixed(2)}`}
@@ -265,7 +266,7 @@ export function BillingSection() {
           <div className="flex items-center justify-between gap-3 px-5 py-3 text-[12px] text-[#85858e]">
             <span>
               {state.loading
-                ? "Loading balance…"
+                ? <Skeleton className="inline-block h-3.5 w-44 align-middle" />
                 : hasPlan
                   ? `${state.plan.name} credits auto-renew next period`
                   : "Track credits and top up your account"}
@@ -291,9 +292,13 @@ export function BillingSection() {
           <span />
         </div>
         {state.loading ? (
-          <p className="flex items-center gap-2 px-4 py-8 text-[13px] text-[#85858e]">
-            <Loader2 className="size-3.5 animate-spin" /> Loading billing history…
-          </p>
+          <div aria-busy="true" aria-label="Loading billing history">
+            {[0, 1, 2].map((item) => (
+              <div key={item} className="grid grid-cols-[1.4fr_0.7fr_0.7fr_36px] items-center gap-2 border-b border-white/[0.04] px-4 py-3.5 last:border-b-0">
+                <Skeleton className="h-3 w-3/5" /><Skeleton className="h-3 w-16" /><Skeleton className="h-3 w-14 justify-self-end" /><span />
+              </div>
+            ))}
+          </div>
         ) : hasPlan ? (
           <div className="flex items-center gap-3 px-5 py-6 text-[13px] text-[#a0a0a0]">
             <Receipt className="size-4 text-[#85858e]" />

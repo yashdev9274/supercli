@@ -6,6 +6,7 @@ import { ChevronRight, Clock3, Github, Globe, Inbox, Loader2, Pause, Play, Plus,
 import { novaProductOrigin } from "@super/nova/client-platform"
 
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ALL_MODELS } from "@/modules/nova-web/models"
 import {
   automationInputSchema, defaultTrigger, TRIGGER_LABELS,
@@ -203,7 +204,7 @@ export function AutomationsView({ path, onNavigate }: { path: string; onNavigate
         ) : null}
         {error ? <div role="alert" className="m-3 flex items-center gap-3 rounded-md border border-red-400/20 bg-red-400/5 px-3 py-2 text-xs text-red-300">{error}<button type="button" className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X className="size-3" /></button></div> : null}
         {notice ? <p role="status" className="m-3 rounded-md border border-emerald-400/15 bg-emerald-400/5 px-3 py-2 text-xs text-emerald-300">{notice}</p> : null}
-        {loading ? <div className="flex h-48 items-center justify-center gap-2 text-neutral-500"><Loader2 className="size-3.5 animate-spin" />Loading automations…</div> : segment && draft && context ? (
+        {loading ? (segment ? <AutomationDetailSkeleton /> : <AutomationListSkeleton />) : segment && draft && context ? (
           <div className="mx-auto max-w-[840px] px-5 pb-16 pt-10 sm:px-10 sm:pt-14">
             <input aria-label="Automation name" disabled={!editable} value={draft.name} onChange={(event) => update("name", event.target.value)} className="w-full bg-transparent text-[22px] font-medium tracking-[-0.025em] outline-none focus-visible:ring-1 focus-visible:ring-neutral-500" maxLength={160} />
             <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-neutral-400">
@@ -293,6 +294,46 @@ export function AutomationsView({ path, onNavigate }: { path: string; onNavigate
       {testOpen && id ? <Modal title="Test automation" onClose={() => setTestOpen(false)}><p className="mb-3 text-xs leading-5 text-neutral-400">Provide sample event context. The saved instructions, criteria, limits, and model will be used.</p><textarea aria-label="Test event context" className={cn(field, "min-h-32")} value={testText} maxLength={24_000} onChange={(event) => setTestText(event.target.value)} placeholder="Paste a sample Slack message, GitHub event, or issue…" /><div className="mt-4 flex justify-end"><button type="button" className={button} disabled={busy || !testText.trim()} onClick={() => void action(async () => { await request(`/${id}/test`, "POST", { text: testText, deliveryId: crypto.randomUUID() }); setTestOpen(false); setNotice("Test queued. Run history will update automatically."); await refresh() })}>Queue test run</button></div></Modal> : null}
       {newApiToken ? <Modal title="API key created" onClose={() => setNewApiToken(null)}><p className="text-xs leading-5 text-neutral-400">Shown only once. Store it securely — it grants API access to this organization&apos;s automations.</p><input aria-label="API token" type="password" readOnly value={newApiToken} className={cn(field, "mt-3 font-mono")} /><button type="button" className={cn(button, "mt-3")} onClick={() => { void navigator.clipboard.writeText(newApiToken).then(() => { setNewApiToken(null); setNotice("API key copied. Store it securely.") }).catch(() => setError("Could not copy the key")) }}>Copy key and close</button></Modal> : null}
       {credential ? <Modal title="Webhook credential" onClose={() => setCredential(null)}><p className="text-xs leading-5 text-neutral-400">Shown only once. Store it securely. Rotating invalidates the previous token. Send it in the Authorization: Bearer header, with a unique X-Delivery-Id for each event. Never include secrets in the event body.</p><p className="my-3 break-all text-xs text-neutral-300">{novaProductOrigin()}{credential.path}</p><input aria-label="Webhook token" type="password" readOnly value={credential.token} className={field} /><button type="button" className={cn(button, "mt-3")} onClick={() => { void navigator.clipboard.writeText(credential.token).then(() => { setCredential(null); setNotice("Token copied. Store it securely.") }).catch(() => setError("Could not copy the token")) }}>Copy token and close</button></Modal> : null}
+    </div>
+  )
+}
+
+function AutomationListSkeleton() {
+  return (
+    <div className="mx-auto max-w-[920px] px-5 pb-12 pt-8 sm:px-10 sm:pt-12" aria-busy="true" aria-label="Loading automations">
+      <div className="flex flex-wrap items-center gap-1.5 py-2">
+        {[0, 1, 2].map((item) => <Skeleton key={item} className="h-7 w-28 rounded-md" />)}
+        <div className="ml-auto flex items-center gap-2"><Skeleton className="h-7 w-36 rounded-md" /><Skeleton className="h-7 w-7 rounded-md" /></div>
+      </div>
+      <div className="my-6 space-y-2">
+        {[0, 1, 2, 3, 4].map((item) => (
+          <div key={item} className="flex items-center gap-3 rounded-lg border border-white/[0.08] bg-[#151517] px-4 py-4">
+            <Skeleton className="size-8 shrink-0 rounded-md" />
+            <div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-3 w-1/3" /><Skeleton className="h-2.5 w-1/2" /></div>
+            <Skeleton className="h-5 w-14 rounded-full" /><Skeleton className="size-3" />
+          </div>
+        ))}
+      </div>
+      <Skeleton className="mb-3 mt-8 h-4 w-24" />
+      <div className="grid gap-2 md:grid-cols-2">
+        {[0, 1, 2, 3].map((item) => <Skeleton key={item} className="h-[104px] rounded-lg" />)}
+      </div>
+    </div>
+  )
+}
+
+function AutomationDetailSkeleton() {
+  return (
+    <div className="mx-auto max-w-[840px] px-5 pb-16 pt-10 sm:px-10 sm:pt-14" aria-busy="true" aria-label="Loading automation">
+      <Skeleton className="h-7 w-2/3 max-w-md" />
+      <div className="mt-3 flex items-center gap-3"><Skeleton className="h-3 w-36" /><Skeleton className="h-3 w-28" /></div>
+      <div className="mb-14 mt-7 flex items-center justify-between gap-4"><Skeleton className="h-4 w-40" /><Skeleton className="h-4 w-7 rounded-full" /></div>
+      {[0, 1, 2, 3].map((item) => (
+        <section key={item} className="mt-10">
+          <div className="mb-3 space-y-2"><Skeleton className="h-4 w-28" /><Skeleton className="h-3 w-64 max-w-full" /></div>
+          <Skeleton className="h-24 w-full rounded-lg" />
+        </section>
+      ))}
     </div>
   )
 }

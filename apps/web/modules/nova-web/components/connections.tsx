@@ -17,6 +17,7 @@ import {
 import { openNovaExternal } from "@super/nova/client-platform"
 
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 import { requestJson } from "@/modules/nova-web/api"
 import type { ConnectorStatus } from "@/modules/nova-web/types"
 
@@ -458,9 +459,21 @@ export function ConnectionsView({
 
         <div className="mt-7 space-y-8" aria-busy={appsLoading}>
           {appsLoading && apps.length === 0 ? (
-            <div className="flex items-center justify-center gap-2 px-4 py-12 text-[12px] text-[#85858e]">
-              <Loader2 className="size-3.5 animate-spin" />
-              Loading Composio apps…
+            <div className="space-y-8" aria-busy="true" aria-label="Loading connections">
+              {[0, 1].map((section) => (
+                <section key={section}>
+                  <Skeleton className="mb-3 h-4 w-28" />
+                  <div className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+                    {[0, 1, 2, 3].map((item) => (
+                      <div key={item} className="flex min-w-0 items-center gap-2 rounded-xl py-3 pl-1 pr-2">
+                        <Skeleton className="size-11 shrink-0 rounded-xl" />
+                        <div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-3 w-2/5" /><Skeleton className="h-2.5 w-4/5" /></div>
+                        <Skeleton className="h-8 w-14 shrink-0 rounded-lg" />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
             </div>
           ) : apps.length === 0 && visibleConnectors.length === 0 && !searchTerm && status === "all" ? (
             <div className="px-5 py-10 text-center">

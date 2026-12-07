@@ -6,7 +6,7 @@ import { ChevronDown, Cloud } from "lucide-react"
 import { AsciiBackground } from "@/modules/nova-web/components/ascii-background"
 import { Composer } from "@/modules/nova-web/components/composer"
 import { NovaIcon } from "@/modules/nova-web/components/nova-icon"
-import { ChatAppearancePicker, useChatAppearance } from "@/modules/nova-web/components/chat-appearance"
+import { useChatAppearance } from "@/modules/nova-web/components/chat-appearance"
 import { contrastingText } from "@/modules/nova-web/chat-appearance"
 import { ProjectPicker, type ProjectSelection } from "@/modules/nova-web/components/project-picker"
 import type { LocalAttachment } from "@/modules/nova/attachments/contracts"
@@ -53,7 +53,7 @@ export function EmptyHome({
   localProject?: LocalProjectDto | null
   workspaceControls?: ReactNode
 }) {
-  const { appearance, update } = useChatAppearance()
+  const { appearance } = useChatAppearance()
   const text = appearance.text ?? contrastingText(appearance.background)
   const theme = {
     "--chat-bg": appearance.background,
@@ -86,7 +86,6 @@ export function EmptyHome({
   return (
     <div style={theme} className="relative isolate flex h-full min-h-0 flex-col">
       <AsciiBackground color={appearance.ascii} image={appearance.image === "clouds" ? "/cloudy.png" : "/nova/ascii-night.webp"} appearance={appearance} />
-      <ChatAppearancePicker appearance={appearance} onChange={update} />
       <div className="pointer-events-none relative z-[1] flex min-h-0 flex-1 flex-col items-center justify-center px-5 pb-8 text-center">
         <NovaIcon size="lg" alt="" className="mb-5 size-11" />
         <h1 className="text-[26px] font-normal tracking-[-0.04em] sm:text-[30px]">What should we work on?</h1>
