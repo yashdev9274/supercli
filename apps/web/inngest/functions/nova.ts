@@ -22,6 +22,7 @@ import {
   persistMutationProposal,
   reconcileApprovalContinuations,
 } from "@/modules/nova/mutations/service"
+import { runBotAgentTurn } from "@/modules/nova/bot-turn"
 import {
   claimRunOutbox,
   completeMutationRun,
@@ -97,6 +98,25 @@ export const processNovaRun = inngest.createFunction(
       gatherRunPrompt(claimed.agentSessionId, claimed.messageId, claimed.surfaceId),
     )
     await step.run("begin-planning", () => transitionRun(claimed.runId, "planning"))
+    // Lane B: a connected coding agent owns the turn when one exists; the
+    // single-shot LLM below is the fallback for unconnected installers.
+    const botTurn = await step.run("run-bot-agent-turn", () =>
+      runBotAgentTurn({
+        runId: claimed.runId,
+        agentSessionId: claimed.agentSessionId,
+        surfaceId: claimed.surfaceId,
+        messageId: claimed.messageId,
+      }),
+    )
+    if (botTurn) {
+      await step.run("complete-run", () => completeRunOutbox(outboxEventId, claimed))
+      return {
+        runId: claimed.runId,
+        activityId: botTurn.activityId,
+        agent: botTurn.provider,
+        finishReason: botTurn.finishReason,
+      }
+    }
     const response = await step.run("generate-response-or-proposal", () =>
       generateNovaResponse(prompt),
     )

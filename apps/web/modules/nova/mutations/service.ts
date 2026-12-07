@@ -9,6 +9,7 @@ import {
 } from "@super/nova"
 
 import { inngest } from "@/inngest/client"
+import { requestActivityDelivery } from "@/modules/nova/delivery/service"
 import {
   postGitHubReplyViaComposio,
   postLinearReplyViaComposio,
@@ -86,7 +87,7 @@ export async function persistMutationProposal(input: {
   const policy = TOOL_POLICY[input.proposal.tool]
   const expiresAt = new Date(Date.now() + APPROVAL_TTL_MS)
 
-  return prisma.$transaction(async (tx) => {
+  const proposal = await prisma.$transaction(async (tx) => {
     const run = await tx.agentRun.findFirst({
       where: {
         id: input.runId,
@@ -224,6 +225,13 @@ export async function persistMutationProposal(input: {
 
     return { approvalId: approval.id, activityId: activity.id }
   })
+
+  // Post the approval prompt to the surface so the thread can reply
+  // approve/deny (docs/nova-bot-plan.md Phase 3).
+  await requestActivityDelivery(proposal.activityId).catch((error) =>
+    console.error("[nova/mutations] approval delivery enqueue failed", error),
+  )
+  return proposal
 }
 
 export async function publishApprovalContinuation(outboxEventId: string): Promise<void> {

@@ -1,4 +1,4 @@
-import prisma from "@super/db"
+import prisma, { type Prisma } from "@super/db"
 
 import { inngest } from "@/inngest/client"
 import {
@@ -6,6 +6,8 @@ import {
   postLinearReplyViaComposio,
   postSlackReplyViaComposio,
 } from "@/modules/nova/providers/composio"
+import { githubInstallationId, submitGitHubPullRequestReview } from "@/modules/nova/providers/github"
+import { postLinearAgentActivity } from "@/modules/nova/providers/linear"
 
 const DELIVERY_PROVIDERS = new Set(["slack", "linear", "github"])
 const DELIVERY_LEASE_MS = 5 * 60 * 1000
@@ -82,7 +84,103 @@ export async function reconcileActivityDeliveryOutbox(limit = 100): Promise<{
   return { published, failed }
 }
 
-function deliveryText(activity: { title: string | null; body: string | null }): string | null {
+/**
+ * Enqueue surface delivery for an activity created outside
+ * createResponseActivity (harness interactions, approval requests). Safe to
+ * call repeatedly — the outbox row is idempotent per activity.
+ */
+export async function requestActivityDelivery(activityId: string): Promise<void> {
+  const activity = await prisma.agentActivity.findUnique({
+    where: { id: activityId },
+    select: { agentSessionId: true, agentSession: { select: { organizationId: true } } },
+  })
+  if (!activity) return
+  const outbox = await prisma.novaOutboxEvent.upsert({
+    where: { idempotencyKey: `activity:${activityId}:delivery` },
+    create: {
+      organizationId: activity.agentSession.organizationId,
+      agentSessionId: activity.agentSessionId,
+      topic: "nova.activity.delivery.requested",
+      idempotencyKey: `activity:${activityId}:delivery`,
+      payload: { activityId },
+    },
+    update: {},
+    select: { id: true, status: true },
+  })
+  if (outbox.status !== "completed") {
+    await publishDeliveryOutbox(outbox.id, activityId)
+  }
+}
+
+function interactionPromptText(activity: {
+  title: string | null
+  body: string | null
+  data: unknown
+}): string | null {
+  const data = activity.data && typeof activity.data === "object" && !Array.isArray(activity.data)
+    ? activity.data as Record<string, unknown>
+    : null
+  const payload = data?.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
+    ? data.payload as Record<string, unknown>
+    : null
+  const args = payload?.args && typeof payload.args === "object" && !Array.isArray(payload.args)
+    ? payload.args as Record<string, unknown>
+    : null
+  if (data?.kind === "question") {
+    const questions = Array.isArray(args?.questions) ? args.questions : []
+    const lines = questions.map((question) => {
+      const entry = question && typeof question === "object" ? question as Record<string, unknown> : {}
+      return `• ${String(entry.question ?? "Question").slice(0, 500)}`
+    }).filter(Boolean)
+    if (!lines.length) return null
+    return [
+      activity.title?.trim() || "Nova has a question",
+      ...lines,
+      questions.length === 1 ? "Reply with your answer." : "Reply with an answer for each question, in order.",
+    ].join("\n")
+  }
+  const detail = typeof args?.reason === "string" && args.reason.trim()
+    ? args.reason.trim().slice(0, 2_000)
+    : typeof args?.command === "string" && args.command.trim()
+      ? args.command.trim().slice(0, 2_000)
+      : activity.body?.trim()
+  if (!detail) return null
+  return [
+    activity.title?.trim() || "Approval required",
+    detail,
+    'Reply "approve" or "deny" to decide.',
+  ].join("\n")
+}
+
+const GITHUB_REVIEW_EVENTS = new Set(["COMMENT", "APPROVE", "REQUEST_CHANGES"])
+
+/** activity.data.githubReview = { event } opts a GitHub PR reply into a
+ *  pull_request_review submission instead of an issue comment. */
+function githubReviewEvent(data: unknown): "COMMENT" | "APPROVE" | "REQUEST_CHANGES" | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null
+  const review = (data as Record<string, unknown>).githubReview
+  if (!review || typeof review !== "object" || Array.isArray(review)) return null
+  const event = (review as Record<string, unknown>).event
+  return typeof event === "string" && GITHUB_REVIEW_EVENTS.has(event)
+    ? event as "COMMENT" | "APPROVE" | "REQUEST_CHANGES"
+    : null
+}
+
+function deliveryText(activity: {
+  type: string
+  title: string | null
+  body: string | null
+  data: unknown
+}): string | null {
+  if (activity.type === "approval_request") {
+    const title = activity.title?.trim() || "Approval required"
+    const body = activity.body?.trim()
+    return [title, ...(body ? [body] : []), 'Reply "approve" or "deny" to decide.'].join("\n")
+  }
+  if (activity.type === "harness_interaction") {
+    const prompt = interactionPromptText(activity)
+    if (prompt) return prompt
+  }
   const body = activity.body?.trim()
   if (body) return body
   const title = activity.title?.trim()
@@ -120,9 +218,22 @@ export async function createResponseActivity(input: {
           surfaceId: input.surfaceId,
           type: input.type ?? "response",
         },
-        select: { id: true },
+        select: { id: true, data: true },
       })
       if (existing) {
+        // Merge caller metadata (lane/provider/githubReview) into the
+        // activity completeRun already wrote so delivery can use it.
+        if (input.data) {
+          const prior = existing.data && typeof existing.data === "object" && !Array.isArray(existing.data)
+            ? existing.data as Record<string, unknown>
+            : {}
+          await tx.agentActivity.update({
+            where: { id: existing.id },
+            data: {
+              data: JSON.parse(JSON.stringify({ ...prior, ...input.data })) as Prisma.InputJsonValue,
+            },
+          })
+        }
         const outbox = await tx.novaOutboxEvent.upsert({
           where: { idempotencyKey: `activity:${existing.id}:delivery` },
           create: {
@@ -204,7 +315,6 @@ export async function deliverActivity(activityId: string): Promise<{
     },
   })
   if (!activity) throw new Error("Nova activity not found")
-  if (activity.type === "approval_request") return { delivered: 0, ignored: 1 }
   const text = deliveryText(activity)
   const surface = activity.surface
   const installation = surface?.installation
@@ -261,23 +371,50 @@ export async function deliverActivity(activityId: string): Promise<{
       })
     } else if (surface.provider === "linear") {
       if (!surface.externalContainerId) throw new Error("Linear surface is missing its issue identity")
-      externalId = await postLinearReplyViaComposio({
-        organizationId: activity.agentSession.organizationId,
-        issueId: surface.externalContainerId,
-        text,
-      })
+      // Native agent-session activity first (richer UX, keeps session state
+      // accurate); fall back to a plain issue comment when unavailable.
+      try {
+        externalId = await postLinearAgentActivity({
+          organizationId: activity.agentSession.organizationId,
+          installationId: installation.id,
+          credentialRef: installation.credentialRef ?? null,
+          agentSessionId: surface.externalSurfaceId,
+          text,
+          type: activity.type === "error" ? "error" : "response",
+        })
+      } catch {
+        externalId = await postLinearReplyViaComposio({
+          organizationId: activity.agentSession.organizationId,
+          issueId: surface.externalContainerId,
+          text,
+        })
+      }
     } else {
       const separator = surface.externalSurfaceId.lastIndexOf("#")
       const issueNumber = Number(surface.externalSurfaceId.slice(separator + 1))
       if (separator < 1 || !Number.isSafeInteger(issueNumber) || issueNumber <= 0) {
         throw new Error("GitHub surface is missing its issue identity")
       }
-      externalId = await postGitHubReplyViaComposio({
-        organizationId: activity.agentSession.organizationId,
-        repository: surface.externalSurfaceId.slice(0, separator),
-        issueNumber,
-        text,
-      })
+      const repository = surface.externalSurfaceId.slice(0, separator)
+      const reviewEvent = githubReviewEvent(activity.data)
+      if (reviewEvent) {
+        const appInstallationId = githubInstallationId(installation.config)
+        if (!appInstallationId) throw new Error("GitHub installation is missing its App installation id")
+        externalId = await submitGitHubPullRequestReview({
+          installationId: appInstallationId,
+          repository,
+          number: issueNumber,
+          event: reviewEvent,
+          body: text,
+        })
+      } else {
+        externalId = await postGitHubReplyViaComposio({
+          organizationId: activity.agentSession.organizationId,
+          repository,
+          issueNumber,
+          text,
+        })
+      }
     }
 
     await prisma.$transaction([

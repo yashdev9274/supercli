@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import type { PrDiffFile, ReviewDetail } from "@/modules/dashboard/actions"
+import type { PrDiffFile, ReviewDetail, PrGithubDetails } from "@/modules/dashboard/actions"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { extractFindingsSection, parseFindings, severityRank } from "@/modules/bugs-caught/lib/parse-findings"
@@ -343,6 +343,7 @@ function PrStateBadge({ state }: { state?: ReviewDetail["prState"] }) {
       </span>
     )
   }
+  if (!state) return <span className="text-muted-foreground">Unknown</span>
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-medium text-emerald-400">
       <GitPullRequest className="h-3.5 w-3.5" /> Open
@@ -356,20 +357,36 @@ function OverviewBody({
   completed,
   onGenerate,
   generatePending,
+  novaLayout = false,
+  githubDetails,
+  githubLoading,
+  githubError,
+  onGithubRetry,
+  onComment,
+  commentPending,
 }: {
   review: ReviewDetail
   isGenerating: boolean
   completed: boolean
   onGenerate: () => void
   generatePending: boolean
+  novaLayout?: boolean
+  githubDetails?: PrGithubDetails
+  githubLoading?: boolean
+  githubError?: string
+  onGithubRetry?: () => void
+  onComment?: (body: string) => Promise<void>
+  commentPending?: boolean
 }) {
+  const [comment, setComment] = useState("")
+  const [commentError, setCommentError] = useState("")
   const githubUsername = review.author || "unknown"
 
   return (
     <article className="mx-auto w-full max-w-[840px] pb-16">
       <div className="border-b border-border/70 pb-6">
-        <PrStateBadge state={review.prState} />
-        <p className="mt-4 text-[12px] text-muted-foreground">
+        {!novaLayout ? <PrStateBadge state={review.prState} /> : null}
+        <p className={cn("text-[12px] text-muted-foreground", !novaLayout && "mt-4")}>
           {review.repository.fullName} · #{review.prNumber}
         </p>
         <h1 className="mt-1.5 text-[26px] font-semibold leading-tight tracking-[-0.025em] text-foreground">
@@ -412,6 +429,20 @@ function OverviewBody({
         </div>
       </div>
 
+      {novaLayout && githubError ? <div role="alert" className="mt-5 rounded-md border border-red-400/25 bg-red-400/5 px-3 py-2 text-xs text-red-300">{githubError} <button type="button" onClick={onGithubRetry} className="ml-2 underline">Retry</button></div> : null}
+      {novaLayout ? (
+        <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-4 gap-y-4 border-b border-border/70 py-6 text-[12px] sm:grid-cols-[110px_minmax(0,1fr)]">
+          <dt className="text-muted-foreground">Status</dt><dd><PrStateBadge state={review.prState} /></dd>
+          <dt className="text-muted-foreground">Branch</dt><dd className="min-w-0 break-words">{review.baseRef && review.headRef ? <><span className="font-mono">{review.headRef}</span><span className="px-2 text-muted-foreground">→</span><span className="font-mono">{review.baseRef}</span></> : "Unavailable"}</dd>
+          <dt className="text-muted-foreground">Checks</dt><dd>{githubLoading ? "Loading…" : githubDetails?.checks ? `${githubDetails.checks.length} checks` : "Unavailable"}</dd>
+          <dt className="text-muted-foreground">Reviewers</dt><dd>{githubLoading ? "Loading…" : githubDetails ? githubDetails.reviewers.join(", ") || "None" : "Unavailable"}</dd>
+          <dt className="text-muted-foreground">Labels</dt><dd>{githubLoading ? "Loading…" : githubDetails ? githubDetails.labels.join(", ") || "None" : "Unavailable"}</dd>
+          <dt className="text-muted-foreground">Thread</dt><dd className="text-muted-foreground">PR thread linking not supported</dd>
+          <dt className="text-muted-foreground">Issue</dt><dd>{githubLoading ? "Loading…" : githubDetails?.linkedIssues ? githubDetails.linkedIssues.length ? githubDetails.linkedIssues.map((issue) => <a key={issue.url} href={issue.url} target="_blank" rel="noopener noreferrer" className="mr-2 text-primary hover:underline">#{issue.number} {issue.title}</a>) : "No issues" : "Unavailable"}</dd>
+          <dt className="text-muted-foreground">Files</dt><dd>{review.changedFiles ?? "—"}{typeof review.additions === "number" ? <span className="ml-3 font-mono text-emerald-500">+{review.additions}</span> : null}{typeof review.deletions === "number" ? <span className="ml-2 font-mono text-red-400">−{review.deletions}</span> : null}</dd>
+          <dt className="text-muted-foreground">Review</dt><dd className="capitalize">{review.status.replaceAll("_", " ")}</dd>
+        </dl>
+      ) : null}
       <section className="py-7">
         <h2 className="mb-5 text-[18px] font-semibold tracking-tight text-foreground">
           Description
@@ -432,6 +463,9 @@ function OverviewBody({
               Supercode review
             </span>
           </div>
+          {novaLayout && completed ? (
+            <Button size="sm" variant="outline" onClick={onGenerate} disabled={generatePending} className="h-7 text-[11px]">Regenerate</Button>
+          ) : null}
           {!completed ? (
             <span className="text-[11px] text-muted-foreground/55">
               {isGenerating ? "Running — auto-refreshes" : "Ready to review"}
@@ -467,6 +501,24 @@ function OverviewBody({
           </div>
         )}
       </section>
+      {novaLayout ? (
+        <>
+          <section className="border-b border-border/70 py-7">
+            <h2 className="mb-3 text-sm font-semibold">Checks <span className="ml-1 text-xs font-normal text-muted-foreground">{githubDetails?.checks?.length ?? ""}</span></h2>
+            {githubLoading ? <p className="text-xs text-muted-foreground">Loading checks…</p> : githubError || githubDetails?.checks == null ? <div className="text-xs text-muted-foreground">{githubError || "GitHub checks are unavailable."} <button type="button" onClick={onGithubRetry} className="ml-2 underline">Retry</button></div> : githubDetails.checks.length === 0 ? <p className="text-xs text-muted-foreground">No checks reported.</p> : <div className="space-y-1">{githubDetails.checks.map((check, index) => <div key={`${check.name}-${index}`} className="flex items-center gap-2 py-1.5 text-xs"><span className={cn("w-3 text-center", check.status === "success" ? "text-emerald-400" : ["failure", "error", "timed_out", "action_required"].includes(check.status) ? "text-red-400" : "text-muted-foreground")}>{check.status === "success" ? "✓" : ["failure", "error", "timed_out", "action_required"].includes(check.status) ? "×" : "•"}</span><span className="min-w-0 flex-1 break-words">{check.name}</span>{check.url ? <a href={check.url} target="_blank" rel="noopener noreferrer" className="shrink-0 capitalize text-muted-foreground hover:text-foreground">{check.status.replaceAll("_", " ")} ↗</a> : <span className="shrink-0 capitalize text-muted-foreground">{check.status.replaceAll("_", " ")}</span>}</div>)}</div>}
+          </section>
+          <section className="py-7">
+            <h2 className="mb-4 text-sm font-semibold">Activity</h2>
+            {githubLoading ? <p className="text-xs text-muted-foreground">Loading activity…</p> : githubError || githubDetails?.activity == null ? <div className="text-xs text-muted-foreground">{githubError || "GitHub activity is unavailable."} <button type="button" onClick={onGithubRetry} className="ml-2 underline">Retry</button></div> : githubDetails.activity.length === 0 ? <p className="text-xs text-muted-foreground">No comments yet.</p> : <div className="space-y-3">{githubDetails.activity.map((entry) => <article key={entry.id} className="overflow-hidden rounded-lg border border-border bg-card/30"><header className="flex items-center gap-2 border-b border-border px-4 py-3 text-xs">{entry.avatar ? <img src={entry.avatar} alt="" className="size-5 rounded-full" /> : null}<strong className="font-medium">{entry.author}</strong><span className="text-muted-foreground">{entry.kind === "review" ? "reviewed" : "commented"}</span><a href={entry.url} target="_blank" rel="noopener noreferrer" className="ml-auto text-muted-foreground hover:text-foreground">{new Date(entry.createdAt).toLocaleDateString()} ↗</a></header><div className="overflow-x-auto px-4 py-3"><ReviewMarkdown source={entry.body} /></div></article>)}</div>}
+            {onComment ? <form className="mt-5 rounded-lg border border-border bg-card/30 p-3" onSubmit={async (event) => { event.preventDefault(); if (!comment.trim() || commentPending) return; setCommentError(""); try { await onComment(comment.trim()); setComment("") } catch (error) { setCommentError(error instanceof Error ? error.message : "Could not post comment") } }}>
+              <label htmlFor="nova-pr-comment" className="sr-only">Comment on GitHub</label>
+              <textarea id="nova-pr-comment" value={comment} onChange={(event) => setComment(event.target.value)} maxLength={65536} placeholder="Leave a comment on GitHub…" className="min-h-24 w-full resize-y bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+              {commentError ? <p role="alert" className="mb-2 text-xs text-red-400">{commentError}</p> : null}
+              <div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">Posted to GitHub</span><Button type="submit" size="sm" disabled={!comment.trim() || commentPending}>{commentPending ? "Posting…" : "Comment"}</Button></div>
+            </form> : null}
+          </section>
+        </>
+      ) : null}
     </article>
   )
 }
@@ -627,6 +679,13 @@ export function PrWorkspace({
   generatePending,
   reviewMode = "dashboard",
   publishReview,
+  novaLayout = false,
+  githubDetails,
+  githubLoading,
+  githubError,
+  onGithubRetry,
+  onComment,
+  commentPending,
 }: {
   activeId: string
   review: ReviewDetail | null | undefined
@@ -640,6 +699,13 @@ export function PrWorkspace({
   onGenerate: () => void
   generatePending: boolean
   reviewMode?: "dashboard" | "public"
+  novaLayout?: boolean
+  githubDetails?: PrGithubDetails
+  githubLoading?: boolean
+  githubError?: string
+  onGithubRetry?: () => void
+  onComment?: (body: string) => Promise<void>
+  commentPending?: boolean
   publishReview?: {
     pending: boolean
     added: boolean
@@ -678,7 +744,7 @@ export function PrWorkspace({
 
   return (
     <div className="@container/pr-workspace flex h-full min-h-0 flex-1 flex-col bg-background">
-      <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-2 @min-[640px]/pr-workspace:h-11 @min-[640px]/pr-workspace:flex-nowrap @min-[640px]/pr-workspace:py-0">
+      <header className={cn("flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-2 @min-[640px]/pr-workspace:h-11 @min-[640px]/pr-workspace:flex-nowrap @min-[640px]/pr-workspace:py-0", novaLayout && "hidden")}>
         <div className="flex min-w-0 flex-1 basis-full items-center gap-2 text-[12px] @min-[640px]/pr-workspace:basis-auto">
           <GitPullRequest className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
           {review ? (
@@ -755,13 +821,13 @@ export function PrWorkspace({
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <FileTreePanel
+        {!novaLayout || tab === "Diff" ? <FileTreePanel
           review={review}
           files={files}
           isLoading={filesLoading}
           selectedFile={selectedFile}
           onSelectFile={selectFile}
-        />
+        /> : null}
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-5">
@@ -776,7 +842,7 @@ export function PrWorkspace({
                     tab === item ? "text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {item === "Overview" ? "Description" : `Diff ${files.length || ""}`}
+                  {item === "Overview" ? (novaLayout ? "Overview" : "Description") : `Diff ${files.length || ""}`}
                   {tab === item ? (
                     <span className="absolute inset-x-0 bottom-0 h-px bg-foreground" />
                   ) : null}
@@ -796,7 +862,7 @@ export function PrWorkspace({
                 <button
                   type="button"
                   aria-label="Open bugs found"
-                  className="flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-[11px] text-muted-foreground hover:bg-muted/40 hover:text-foreground @min-[1120px]/pr-workspace:hidden"
+                  className={cn("flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-[11px] text-muted-foreground hover:bg-muted/40 hover:text-foreground", (!novaLayout || tab !== "Overview") && "@min-[1120px]/pr-workspace:hidden")}
                 >
                   <Bug className="h-3 w-3" aria-hidden="true" />
                   Bugs <span className="font-mono text-[10px]">{completed ? findings.length : "—"}</span>
@@ -834,13 +900,20 @@ export function PrWorkspace({
                 completed={completed}
                 onGenerate={onGenerate}
                 generatePending={generatePending}
+                novaLayout={novaLayout}
+                githubDetails={githubDetails}
+                githubLoading={githubLoading}
+                githubError={githubError}
+                onGithubRetry={onGithubRetry}
+                onComment={onComment}
+                commentPending={commentPending}
               />
             ) : (
               <DiffView files={files} isLoading={filesLoading} expandedFiles={expandedFiles} onToggleFile={toggleFile} />
             )}
           </div>
         </section>
-        <aside aria-label="Bugs found" className="hidden min-h-0 w-[300px] shrink-0 flex-col border-l border-border bg-card/25 @min-[1120px]/pr-workspace:flex @min-[1440px]/pr-workspace:w-[320px]">
+        <aside aria-label="Bugs found" className={cn(novaLayout && tab === "Overview" && "!hidden", "hidden min-h-0 w-[300px] shrink-0 flex-col border-l border-border bg-card/25 @min-[1120px]/pr-workspace:flex @min-[1440px]/pr-workspace:w-[320px]")}>
           <ReviewFindingsPanel
             findings={findings}
             filenames={filenames}

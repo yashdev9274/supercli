@@ -67,7 +67,7 @@ describe("Nova provider event normalization", () => {
 
     expect(event?.providerDeliveryId).toBe("Ev1")
     expect(event?.surface?.externalSurfaceId).toBe("C1:1700000000.001")
-    expect(event?.payload.text).toBe("<@U_NOVA> investigate this")
+    expect(event?.payload.text).toBe("investigate this")
   })
 
   test("ignores Slack bot events", () => {

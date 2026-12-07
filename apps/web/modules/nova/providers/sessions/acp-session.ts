@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import { issueGatewayGrant } from "../../gateway/token"
 import { requestAgentToolApproval } from "../agent-interactions"
 import type { CodexSessionEvent, CodexSessionStore } from "./codex-app-server"
+import { workspaceGitHubEnv } from "./workspace-env"
 
 /**
  * Web-lane ACP (Agent Client Protocol) provider sessions — shared transport
@@ -225,7 +226,7 @@ export function createAcpSessionManager(options: AcpSessionOptions) {
     entry.idle.unref?.()
   }
 
-  async function entryFor(sessionId: string, emit: (e: CodexSessionEvent) => void): Promise<Entry> {
+  async function entryFor(sessionId: string, emit: (e: CodexSessionEvent) => void, cwd?: string): Promise<Entry> {
     const existing = sessions.get(sessionId)
     if (existing && !existing.dead) { existing.emit = emit; touch(sessionId, existing); return existing }
     if (existing) {
@@ -249,8 +250,8 @@ export function createAcpSessionManager(options: AcpSessionOptions) {
 
     const sessionEnv = options.getEnv ? await options.getEnv(sessionId).catch(() => ({})) : {}
     const child = spawn(options.command, options.args ?? [], {
-      env: { ...process.env, ...options.env, ...sessionEnv },
-      cwd: options.cwd,
+      env: { ...process.env, ...options.env, ...sessionEnv, ...workspaceGitHubEnv(cwd) },
+      cwd: cwd ?? options.cwd,
       stdio: ["pipe", "pipe", "pipe"],
     })
     child.stderr?.resume()
@@ -284,10 +285,10 @@ export function createAcpSessionManager(options: AcpSessionOptions) {
       clientInfo: { name: "nova", version: "1.0.0" },
     })
 
-    const cwd = options.cwd ?? process.cwd()
+    const sessionCwd = cwd ?? options.cwd ?? process.cwd()
     if (saved?.nativeThread) {
       try {
-        await rpc(entry, "session/load", { sessionId: saved.nativeThread, cwd, mcpServers })
+        await rpc(entry, "session/load", { sessionId: saved.nativeThread, cwd: sessionCwd, mcpServers })
         entry.acpSessionId = saved.nativeThread
         entry.thread = saved.thread
       } catch {
@@ -295,7 +296,7 @@ export function createAcpSessionManager(options: AcpSessionOptions) {
       }
     }
     if (!entry.acpSessionId) {
-      const created = await rpc(entry, "session/new", { cwd, mcpServers }) as { sessionId?: string }
+      const created = await rpc(entry, "session/new", { cwd: sessionCwd, mcpServers }) as { sessionId?: string }
       entry.acpSessionId = created.sessionId
       entry.thread = randomUUID()
       emit({ type: "thread", id: entry.thread })
@@ -315,10 +316,10 @@ export function createAcpSessionManager(options: AcpSessionOptions) {
 
     async turn(
       sessionId: string,
-      input: { content: string; model?: string; runId?: string; signal?: AbortSignal },
+      input: { content: string; model?: string; runId?: string; signal?: AbortSignal; cwd?: string },
       emit: (e: CodexSessionEvent) => void,
     ): Promise<"completed" | "interrupted" | "failed"> {
-      const entry = await entryFor(sessionId, emit)
+      const entry = await entryFor(sessionId, emit, input.cwd)
       if (entry.busy) throw new Error("Session already has an active turn")
       entry.busy = true
       entry.runId = input.runId

@@ -1224,13 +1224,13 @@ function NovaWorkspace({
           onDecision={onDecision}
           onOpenSession={(sessionId) => navigate(`/s/${sessionId}`)}
         />
-      ) : view === "pulls" ? (
-        <PullsView onOpenPull={(id) => navigate(`/pulls/${encodeURIComponent(id)}`)} />
-      ) : view === "pull" && selectedPullId ? (
-        <PullDetailView
-          pullId={selectedPullId}
-          onBack={() => navigate("/pulls")}
-        />
+      ) : view === "pulls" || (view === "pull" && selectedPullId) ? (
+        <div className="flex h-full min-h-0 min-w-0 overflow-hidden">
+          <div className={cn("h-full min-w-0", selectedPullId && view === "pull" ? "hidden w-[41%] min-w-[320px] max-w-[714px] shrink-0 border-r border-white/[0.08] lg:block" : "w-full")}>
+            <PullsView selectedId={view === "pull" ? selectedPullId ?? undefined : undefined} onOpenPull={(id) => navigate(`/pulls/${encodeURIComponent(id)}`)} />
+          </div>
+          {view === "pull" && selectedPullId ? <div className="h-full min-w-0 flex-1"><PullDetailView key={selectedPullId} pullId={selectedPullId} onBack={() => navigate("/pulls")} /></div> : null}
+        </div>
       ) : view === "more" ? (
         <MoreView />
       ) : selectedId && session ? (

@@ -2,282 +2,90 @@
 
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronDown,
-  ExternalLink,
-  FolderGit2,
-  GitPullRequest,
-  Loader2,
-  Search,
-  SkipForward,
-} from "lucide-react"
+import { AlertTriangle, ChevronDown, GitMerge, GitPullRequest, Loader2, Search } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import {
-  getReviews,
-  type ReviewItem,
-} from "@/modules/dashboard/actions"
+import { getReviews, type ReviewItem } from "@/modules/dashboard/actions"
 import { getConnectedRepos } from "@/modules/dashboard/actions/analytics"
-import { NovaMark } from "@/modules/nova-web/components/timeline"
 
-type ReviewStatus =
-  | "completed"
-  | "pending"
-  | "failed"
-  | "unreviewed"
-  | "skipped"
-  | "trial_ended"
+type StateFilter = "open" | "merged" | "closed" | "all"
 
-function StatusBadge({ status }: { status: string }) {
-  if (status === "completed") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400">
-        <CheckCircle2 className="size-3.5" />
-        Reviewed
-      </span>
-    )
-  }
-  if (status === "pending") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-400">
-        <Loader2 className="size-3.5 animate-spin" />
-        Reviewing
-      </span>
-    )
-  }
-  if (status === "failed") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[11px] text-red-400">
-        <AlertTriangle className="size-3.5" />
-        Failed
-      </span>
-    )
-  }
-  if (status === "skipped" || status === "trial_ended") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[11px] text-[#85858e]">
-        <SkipForward className="size-3.5" />
-        Skipped
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] text-[#8a8a8a]">
-      <GitPullRequest className="size-3.5" />
-      Unreviewed
-    </span>
-  )
+function updatedLabel(value: Date | string) {
+  const elapsed = Date.now() - new Date(value).getTime()
+  if (!Number.isFinite(elapsed)) return ""
+  const days = Math.max(0, Math.floor(elapsed / 86_400_000))
+  if (days === 0) return "Today"
+  if (days < 7) return `${days}d`
+  if (days < 30) return `${Math.floor(days / 7)}w`
+  return `${Math.floor(days / 30)}mo`
 }
 
-function prStateChip(state?: ReviewItem["prState"]) {
-  if (state === "merged") return "bg-violet-500/15 text-violet-300"
-  if (state === "closed") return "bg-red-500/10 text-red-300"
-  return "bg-emerald-500/10 text-emerald-300"
-}
-
-export function PullsView({
-  onOpenPull,
-}: {
+export function PullsView({ onOpenPull, selectedId }: {
   onOpenPull: (id: string) => void
+  selectedId?: string
 }) {
   const [query, setQuery] = useState("")
-  const [repoFilter, setRepoFilter] = useState<string>("all")
-  const [statusFilter, setStatusFilter] = useState<"all" | ReviewStatus>("all")
-
+  const [repoFilter, setRepoFilter] = useState("all")
+  const [stateFilter, setStateFilter] = useState<StateFilter>("all")
   const { data: repos = [] } = useQuery({
     queryKey: ["nova-connected-repos"],
     queryFn: () => getConnectedRepos(),
     staleTime: 60_000,
   })
-
   const { data: reviews = [], isLoading, isFetching, error } = useQuery({
     queryKey: ["nova-reviews", repoFilter === "all" ? undefined : repoFilter],
     queryFn: () => getReviews(repoFilter === "all" ? undefined : repoFilter),
-    refetchInterval: (q) =>
-      q.state.data?.some((item) => item.status === "pending") ? 5_000 : false,
+    refetchInterval: (q) => q.state.data?.some((item) => item.status === "pending") ? 5_000 : false,
   })
-
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const search = query.trim().toLowerCase()
     return reviews.filter((item) => {
-      if (statusFilter !== "all" && item.status !== statusFilter) return false
-      if (!q) return true
-      return (
-        item.prTitle.toLowerCase().includes(q)
-        || item.repository.fullName.toLowerCase().includes(q)
-        || String(item.prNumber).includes(q)
-        || (item.summary ?? "").toLowerCase().includes(q)
-      )
+      if (stateFilter !== "all" && item.prState !== stateFilter) return false
+      return !search || `${item.prTitle} ${item.repository.fullName} ${item.prNumber}`.toLowerCase().includes(search)
     })
-  }, [query, reviews, statusFilter])
-
-  const counts = useMemo(() => {
-    const base = {
-      all: reviews.length,
-      completed: 0,
-      pending: 0,
-      unreviewed: 0,
-      failed: 0,
-    }
-    for (const item of reviews) {
-      if (item.status in base) {
-        base[item.status as keyof typeof base] += 1
-      }
-    }
-    return base
-  }, [reviews])
+  }, [query, reviews, stateFilter])
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#0e0e10]">
-      <div className="mx-auto w-full max-w-[1040px] shrink-0 px-5 pb-5 pt-10 sm:px-10 sm:pt-14">
-        <div className="flex items-start gap-3">
-          <NovaMark />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-[22px] font-medium tracking-[-0.025em] text-[#e8e8e8]">Pull requests</h1>
-            <p className="mt-0.5 text-[12px] text-[#85858e]">
-              Supercode Review across connected repositories
-              {isFetching && !isLoading ? " · refreshing" : ""}
-            </p>
-          </div>
+    <div className="flex h-full min-h-0 flex-col bg-[#111113] text-[#e8e8ea]">
+      <header className="flex h-[50px] shrink-0 items-center border-b border-white/[0.08] px-5">
+        <h1 className="text-[13px] font-semibold">Pull requests</h1>
+        {isFetching && !isLoading ? <span className="ml-2 text-[11px] text-[#85858e]">Refreshing…</span> : null}
+      </header>
+      <div className="shrink-0 space-y-2 px-3 py-3">
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Pull request state">
+          {([ ["open", "Open"], ["merged", "Merged"], ["closed", "Closed"], ["all", "All"] ] as const).map(([value, label]) => (
+            <button key={value} type="button" onClick={() => setStateFilter(value)} aria-pressed={stateFilter === value} className={cn("rounded-md border border-white/[0.08] px-3 py-1.5 text-xs transition-colors", stateFilter === value ? "bg-white/[0.1] text-white" : "bg-white/[0.03] text-[#99999f] hover:bg-white/[0.07] hover:text-white")}>{label}</button>
+          ))}
         </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <div className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#151517] px-3">
-            <Search className="size-3.5 text-[#7c7c85]" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search PRs, repos, summaries"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-[#e8e8e8] outline-none placeholder:text-[#71717a]"
-            />
-          </div>
-
-          <label className="relative">
-            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#151517] px-3 text-[12px] text-[#a0a0a0]">
-              <FolderGit2 className="size-3.5" />
-              {repoFilter === "all" ? "All repos" : repoFilter}
-              <ChevronDown className="size-3 opacity-60" />
-            </span>
-            <select
-              value={repoFilter}
-              onChange={(event) => setRepoFilter(event.target.value)}
-              className="absolute inset-0 cursor-pointer opacity-0"
-              aria-label="Repository filter"
-            >
+        <div className="flex gap-2">
+          <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-white/[0.08] bg-white/[0.025] px-2.5">
+            <Search className="size-3.5 shrink-0 text-[#85858e]" />
+            <input aria-label="Search pull requests" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search pull requests" className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#71717a]" />
+          </label>
+          <label className="relative flex h-8 max-w-[45%] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2.5 text-xs text-[#aaa]">
+            <span className="truncate">{repoFilter === "all" ? "All repos" : repoFilter}</span><ChevronDown className="size-3 shrink-0" />
+            <select aria-label="Repository filter" value={repoFilter} onChange={(event) => setRepoFilter(event.target.value)} className="absolute inset-0 w-full cursor-pointer opacity-0">
               <option value="all">All repos</option>
-              {repos.map((repo) => (
-                <option key={repo.fullName ?? repo.name} value={repo.fullName ?? repo.name}>
-                  {repo.fullName ?? repo.name}
-                </option>
-              ))}
+              {repos.map((repo) => <option key={repo.fullName ?? repo.name} value={repo.fullName ?? repo.name}>{repo.fullName ?? repo.name}</option>)}
             </select>
           </label>
         </div>
-
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {(
-            [
-              ["all", "All", counts.all],
-              ["completed", "Reviewed", counts.completed],
-              ["pending", "Pending", counts.pending],
-              ["unreviewed", "Unreviewed", counts.unreviewed],
-              ["failed", "Failed", counts.failed],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setStatusFilter(id)}
-              className={cn(
-                "rounded-full px-2.5 py-1 text-[11px] transition",
-                statusFilter === id
-                  ? "bg-white/[0.08] text-white"
-                  : "text-[#85858e] hover:bg-white/[0.04] hover:text-[#a0a0a0]",
-              )}
-            >
-              {label}
-              <span className="ml-1.5 font-mono text-[10px] opacity-60">{count}</span>
-            </button>
-          ))}
-        </div>
       </div>
-
-      <div className="mx-auto min-h-0 w-full max-w-[1040px] flex-1 overflow-y-auto">
-        {isLoading ? (
-          <div className="flex h-40 items-center justify-center gap-2 text-[12px] text-[#85858e]">
-            <Loader2 className="size-3.5 animate-spin" />
-            Loading pull requests…
-          </div>
-        ) : error ? (
-          <div className="mx-auto max-w-lg px-6 py-16 text-center">
-            <AlertTriangle className="mx-auto size-5 text-amber-400" />
-            <p className="mt-3 text-[13px] text-[#c8c8c8]">Could not load reviews</p>
-            <p className="mt-1 text-[12px] text-[#85858e]">
-              {error instanceof Error ? error.message : "Connect GitHub in Connections and try again."}
-            </p>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="mx-auto max-w-lg px-6 py-16 text-center">
-            <GitPullRequest className="mx-auto size-5 text-[#71717a]" />
-            <p className="mt-3 text-[13px] text-[#c8c8c8]">
-              {reviews.length === 0 ? "No pull requests yet" : "No matches"}
-            </p>
-            <p className="mt-1 text-[12px] text-[#85858e]">
-              {reviews.length === 0
-                ? "Connect a GitHub repo under Connections, then open PRs will appear here for Supercode Review."
-                : "Try a different search or filter."}
-            </p>
-          </div>
-        ) : (
-          <div className="mx-5 mb-10 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517] divide-y divide-white/[0.06] sm:mx-10">
-            {filtered.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onOpenPull(item.id)}
-                className="flex w-full items-start gap-3 px-5 py-3.5 text-left transition hover:bg-[#151517]"
-              >
-                <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] text-[#8a8a8a]">
-                  <GitPullRequest className="size-3.5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start gap-2">
-                    <p className="min-w-0 flex-1 truncate text-[13px] text-[#e4e4e4]">
-                      {item.prTitle}
-                    </p>
-                    <StatusBadge status={item.status} />
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#85858e]">
-                    <span className="font-mono">{item.repository.fullName}</span>
-                    <span>#{item.prNumber}</span>
-                    {item.prState ? (
-                      <span className={cn("rounded-full px-1.5 py-0.5 capitalize", prStateChip(item.prState))}>
-                        {item.prState}
-                      </span>
-                    ) : null}
-                  </div>
-                  {item.summary ? (
-                    <p className="mt-1.5 line-clamp-2 text-[12px] leading-5 text-[#8a8a8a]">
-                      {item.summary}
-                    </p>
-                  ) : null}
-                </div>
-                <a
-                  href={item.prUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(event) => event.stopPropagation()}
-                  className="mt-1 text-[#7c7c85] transition hover:text-[#2dd4bf]"
-                  aria-label="Open on GitHub"
-                >
-                  <ExternalLink className="size-3.5" />
-                </a>
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+        {isLoading ? <div className="flex items-center justify-center gap-2 py-16 text-xs text-[#999]"><Loader2 className="size-4 animate-spin" /> Loading pull requests…</div> : error ? <div className="flex items-center gap-2 px-3 py-10 text-xs text-red-300"><AlertTriangle className="size-4" />{error instanceof Error ? error.message : "Could not load pull requests."}</div> : filtered.length === 0 ? <p className="px-3 py-10 text-center text-xs text-[#999]">{reviews.length ? "No pull requests match these filters." : "Connect a GitHub repository to see pull requests here."}</p> : <>
+          <div className="rounded-md bg-white/[0.035] px-3 py-2.5 text-xs text-[#c7c7ca]">Recently updated <span className="ml-1 text-[#777]">{filtered.length}</span></div>
+          <div className="mt-1 space-y-0.5">{filtered.map((item: ReviewItem) => {
+            const selected = selectedId === item.id || selectedId === encodeURIComponent(item.id)
+            const Icon = item.prState === "merged" ? GitMerge : GitPullRequest
+            return <button key={item.id} type="button" onClick={() => onOpenPull(item.id)} aria-current={selected ? "true" : undefined} className={cn("flex min-h-11 w-full items-center gap-2 rounded-md border px-3 text-left text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400", selected ? "border-violet-400/60 bg-white/[0.05]" : "border-transparent hover:bg-white/[0.045]")}>
+              <Icon className={cn("size-3.5 shrink-0", item.prState === "merged" ? "text-violet-400" : item.prState === "closed" ? "text-red-400" : "text-emerald-400")} />
+              <span className="shrink-0 font-mono text-[#85858e]">#{item.prNumber}</span>
+              <span className="min-w-0 flex-1 truncate text-[#e1e1e3]">{item.prTitle}</span>
+              <span className="hidden max-w-28 truncate text-[#85858e] sm:inline" title={item.repository.fullName}>{item.repository.name}</span>
+              <span className="shrink-0 tabular-nums text-[#85858e]">{updatedLabel(item.updatedAt ?? item.createdAt)}</span>
+            </button>
+          })}</div>
+        </>}
       </div>
     </div>
   )

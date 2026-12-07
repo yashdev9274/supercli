@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { connectorDefinition, type NativeConnectorProvider } from "./config"
 import { verifyConnectorState } from "./state"
 import { exchangeLinearCode } from "../providers/linear"
+import { storeConnectorCredential } from "../providers/installation-credentials"
 import { exchangeSlackCode } from "../providers/slack"
 
 function completionUrl(returnTo: "desktop" | "web", provider: NativeConnectorProvider): string {
@@ -36,7 +37,7 @@ export async function handleNativeConnectorCallback(
     const missingScopes = definition.requiredConversationScopes.filter(
       (scope) => !oauth.scopes.includes(scope),
     )
-    await prisma.externalInstallation.upsert({
+    const installation = await prisma.externalInstallation.upsert({
       where: {
         organizationId_provider_externalAccountId: {
           organizationId: state.organizationId,
@@ -54,7 +55,11 @@ export async function handleNativeConnectorCallback(
         grantedScopes: oauth.scopes,
         missingScopes,
         webhookStatus: "pending",
-        config: { canReceiveMessages: true, canReplyAsNova: true },
+        config: {
+          canReceiveMessages: true,
+          canReplyAsNova: true,
+          installedByUserId: state.userId,
+        },
         installedAt: new Date(),
       },
       update: {
@@ -64,10 +69,24 @@ export async function handleNativeConnectorCallback(
         grantedScopes: oauth.scopes,
         missingScopes,
         webhookStatus: "pending",
-        config: { canReceiveMessages: true, canReplyAsNova: true },
+        config: {
+          canReceiveMessages: true,
+          canReplyAsNova: true,
+          installedByUserId: state.userId,
+        },
         installedAt: new Date(),
       },
     })
+    try {
+      await storeConnectorCredential({
+        organizationId: state.organizationId,
+        installationId: installation.id,
+        provider,
+        credential: { ...oauth.credential },
+      })
+    } catch (error) {
+      console.error(`[nova/${provider}/callback] credential storage failed`, error)
+    }
     return NextResponse.redirect(completionUrl(state.returnTo, provider), 302)
   } catch (error) {
     console.error(`[nova/${provider}/callback]`, error)

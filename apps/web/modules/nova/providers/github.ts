@@ -101,6 +101,68 @@ export async function getGitHubInstallation(installationId: number): Promise<Git
   })
 }
 
+export async function createGitHubInstallationToken(installationId: number): Promise<{
+  token: string
+  expiresAt: string | null
+}> {
+  const result = await githubRequest<{ token?: string; expires_at?: string }>(
+    `https://api.github.com/app/installations/${installationId}/access_tokens`,
+    { method: "POST", token: githubAppJwt() },
+  )
+  if (!result.token) throw new Error("GitHub did not return an installation token")
+  return { token: result.token, expiresAt: result.expires_at ?? null }
+}
+
+export async function getGitHubPullRequestHead(input: {
+  token: string
+  repository: string
+  number: number
+}): Promise<{
+  headBranch: string | null
+  headSha: string | null
+  headRepository: string | null
+}> {
+  const pull = await githubRequest<{
+    head?: { ref?: string; sha?: string; repo?: { full_name?: string } | null }
+  }>(`https://api.github.com/repos/${input.repository}/pulls/${input.number}`, {
+    method: "GET",
+    token: input.token,
+  })
+  return {
+    headBranch: pull.head?.ref ?? null,
+    headSha: pull.head?.sha ?? null,
+    headRepository: pull.head?.repo?.full_name ?? null,
+  }
+}
+
+/** Submit a pull request review (COMMENT/APPROVE/REQUEST_CHANGES) with an
+ *  installation token — richer than an issue comment on PR surfaces. */
+export async function submitGitHubPullRequestReview(input: {
+  installationId: number
+  repository: string
+  number: number
+  event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"
+  body: string
+}): Promise<string> {
+  const { token } = await createGitHubInstallationToken(input.installationId)
+  const result = await githubRequest<{ id?: number }>(
+    `https://api.github.com/repos/${input.repository}/pulls/${input.number}/reviews`,
+    {
+      method: "POST",
+      token,
+      body: JSON.stringify({ event: input.event, body: input.body }),
+    },
+  )
+  return result.id ? `review_${result.id}` : `review_${Date.now()}`
+}
+
+export function githubInstallationId(config: unknown): number | null {
+  if (!config || typeof config !== "object" || Array.isArray(config)) return null
+  const value = (config as Record<string, unknown>).installationId
+  const id = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
 export function parseGitHubEnvelope(input: unknown): GitHubWebhookEnvelope | null {
   return input && typeof input === "object" && !Array.isArray(input)
     ? input as GitHubWebhookEnvelope

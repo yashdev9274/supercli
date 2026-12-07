@@ -7,6 +7,8 @@ import { toast } from "sonner"
 
 import {
   getPrDiffFiles,
+  getPrGithubDetails,
+  commentOnPullRequest,
   getReview,
   queueReview,
 } from "@/modules/dashboard/actions"
@@ -92,6 +94,26 @@ export function PullDetailView({
     enabled: Boolean(review),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+  })
+
+  // Older dashboard responses may omit these fields even when the server has
+  // the separate GitHub details action. Try it before treating them as missing.
+  const githubFallback = useQuery({
+    queryKey: ["nova-pr-github-fallback", id],
+    queryFn: () => getPrGithubDetails(id),
+    enabled: Boolean(review && !review.githubDetails && !review.githubDetailsError),
+    retry: false,
+    staleTime: 30_000,
+  })
+
+  const commentMutation = useMutation({
+    mutationFn: (body: string) => commentOnPullRequest(id, body),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["nova-review", id] }),
+        queryClient.invalidateQueries({ queryKey: ["nova-pr-github-fallback", id] }),
+      ])
+    },
   })
 
   const queueMutation = useMutation({
@@ -202,6 +224,16 @@ export function PullDetailView({
       <div className="min-h-0 flex-1 overflow-hidden">
         <PrWorkspace
           activeId={id}
+          novaLayout
+          githubDetails={review?.githubDetails ?? githubFallback.data}
+          githubLoading={isLoading || (Boolean(review && !review.githubDetails && !review.githubDetailsError) && githubFallback.isFetching)}
+          githubError={review?.githubDetailsError ?? (githubFallback.error instanceof Error ? githubFallback.error.message : githubFallback.isError ? "Could not load GitHub details." : undefined)}
+          onGithubRetry={() => {
+            void queryClient.invalidateQueries({ queryKey: ["nova-review", id] })
+            if (!review?.githubDetails) void githubFallback.refetch()
+          }}
+          onComment={async (body) => { await commentMutation.mutateAsync(body) }}
+          commentPending={commentMutation.isPending}
           review={review}
           files={files}
           filesLoading={filesLoading}

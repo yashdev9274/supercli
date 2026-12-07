@@ -5,6 +5,7 @@ import { issueGatewayGrant } from "../../gateway/token"
 import { requestAgentToolApproval } from "../agent-interactions"
 import { MCP_STDIO_BRIDGE } from "./acp-session"
 import type { CodexSessionEvent, CodexSessionStore } from "./codex-app-server"
+import { workspaceGitHubEnv } from "./workspace-env"
 
 /**
  * Web-lane Factory Droid provider sessions.
@@ -236,7 +237,7 @@ export function createDroidSessionManager(options: DroidSessionOptions) {
     entry.idle.unref?.()
   }
 
-  async function entryFor(sessionId: string, model: string | undefined, emit: (e: CodexSessionEvent) => void): Promise<Entry> {
+  async function entryFor(sessionId: string, model: string | undefined, emit: (e: CodexSessionEvent) => void, cwd?: string): Promise<Entry> {
     const existing = sessions.get(sessionId)
     if (existing && !existing.dead && existing.modelId === model) {
       existing.emit = emit
@@ -263,8 +264,8 @@ export function createDroidSessionManager(options: DroidSessionOptions) {
       : []
 
     const child = spawn(command, args, {
-      env: { ...process.env, ...options.env },
-      cwd: options.cwd,
+      env: { ...process.env, ...options.env, ...workspaceGitHubEnv(cwd) },
+      cwd: cwd ?? options.cwd,
       stdio: ["pipe", "pipe", "pipe"],
     })
     child.stderr?.resume()
@@ -291,10 +292,10 @@ export function createDroidSessionManager(options: DroidSessionOptions) {
       try { await options.onOrphanedTurn?.(sessionId, saved.activeTurnId) } catch { /* best-effort */ }
     }
 
-    const cwd = options.cwd ?? process.cwd()
+    const sessionCwd = cwd ?? options.cwd ?? process.cwd()
     const initParams: Record<string, unknown> = {
       machineId: "local",
-      cwd,
+      cwd: sessionCwd,
       mcpServers,
       interactionMode: "auto",
       autonomyLevel: "low",
@@ -324,11 +325,11 @@ export function createDroidSessionManager(options: DroidSessionOptions) {
 
     async turn(
       sessionId: string,
-      input: { content: string; model?: string; runId?: string; signal?: AbortSignal },
+      input: { content: string; model?: string; runId?: string; signal?: AbortSignal; cwd?: string },
       emit: (e: CodexSessionEvent) => void,
     ): Promise<"completed" | "interrupted" | "failed"> {
       const model = input.model?.trim() || undefined
-      const entry = await entryFor(sessionId, model, emit)
+      const entry = await entryFor(sessionId, model, emit, input.cwd)
       if (entry.busy) throw new Error("Session already has an active turn")
       entry.busy = true
       entry.runId = input.runId

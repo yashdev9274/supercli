@@ -1,5 +1,6 @@
 import prisma from "@super/db"
 
+import { requestActivityDelivery } from "../delivery/service"
 import { stableHash } from "../harness/durable"
 import type { CodexServerRequest } from "./sessions/codex-app-server"
 
@@ -141,7 +142,7 @@ async function createInteraction(input: {
   const idempotencyKey = `agentreq:${input.sessionId}:${String(request.id)}`
   const expiresAt = new Date(Date.now() + INTERACTION_TTL_MS)
 
-  return prisma.$transaction(async (tx) => {
+  const interaction = await prisma.$transaction(async (tx) => {
     const existing = await tx.toolInvocation.findUnique({ where: { idempotencyKey } })
     const invocation = existing ?? await tx.toolInvocation.create({
       data: {
@@ -230,6 +231,38 @@ async function createInteraction(input: {
       },
     }
   })
+
+  // Bot surfaces can't render the interaction card — post the prompt so the
+  // thread can answer with approve/deny (docs/nova-bot-plan.md Phase 3).
+  if (interaction.activity && input.surfaceId) {
+    await maybeDeliverSurfaceInteraction({
+      agentSessionId: input.sessionId,
+      surfaceId: input.surfaceId,
+      activityId: interaction.activity.id,
+    }).catch((error) => console.error("[nova/agent-interactions] surface delivery failed", error))
+  }
+  return interaction
+}
+
+/** Mirrors DELIVERY_PROVIDERS in ../delivery/service — kept local to avoid a cycle. */
+const SURFACE_REPLY_PROVIDERS = new Set(["slack", "linear", "github"])
+
+async function maybeDeliverSurfaceInteraction(input: {
+  agentSessionId: string
+  surfaceId: string
+  activityId: string
+}) {
+  const surface = await prisma.sessionSurface.findUnique({
+    where: { id: input.surfaceId },
+    select: { provider: true, status: true, agentSessionId: true },
+  })
+  if (
+    !surface ||
+    surface.status !== "active" ||
+    surface.agentSessionId !== input.agentSessionId ||
+    !SURFACE_REPLY_PROVIDERS.has(surface.provider)
+  ) return
+  await requestActivityDelivery(input.activityId)
 }
 
 type PollResult =
