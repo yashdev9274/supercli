@@ -290,6 +290,10 @@ export type ReviewDetail = ReviewItem & {
     changedFiles?: number
     baseRef?: string
     headRef?: string
+    githubDetails?: PrGithubDetails
+    githubDetailsError?: string
+    checks?: { name: string; status: string; url?: string }[]
+    comments?: { id: number; author: string; avatar?: string; body: string; createdAt: string; url: string }[]
 }
 
 export type PrDiffFile = {
@@ -373,7 +377,6 @@ export async function getReviews(repoFullName?: string): Promise<ReviewItem[]> {
                 owner: true,
             },
             orderBy: { updatedAt: "desc" },
-            take: repoFullName ? 1 : 20,
         })
 
         if (repos.length === 0) return []
@@ -400,16 +403,16 @@ export async function getReviews(repoFullName?: string): Promise<ReviewItem[]> {
             const octokit = new Octokit({ auth: token })
             const items: ReviewItem[] = []
 
-            // Limit concurrency a bit — selected repo is usually one; all-repos is small.
+            // Fetch each repository in turn to avoid a burst of GitHub requests.
             for (const repo of repos) {
                 try {
-                    const { data: pulls } = await octokit.rest.pulls.list({
+                    const pulls = await octokit.paginate(octokit.rest.pulls.list, {
                         owner: repo.owner,
                         repo: repo.name,
                         state: "all",
                         sort: "updated",
                         direction: "desc",
-                        per_page: repoFullName ? 30 : 10,
+                        per_page: 100,
                     })
 
                     for (const pr of pulls) {
@@ -440,10 +443,11 @@ export async function getReviews(repoFullName?: string): Promise<ReviewItem[]> {
                     }
                 } catch (error) {
                     console.error(`Error listing PRs for ${repo.fullName}:`, error)
+                    throw new Error(`Could not load pull requests for ${repo.fullName}. Check your GitHub connection and retry.`)
                 }
             }
 
-            // Include any stored reviews that didn't show up in the GitHub window
+            // Include any stored reviews that didn't show up in GitHub
             for (const stored of storedReviews) {
                 const repo = repos.find((r) => r.id === stored.repositoryId)
                 if (!repo) continue
@@ -477,28 +481,11 @@ export async function getReviews(repoFullName?: string): Promise<ReviewItem[]> {
             )
         }
 
-        // Fallback: DB-only when GitHub token is unavailable
-        return storedReviews.map((r) => {
-            const repo = repos.find((repo) => repo.id === r.repositoryId)!
-            return {
-                id: encodePrDetailId(repo.fullName, r.prNumber),
-                prNumber: r.prNumber,
-                prTitle: r.prTitle,
-                prUrl: r.prUrl,
-                status: r.status,
-                createdAt: r.createdAt,
-                updatedAt: r.updatedAt,
-                summary: extractSummary(r.review),
-                repository: {
-                    name: repo.name,
-                    fullName: repo.fullName,
-                    owner: repo.owner,
-                },
-            }
-        })
+        // Stored reviews alone do not represent the full pull request list.
+        throw new Error("Connect or reconnect GitHub to load all pull requests.")
     } catch (error) {
         console.error("Error fetching reviews:", error)
-        return []
+        throw error
     }
 }
 
@@ -537,6 +524,8 @@ export async function getReview(id: string): Promise<ReviewDetail | null> {
             changed_files?: number
             baseRef?: string
             headRef?: string
+            checks?: ReviewDetail["checks"]
+            comments?: ReviewDetail["comments"]
         }
 
         async function fetchPrMeta(
@@ -576,11 +565,10 @@ export async function getReview(id: string): Promise<ReviewDetail | null> {
         }
 
         if (byId) {
-            const prMeta = await fetchPrMeta(
-                byId.repository.owner,
-                byId.repository.name,
-                byId.prNumber,
-            )
+            const [prMeta, githubResult] = await Promise.all([
+                fetchPrMeta(byId.repository.owner, byId.repository.name, byId.prNumber),
+                getPrGithubDetails(id).then((details) => ({ details })).catch((error: unknown) => ({ error: error instanceof Error ? error.message : "Could not load GitHub details" })),
+            ])
             const prState: ReviewItem["prState"] = prMeta?.merged_at
                 ? "merged"
                 : prMeta?.state === "closed"
@@ -591,6 +579,8 @@ export async function getReview(id: string): Promise<ReviewDetail | null> {
 
             return {
                 ...byId,
+                githubDetails: "details" in githubResult ? githubResult.details : undefined,
+                githubDetailsError: "error" in githubResult ? githubResult.error : undefined,
                 summary: extractSummary(byId.review),
                 prState,
                 author: prMeta?.userLogin,
@@ -602,6 +592,8 @@ export async function getReview(id: string): Promise<ReviewDetail | null> {
                 changedFiles: prMeta?.changed_files,
                 baseRef: prMeta?.baseRef,
                 headRef: prMeta?.headRef,
+                checks: prMeta?.checks,
+                comments: prMeta?.comments,
                 prTitle: prMeta?.title || byId.prTitle,
                 prUrl: prMeta?.html_url || byId.prUrl,
             }
@@ -628,11 +620,10 @@ export async function getReview(id: string): Promise<ReviewDetail | null> {
             },
         })
 
-        const prMeta = await fetchPrMeta(
-            repository.owner,
-            repository.name,
-            parsed.prNumber,
-        )
+        const [prMeta, githubResult] = await Promise.all([
+            fetchPrMeta(repository.owner, repository.name, parsed.prNumber),
+            getPrGithubDetails(id).then((details) => ({ details })).catch((error: unknown) => ({ error: error instanceof Error ? error.message : "Could not load GitHub details" })),
+        ])
 
         if (!stored && !prMeta) return null
 
@@ -653,6 +644,8 @@ export async function getReview(id: string): Promise<ReviewDetail | null> {
 
         return {
             id: stored?.id ?? id,
+            githubDetails: "details" in githubResult ? githubResult.details : undefined,
+            githubDetailsError: "error" in githubResult ? githubResult.error : undefined,
             prNumber: parsed.prNumber,
             prTitle: title,
             prUrl,
@@ -675,6 +668,8 @@ export async function getReview(id: string): Promise<ReviewDetail | null> {
             changedFiles: prMeta?.changed_files,
             baseRef: prMeta?.baseRef,
             headRef: prMeta?.headRef,
+            checks: prMeta?.checks,
+            comments: prMeta?.comments,
             repository: {
                 name: repository.name,
                 fullName: repository.fullName,
@@ -849,4 +844,73 @@ export async function queueReview(id: string): Promise<{ success: boolean; messa
 
 export async function getGithubConnectionStatus() {
   return getGithubAuthStatus()
+}
+
+export type PrGithubDetails = {
+    checks: { name: string; status: string; url?: string }[] | null
+    activity: { id: string; author: string; avatar?: string; body: string; createdAt: string; url: string; kind: "comment" | "review" }[] | null
+    reviewers: string[]
+    labels: string[]
+    linkedIssues: { number: number; title: string; url: string }[] | null
+}
+
+/** Load live GitHub data independently from the stored AI review. */
+export async function getPrGithubDetails(id: string): Promise<PrGithubDetails> {
+    const session = await auth.api.getSession({ headers: await headers() })
+    if (!session?.user) throw new Error("Unauthorized")
+    const identity = await resolvePrIdentity(id, session.user.id)
+    if (!identity) throw new Error("Pull request not found in your connected repositories")
+    const octokit = new Octokit({ auth: await getGithubToken() })
+    const { owner, repo, prNumber } = identity
+    const { data: pr } = await octokit.rest.pulls.get({ owner, repo, pull_number: prNumber })
+    const [runs, statuses, comments, reviews, timeline, reviewComments, closingIssues] = await Promise.allSettled([
+        octokit.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, per_page: 100 }),
+        octokit.rest.repos.getCombinedStatusForRef({ owner, repo, ref: pr.head.sha, per_page: 100 }),
+        octokit.rest.issues.listComments({ owner, repo, issue_number: prNumber, per_page: 100 }),
+        octokit.rest.pulls.listReviews({ owner, repo, pull_number: prNumber, per_page: 100 }),
+        octokit.rest.issues.listEventsForTimeline({ owner, repo, issue_number: prNumber, per_page: 100 }),
+        octokit.rest.pulls.listReviewComments({ owner, repo, pull_number: prNumber, per_page: 100 }),
+        octokit.graphql<{ repository: { pullRequest: { closingIssuesReferences: { nodes: { number: number; title: string; url: string }[] } } | null } | null }>(
+            `query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { closingIssuesReferences(first: 100) { nodes { number title url } } } } }`,
+            { owner, repo, number: prNumber },
+        ),
+    ])
+    const checks: NonNullable<PrGithubDetails["checks"]> = []
+    if (runs.status === "fulfilled") checks.push(...runs.value.data.check_runs.map((run) => ({ name: run.name, status: run.status === "completed" ? run.conclusion ?? "completed" : run.status, url: run.html_url ?? undefined })))
+    if (statuses.status === "fulfilled") checks.push(...statuses.value.data.statuses.map((status) => ({ name: status.context, status: status.state, url: status.target_url ?? undefined })))
+    const activity: NonNullable<PrGithubDetails["activity"]> = []
+    if (comments.status === "fulfilled") activity.push(...comments.value.data.map((comment) => ({ id: `comment-${comment.id}`, author: comment.user?.login ?? "unknown", avatar: comment.user?.avatar_url, body: comment.body ?? "", createdAt: comment.created_at, url: comment.html_url, kind: "comment" as const })))
+    if (reviews.status === "fulfilled") activity.push(...reviews.value.data.filter((review) => review.body?.trim()).map((review) => ({ id: `review-${review.id}`, author: review.user?.login ?? "unknown", avatar: review.user?.avatar_url, body: review.body ?? "", createdAt: review.submitted_at ?? pr.created_at, url: review.html_url, kind: "review" as const })))
+    if (reviewComments.status === "fulfilled") activity.push(...reviewComments.value.data.map((comment) => ({ id: `inline-${comment.id}`, author: comment.user?.login ?? "unknown", avatar: comment.user?.avatar_url, body: `**${comment.path}**\n\n${comment.body}`, createdAt: comment.created_at, url: comment.html_url, kind: "review" as const })))
+    activity.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    const reviewers = new Set(pr.requested_reviewers?.map((reviewer) => reviewer.login) ?? [])
+    if (reviews.status === "fulfilled") reviews.value.data.forEach((review) => { if (review.user?.login) reviewers.add(review.user.login) })
+    const linkedIssues = new Map<string, { number: number; title: string; url: string }>()
+    if (closingIssues.status === "fulfilled") for (const issue of closingIssues.value.repository?.pullRequest?.closingIssuesReferences.nodes ?? []) linkedIssues.set(issue.url, issue)
+    if (timeline.status === "fulfilled") for (const event of timeline.value.data) {
+        if (event.event !== "cross-referenced" || !("source" in event)) continue
+        const source = event.source as { issue?: { number: number; title: string; html_url: string; pull_request?: unknown } } | undefined
+        const issue = source?.issue
+        if (issue && !issue.pull_request) linkedIssues.set(issue.html_url, { number: issue.number, title: issue.title, url: issue.html_url })
+    }
+    return {
+        checks: runs.status === "rejected" && statuses.status === "rejected" ? null : checks,
+        activity: comments.status === "rejected" && reviews.status === "rejected" && reviewComments.status === "rejected" ? null : activity,
+        reviewers: [...reviewers],
+        labels: pr.labels.map((label) => label.name),
+        linkedIssues: timeline.status === "fulfilled" || closingIssues.status === "fulfilled" ? [...linkedIssues.values()] : null,
+    }
+}
+
+/** Post a comment on a connected repository's pull request as the current user. */
+export async function commentOnPullRequest(id: string, body: string): Promise<{ success: true }> {
+    const session = await auth.api.getSession({ headers: await headers() })
+    if (!session?.user) throw new Error("Unauthorized")
+    const text = body.trim()
+    if (!text || text.length > 65536) throw new Error("Enter a comment of at most 65,536 characters")
+    const identity = await resolvePrIdentity(id, session.user.id)
+    if (!identity) throw new Error("Pull request not found in your connected repositories")
+    const octokit = new Octokit({ auth: await getGithubToken() })
+    await octokit.rest.issues.createComment({ owner: identity.owner, repo: identity.repo, issue_number: identity.prNumber, body: text })
+    return { success: true }
 }

@@ -5,6 +5,14 @@ import {
 } from "@super/nova"
 
 import { inngest } from "@/inngest/client"
+import {
+  applySurfaceDecision,
+  findPendingSurfaceDecision,
+  matchSurfaceDecision,
+  type PendingSurfaceDecision,
+  type SurfaceDecisionMatch,
+} from "@/modules/nova/bot-decisions"
+import { createResponseActivity } from "@/modules/nova/delivery/service"
 import { publishRunOutboxForInbound } from "@/modules/nova/runs/service"
 
 function surfaceKey(event: NormalizedInboundEvent): string {
@@ -19,6 +27,27 @@ async function enqueueInboundEvent(inboundEventId: string): Promise<void> {
   })
 }
 
+function installedByUserId(config: unknown): string | null {
+  if (!config || typeof config !== "object" || Array.isArray(config)) return null
+  const value = (config as Record<string, unknown>).installedByUserId
+  return typeof value === "string" && value ? value : null
+}
+
+async function surfaceInitiatorMembershipId(event: NormalizedInboundEvent): Promise<string | null> {
+  if (!event.installationId) return null
+  const installation = await prisma.externalInstallation.findUnique({
+    where: { id: event.installationId },
+    select: { config: true },
+  })
+  const userId = installedByUserId(installation?.config)
+  if (!userId) return null
+  const membership = await prisma.organizationMembership.findFirst({
+    where: { organizationId: event.organizationId, userId, status: "active" },
+    select: { id: true },
+  })
+  return membership?.id ?? null
+}
+
 async function createSurfaceSession(event: NormalizedInboundEvent) {
   if (!event.surface) return null
 
@@ -28,11 +57,13 @@ async function createSurfaceSession(event: NormalizedInboundEvent) {
   })
   if (existing) return existing
 
+  const initiatorMembershipId = await surfaceInitiatorMembershipId(event)
   try {
     return await prisma.$transaction(async (tx) => {
       const session = await tx.agentSession.create({
         data: {
           organizationId: event.organizationId,
+          initiatorMembershipId,
           objective: `Nova conversation from ${event.provider}`,
           mode: "chat",
           nextSequence: 2,
@@ -149,10 +180,18 @@ export async function ingestNormalizedEvent(input: unknown): Promise<{
 export async function appendInboundMessage(inboundEventId: string): Promise<{
   status: "completed" | "ignored"
   messageId?: string
+  decision?: string
 }> {
   const result: {
     status: "completed" | "ignored"
     messageId?: string
+    agentSessionId?: string
+    surfaceId?: string
+    interception?: {
+      pending: PendingSurfaceDecision
+      match: SurfaceDecisionMatch
+      userId: string
+    }
   } = await prisma.$transaction(async (tx) => {
     const event = await tx.inboundEvent.findUnique({ where: { id: inboundEventId } })
     if (!event) throw new Error("Inbound event not found")
@@ -195,7 +234,10 @@ export async function appendInboundMessage(inboundEventId: string): Promise<{
     const updatedSession = await tx.agentSession.update({
       where: { id: event.agentSessionId },
       data: { nextSequence: { increment: 1 } },
-      select: { nextSequence: true },
+      select: {
+        nextSequence: true,
+        initiatorMembership: { select: { userId: true } },
+      },
     })
     const message = await tx.agentSessionMessage.create({
       data: {
@@ -229,13 +271,63 @@ export async function appendInboundMessage(inboundEventId: string): Promise<{
         payload: { inboundEventId: event.id, messageId: message.id },
       },
     })
-    return { status: "completed", messageId: message.id }
+
+    // Phase 3: a reply like "approve"/"deny" (or a single-question answer)
+    // decides the session's pending interaction instead of starting a run.
+    // The decision is applied after this transaction; on failure the run
+    // outbox above still carries the message through the normal path.
+    const initiatorUserId = updatedSession.initiatorMembership?.userId ?? null
+    const pending = initiatorUserId ? await findPendingSurfaceDecision(event.agentSessionId) : null
+    const match = pending ? matchSurfaceDecision(pending, text) : null
+    const interception = pending && match && initiatorUserId
+      ? { pending, match, userId: initiatorUserId }
+      : undefined
+    return {
+      status: "completed",
+      messageId: message.id,
+      agentSessionId: event.agentSessionId!,
+      surfaceId: event.surfaceId!,
+      interception,
+    }
   })
 
   if (result.status === "completed") {
+    if (result.interception && result.agentSessionId && result.surfaceId) {
+      const agentSessionId = result.agentSessionId
+      const surfaceId = result.surfaceId
+      try {
+        const confirmation = await applySurfaceDecision({
+          userId: result.interception.userId,
+          sessionId: agentSessionId,
+          pending: result.interception.pending,
+          match: result.interception.match,
+        })
+        // The message was handled as a decision — retire the run outbox so
+        // the reconciler can't start a run for it later.
+        await prisma.novaOutboxEvent.updateMany({
+          where: {
+            idempotencyKey: `inbound:${inboundEventId}:run`,
+            status: { in: ["pending", "published"] },
+          },
+          data: { status: "completed", processedAt: new Date(), error: null },
+        })
+        if (confirmation) {
+          await createResponseActivity({
+            agentSessionId,
+            surfaceId,
+            type: "response",
+            body: confirmation,
+            data: { decision: result.interception.match.type },
+          })
+        }
+        return { status: "completed", messageId: result.messageId, decision: result.interception.match.type }
+      } catch (error) {
+        console.error("[nova/events] surface decision failed; falling back to run", error)
+      }
+    }
     await publishRunOutboxForInbound(inboundEventId)
   }
-  return result
+  return { status: result.status, messageId: result.messageId }
 }
 
 export async function markInboundEventFailed(inboundEventId: string, error: unknown): Promise<void> {

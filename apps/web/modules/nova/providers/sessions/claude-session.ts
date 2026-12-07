@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import { issueGatewayGrant } from "../../gateway/token"
 import { requestAgentToolApproval } from "../agent-interactions"
 import type { CodexSessionEvent, CodexSessionStore } from "./codex-app-server"
+import { workspaceGitHubEnv } from "./workspace-env"
 
 /**
  * Web-lane Claude Code provider sessions (Phase 4). Persistent per-session
@@ -65,9 +66,11 @@ function spawnClaude(
   bin: string,
   args: string[],
   env: Record<string, string | undefined>,
+  cwd?: string,
 ): { child: ChildProcess; exited: Promise<void> } {
   const child = spawn(bin, args, {
     env: { ...process.env, ...env },
+    cwd,
     stdio: ["pipe", "pipe", "pipe"],
   })
   child.stderr?.resume()
@@ -150,7 +153,7 @@ export function createClaudeSessionManager(options: ClaudeSessionOptions) {
     emitEvent(entry, event)
   }
 
-  async function entryFor(sessionId: string): Promise<Entry> {
+  async function entryFor(sessionId: string, cwd?: string): Promise<Entry> {
     const existing = sessions.get(sessionId)
     if (existing && !existing.dead) { touch(sessionId, existing); return existing }
     if (existing) {
@@ -190,8 +193,9 @@ export function createClaudeSessionManager(options: ClaudeSessionOptions) {
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
       ...(tokens.oauthToken ? { CLAUDE_CODE_OAUTH_TOKEN: tokens.oauthToken } : {}),
       ...(tokens.apiKey ? { ANTHROPIC_API_KEY: tokens.apiKey } : {}),
+      ...workspaceGitHubEnv(cwd),
     }
-    const { child, exited } = spawnClaude(claudeBin, args, env)
+    const { child, exited } = spawnClaude(claudeBin, args, env, cwd)
 
     const entry: Entry = {
       child, dead: false, exited, busy: false, buffer: "",
@@ -250,7 +254,7 @@ export function createClaudeSessionManager(options: ClaudeSessionOptions) {
 
     async turn(
       sessionId: string,
-      input: { content: string; model?: string; runId?: string; signal?: AbortSignal },
+      input: { content: string; model?: string; runId?: string; signal?: AbortSignal; cwd?: string },
       emit: (e: CodexSessionEvent) => void,
     ): Promise<"completed" | "interrupted" | "failed"> {
       // --model is a spawn-time flag; a model change respawns the process.
@@ -259,7 +263,7 @@ export function createClaudeSessionManager(options: ClaudeSessionOptions) {
         models.set(sessionId, input.model)
         await closeEntry(sessionId)
       }
-      const entry = await entryFor(sessionId)
+      const entry = await entryFor(sessionId, input.cwd)
       if (entry.busy) throw new Error("Session already has an active turn")
       entry.busy = true
       let reason: "completed" | "interrupted" | "failed" = "failed"

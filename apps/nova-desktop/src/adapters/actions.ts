@@ -1,6 +1,6 @@
 import type * as Dashboard from "../../../web/modules/dashboard/actions"
 import type * as Analytics from "../../../web/modules/dashboard/actions/analytics"
-export type { ReviewItem, ReviewDetail, PrDiffFile } from "../../../web/modules/dashboard/actions"
+export type { ReviewItem, ReviewDetail, PrDiffFile, PrGithubDetails } from "../../../web/modules/dashboard/actions"
 export type { RepoOption } from "../../../web/modules/dashboard/actions/analytics"
 
 async function action<T>(name: string, args: unknown[]): Promise<T> {
@@ -9,6 +9,9 @@ async function action<T>(name: string, args: unknown[]): Promise<T> {
     throw new Error("Pull requests are unavailable because the Nova server needs an update. Deploy the desktop client-actions API, then retry.")
   }
   if (response.status === 401) throw new Error("Your Nova session expired. Sign in again to load pull requests.")
+  if (response.status === 400 && (name === "getPrGithubDetails" || name === "commentOnPullRequest")) {
+    throw new Error("The Nova server does not support this PR action yet. Update the hosted Nova server and retry.")
+  }
   if (!response.headers.get("content-type")?.includes("application/json")) {
     throw new Error("The Nova server returned an unexpected response. Retry loading pull requests.")
   }
@@ -25,3 +28,6 @@ export const getReviews: typeof Dashboard.getReviews = (...args) => action("getR
 export const getReview: typeof Dashboard.getReview = (...args) => action("getReview", args)
 export const getPrDiffFiles: typeof Dashboard.getPrDiffFiles = (...args) => action("getPrDiffFiles", args)
 export const queueReview: typeof Dashboard.queueReview = (...args) => action("queueReview", args)
+
+export const getPrGithubDetails: typeof Dashboard.getPrGithubDetails = (...args) => action("getPrGithubDetails", args)
+export const commentOnPullRequest: typeof Dashboard.commentOnPullRequest = (...args) => action("commentOnPullRequest", args)

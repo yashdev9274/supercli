@@ -1,6 +1,7 @@
 import { NOVA_CONTRACT_VERSION, type NormalizedInboundEvent } from "@super/nova"
 
 import { connectorCallbackUrl } from "@/modules/nova/connectors/config"
+import { readConnectorCredential } from "./installation-credentials"
 
 export type LinearCredential = {
   accessToken: string
@@ -110,6 +111,50 @@ export async function exchangeLinearCode(code: string): Promise<{
       expiresAt: token.expires_in ? Date.now() + token.expires_in * 1000 : undefined,
     },
   }
+}
+
+/**
+ * Emit an Agent Activity (response/error) into a Linear agent session using
+ * the installer's OAuth token — the native agent UX, richer than a comment.
+ * Throws when the credential or API call fails so callers can fall back.
+ */
+export async function postLinearAgentActivity(input: {
+  organizationId: string
+  installationId: string
+  credentialRef: string | null
+  agentSessionId: string
+  text: string
+  type?: "response" | "error"
+}): Promise<string> {
+  const credential = await readConnectorCredential<LinearCredential>({
+    organizationId: input.organizationId,
+    provider: "linear",
+    installationId: input.installationId,
+    credentialRef: input.credentialRef,
+  })
+  if (!credential?.accessToken) throw new Error("Linear credential is unavailable")
+  const result = await linearGraphql<{
+    data?: { agentActivityCreate?: { success?: boolean; agentActivity?: { id?: string } } }
+  }>(
+    credential.accessToken,
+    `mutation NovaAgentActivityCreate($input: AgentActivityCreateInput!) {
+      agentActivityCreate(input: $input) {
+        success
+        agentActivity { id }
+      }
+    }`,
+    {
+      input: {
+        agentSessionId: input.agentSessionId,
+        content: { type: input.type ?? "response", body: input.text },
+      },
+    },
+  )
+  const created = result.data?.agentActivityCreate
+  if (!created?.success || !created.agentActivity?.id) {
+    throw new Error("Linear did not create the agent activity")
+  }
+  return created.agentActivity.id
 }
 
 export function parseLinearEnvelope(input: unknown): LinearWebhookEnvelope | null {

@@ -96,6 +96,52 @@ export function parseSlackEnvelope(input: unknown): SlackEventEnvelope | null {
     : null
 }
 
+/** Strip `<@U123>`/`<@U123|name>` mention tokens — pure noise for the agent. */
+export function stripSlackMentions(text: string): string {
+  return text.replace(/<@[A-Z0-9_]+(?:\|[^>]*)?>/g, " ").replace(/\s+/g, " ").trim()
+}
+
+type SlackThreadMessage = {
+  user?: string
+  bot_id?: string
+  username?: string
+  text?: string
+}
+
+/**
+ * Fetch recent thread replies via conversations.replies so mid-thread
+ * mentions carry conversation context. Best-effort: returns null on any
+ * API/credential problem — callers treat it as optional context.
+ */
+export async function fetchSlackThreadContext(input: {
+  accessToken: string
+  channelId: string
+  threadTimestamp: string
+  limit?: number
+}): Promise<string | null> {
+  const limit = Math.min(Math.max(input.limit ?? 15, 1), 50)
+  const url = new URL("https://slack.com/api/conversations.replies")
+  url.searchParams.set("channel", input.channelId)
+  url.searchParams.set("ts", input.threadTimestamp)
+  url.searchParams.set("limit", String(limit))
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${input.accessToken}` },
+    cache: "no-store",
+  })
+  const result = await response.json() as {
+    ok?: boolean
+    messages?: SlackThreadMessage[]
+  }
+  if (!response.ok || !result.ok || !Array.isArray(result.messages)) return null
+  const lines = result.messages.slice(-limit).flatMap((message) => {
+    const text = stripSlackMentions(message.text ?? "")
+    if (!text) return []
+    const who = message.bot_id ? (message.username ?? "bot") : (message.user ?? "unknown")
+    return [`- ${who}: ${text.slice(0, 500)}`]
+  })
+  return lines.length ? `Recent Slack thread context:\n${lines.join("\n")}` : null
+}
+
 export function normalizeSlackEvent(input: {
   envelope: SlackEventEnvelope
   organizationId: string
@@ -126,7 +172,7 @@ export function normalizeSlackEvent(input: {
     },
     occurredAt: new Date((envelope.event_time ?? Number(event.event_ts?.split(".")[0] ?? 0)) * 1000).toISOString(),
     payload: {
-      text: event.text,
+      text: stripSlackMentions(event.text),
       externalId: event.ts,
       channelId: event.channel,
       threadTimestamp: rootTimestamp,

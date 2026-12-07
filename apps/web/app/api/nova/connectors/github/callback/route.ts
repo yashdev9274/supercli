@@ -60,6 +60,7 @@ export async function GET(request: NextRequest) {
         config: {
           canReceiveMessages: true,
           canReplyAsNova: true,
+          installedByUserId: state.userId,
           installationId,
           repositorySelection: installation.repository_selection ?? null,
         },
@@ -75,6 +76,7 @@ export async function GET(request: NextRequest) {
         config: {
           canReceiveMessages: true,
           canReplyAsNova: true,
+          installedByUserId: state.userId,
           installationId,
           repositorySelection: installation.repository_selection ?? null,
         },

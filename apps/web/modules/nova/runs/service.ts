@@ -500,7 +500,11 @@ export async function completeRunOutbox(
       where: { id: claimed.runId },
       select: { status: true, version: true },
     })
-    if (run.status !== "completed") {
+    // Lane B agent turns resolve the run record themselves (completed,
+    // failed, interrupted); only the LLM lane still needs delivering ->
+    // completed here.
+    const terminal = ["completed", "failed", "cancelled", "interrupted"]
+    if (!terminal.includes(run.status)) {
       if (run.status !== "delivering") {
         throw new Error(`Cannot complete Nova run from ${run.status}`)
       }

@@ -52,7 +52,7 @@ export function agentTurnFor(provider: string | null | undefined) {
   return provider ? AGENT_TURN_PROVIDERS[provider] : undefined
 }
 
-type AgentTurnInput = {
+export type AgentTurnInput = {
   userId: string
   sessionId: string
   runId: string
@@ -64,6 +64,8 @@ type AgentTurnInput = {
   signal?: AbortSignal
   /** Pre-rendered reference/attachment context appended to the user turn. */
   contextNote?: string | null
+  /** Working directory for local agent processes (bot repo workspaces). */
+  cwd?: string
 }
 
 async function recordActivity(input: {
@@ -122,7 +124,7 @@ type AgentTurnCore = {
   manager: () => Promise<{
     turn: (
       sessionId: string,
-      input: { content: string; model?: string; runId?: string; signal?: AbortSignal },
+      input: { content: string; model?: string; runId?: string; signal?: AbortSignal; cwd?: string },
       emit: (e: CodexSessionEvent) => void,
     ) => Promise<"completed" | "interrupted" | "failed">
   }>
@@ -156,6 +158,7 @@ async function* runProviderAgentTurn(input: AgentTurnInput, core: AgentTurnCore)
       model: input.model?.trim().slice(0, 200) || undefined,
       runId: input.runId,
       signal: input.signal,
+      cwd: input.cwd,
     }, (event) => { queue.push(event); nudge() }))
     .then((reason) => { settled = true; nudge(); return reason })
     .catch((error: unknown) => { settled = true; nudge(); throw error })
