@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { AlertTriangle, ChevronDown, GitMerge, GitPullRequest, Loader2, Search } from "lucide-react"
+import { AlertTriangle, ChevronDown, GitMerge, GitPullRequest, Search } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 import { getReviews, type ReviewItem } from "@/modules/dashboard/actions"
 import { getConnectedRepos } from "@/modules/dashboard/actions/analytics"
 
@@ -72,7 +73,7 @@ export function PullsView({ onOpenPull, selectedId }: {
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-        {isLoading ? <div className="flex items-center justify-center gap-2 py-16 text-xs text-[#999]"><Loader2 className="size-4 animate-spin" /> Loading pull requests…</div> : error ? <div className="flex items-center gap-2 px-3 py-10 text-xs text-red-300"><AlertTriangle className="size-4" />{error instanceof Error ? error.message : "Could not load pull requests."}</div> : filtered.length === 0 ? <p className="px-3 py-10 text-center text-xs text-[#999]">{reviews.length ? "No pull requests match these filters." : "Connect a GitHub repository to see pull requests here."}</p> : <>
+        {isLoading ? <div className="space-y-0.5" aria-busy="true" aria-label="Loading pull requests">{[0, 1, 2, 3, 4, 5, 6].map((item) => <div key={item} className="flex min-h-11 items-center gap-2 px-3"><Skeleton className="size-3.5 shrink-0 rounded" /><Skeleton className="h-3 w-10 shrink-0" /><Skeleton className="h-3 flex-1" /><Skeleton className="h-3 w-16 shrink-0" /><Skeleton className="h-3 w-8 shrink-0" /></div>)}</div> : error ? <div className="flex items-center gap-2 px-3 py-10 text-xs text-red-300"><AlertTriangle className="size-4" />{error instanceof Error ? error.message : "Could not load pull requests."}</div> : filtered.length === 0 ? <p className="px-3 py-10 text-center text-xs text-[#999]">{reviews.length ? "No pull requests match these filters." : "Connect a GitHub repository to see pull requests here."}</p> : <>
           <div className="rounded-md bg-white/[0.035] px-3 py-2.5 text-xs text-[#c7c7ca]">Recently updated <span className="ml-1 text-[#777]">{filtered.length}</span></div>
           <div className="mt-1 space-y-0.5">{filtered.map((item: ReviewItem) => {
             const selected = selectedId === item.id || selectedId === encodeURIComponent(item.id)

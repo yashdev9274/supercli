@@ -25,6 +25,7 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import {
@@ -509,9 +510,14 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
         </div>
 
         {loading ? (
-          <p className="flex items-center gap-2 px-4 py-8 text-[13px] text-[#85858e]">
-            <Loader2 className="size-3.5 animate-spin" /> Loading projects…
-          </p>
+          <div aria-busy="true" aria-label="Loading projects">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_0.7fr_0.6fr_0.7fr_36px] items-center gap-2 border-b border-white/[0.04] px-4 py-3 last:border-b-0">
+                <div className="flex min-w-0 items-center gap-2.5"><Skeleton className="size-4 shrink-0 rounded" /><div className="min-w-0 flex-1 space-y-1.5"><Skeleton className="h-3 w-2/5" /><Skeleton className="h-2.5 w-1/4" /></div></div>
+                <Skeleton className="h-3 w-3/4" /><Skeleton className="h-3 w-2/3" /><Skeleton className="h-3 w-1/2" /><Skeleton className="h-3 w-10 justify-self-end" /><span />
+              </div>
+            ))}
+          </div>
         ) : filtered.length === 0 ? (
           <p className="px-4 py-10 text-center text-[13px] text-[#7c7c85]">
             No projects yet. Create one from GitHub or open a folder on this Mac.
@@ -792,30 +798,24 @@ function ActivitySection({
       ) : null}
 
       <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard
-          label="Threads started"
-          value={loading && !data ? "—" : String(data?.sessions ?? 0)}
-          delta={deltaLabel(data?.sessions ?? 0, data?.sessionsPrevious ?? 0)}
-        />
-        <MetricCard
-          label="Runs completed"
-          value={loading && !data ? "—" : String(data?.completedRuns ?? 0)}
-          delta={deltaLabel(data?.completedRuns ?? 0, data?.completedRunsPrevious ?? 0)}
-        />
-        <MetricCard
-          label="Approvals"
-          value={loading && !data ? "—" : String(data?.approvals ?? 0)}
-          delta={data ? `${data.failedRuns} failed runs` : "—"}
-        />
-        <MetricCard
-          label="Agent hours"
-          value={loading && !data ? "—" : `${data?.agentHours ?? 0}h`}
-          delta={deltaLabel(data?.agentHours ?? 0, data?.agentHoursPrevious ?? 0)}
-        />
+        <MetricCard label="Threads started" loading={loading && !data} value={String(data?.sessions ?? 0)} delta={deltaLabel(data?.sessions ?? 0, data?.sessionsPrevious ?? 0)} />
+        <MetricCard label="Runs completed" loading={loading && !data} value={String(data?.completedRuns ?? 0)} delta={deltaLabel(data?.completedRuns ?? 0, data?.completedRunsPrevious ?? 0)} />
+        <MetricCard label="Approvals" loading={loading && !data} value={String(data?.approvals ?? 0)} delta={data ? `${data.failedRuns} failed runs` : "—"} />
+        <MetricCard label="Agent hours" loading={loading && !data} value={`${data?.agentHours ?? 0}h`} delta={deltaLabel(data?.agentHours ?? 0, data?.agentHoursPrevious ?? 0)} />
       </div>
 
       <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Contribution</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517] p-4">
+        {loading && !data ? (
+          <div className="flex h-28 items-end gap-1" aria-busy="true" aria-label="Loading activity heatmap">
+            {Array.from({ length: 52 }, (_, week) => (
+              <div key={week} className="flex flex-1 flex-col justify-end gap-1">
+                {Array.from({ length: 7 }, (_, day) => <Skeleton key={day} className="h-2.5 flex-1 rounded-[2px]" />)}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
         <Heatmap days={data?.heatmap ?? []} />
         <div className="mt-3 flex items-center justify-between text-[11px] text-[#7c7c85]">
           <span>
@@ -829,13 +829,24 @@ function ActivitySection({
             More
           </span>
         </div>
+          </>
+        )}
       </div>
 
       <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Recent threads</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
-        {(data?.recent ?? []).length === 0 ? (
+        {loading && !data ? (
+          <div aria-busy="true" aria-label="Loading activity">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="border-b border-white/[0.06] px-4 py-3.5 last:border-b-0">
+                <Skeleton className="h-3.5 w-2/3" />
+                <Skeleton className="mt-2 h-2.5 w-2/5" />
+              </div>
+            ))}
+          </div>
+        ) : (data?.recent ?? []).length === 0 ? (
           <p className="px-4 py-8 text-center text-[13px] text-[#85858e]">
-            {loading ? "Loading activity…" : "No threads yet. Start one from the home composer."}
+            No threads yet. Start one from the home composer.
           </p>
         ) : (
           data?.recent.map((thread) => (
@@ -896,16 +907,24 @@ function MetricCard({
   label,
   value,
   delta,
+  loading,
 }: {
   label: string
   value: string
   delta: string
+  loading?: boolean
 }) {
   return (
     <div className="rounded-xl border border-white/[0.08] bg-[#151517] px-4 py-3.5">
       <p className="text-[12px] text-[#85858e]">{label}</p>
-      <p className="mt-2 text-[22px] font-medium tracking-tight">{value}</p>
-      <p className="mt-1 text-[11px] text-[#7c7c85]">{delta}</p>
+      {loading ? (
+        <div className="mt-2 space-y-1.5"><Skeleton className="h-6 w-16" /><Skeleton className="h-2.5 w-24" /></div>
+      ) : (
+        <>
+          <p className="mt-2 text-[22px] font-medium tracking-tight">{value}</p>
+          <p className="mt-1 text-[11px] text-[#7c7c85]">{delta}</p>
+        </>
+      )}
     </div>
   )
 }

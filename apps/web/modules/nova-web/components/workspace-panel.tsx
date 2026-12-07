@@ -25,6 +25,7 @@ import {
   Maximize2,
   Minimize2,
   PanelRightClose,
+  Palette,
   Plus,
   RotateCcw,
   Save,
@@ -47,6 +48,7 @@ import type { SessionDetail, TimelineEntry } from "@/modules/nova-web/types"
 import { sessionUiLabel } from "@/modules/nova-web/types"
 import { collectSubagents, type WorkspaceSubagent } from "@/modules/nova-web/subagents"
 import { SubagentDetail, SubagentOverview } from "./subagent-panel"
+import { AppearanceSection } from "./settings-appearance"
 
 type PanelTab =
   | { id: "overview"; kind: "overview"; title: string }
@@ -54,6 +56,7 @@ type PanelTab =
   | { id: "diffs"; kind: "diffs"; title: string }
   | { id: "setup"; kind: "setup"; title: string }
   | { id: "browser"; kind: "browser"; title: string }
+  | { id: string; kind: "appearance"; title: string }
   | { id: string; kind: "file"; title: string; path: string }
   | { id: string; kind: "subagent"; title: string; runId: string; childId: string }
 
@@ -836,6 +839,285 @@ function PlaceholderPane({
   )
 }
 
+export function HomeWorkspacePanel({
+  localProject,
+  localFiles = [],
+  readWorkspaceFile,
+  browserSessionId,
+  className,
+  expanded = false,
+  onToggleExpanded,
+  onClose,
+}: {
+  localProject?: LocalProjectDto | null
+  localFiles?: LocalAttachment[]
+  readWorkspaceFile?: (path: string) => Promise<string>
+  browserSessionId?: string | null
+  className?: string
+  expanded?: boolean
+  onToggleExpanded?: () => void
+  onClose?: () => void
+}) {
+  const [tabs, setTabs] = useState<PanelTab[]>([
+    { id: "files", kind: "files", title: "Files" },
+  ])
+  const [activeId, setActiveId] = useState("files")
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [fileBodies, setFileBodies] = useState<Record<string, { content: string | null; loading: boolean; error: string | null }>>({})
+  const [lastFilePath, setLastFilePath] = useState<string | null>(null)
+
+  const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0] ?? null
+
+  function ensureTab(tab: PanelTab, activate = true) {
+    setTabs((current) => (current.some((item) => item.id === tab.id) ? current : [...current, tab]))
+    if (activate) setActiveId(tab.id)
+    setMenuOpen(false)
+  }
+
+  function openFileTab(path: string, activate = true) {
+    const id = `file:${path}`
+    setLastFilePath(path)
+    ensureTab({ id, kind: "file", title: path.split("/").pop() || path, path }, activate)
+    void loadFileBody(path)
+  }
+
+  async function loadFileBody(path: string) {
+    setFileBodies((current) => ({
+      ...current,
+      [path]: { content: current[path]?.content ?? null, loading: true, error: null },
+    }))
+
+    if (readWorkspaceFile) {
+      try {
+        const content = await readWorkspaceFile(path)
+        setFileBodies((current) => ({ ...current, [path]: { content, loading: false, error: null } }))
+      } catch (cause) {
+        setFileBodies((current) => ({ ...current, [path]: { content: null, loading: false, error: cause instanceof Error ? cause.message : "File unavailable" } }))
+      }
+      return
+    }
+
+    const attached = localFiles.find((file) => file.name === path || file.name.endsWith(`/${path}`) || path.endsWith(file.name))
+    if (attached?.text) {
+      setFileBodies((current) => ({
+        ...current,
+        [path]: { content: attached.text!, loading: false, error: null },
+      }))
+      return
+    }
+
+    if (getLocalWorkspace()) {
+      const read = await readLocalWorkspaceFile(path)
+      if (read.ok) {
+        setFileBodies((current) => ({
+          ...current,
+          [path]: {
+            content: read.attachment.text ?? (read.attachment.dataBase64 ? `[binary ${read.attachment.mediaType}]` : ""),
+            loading: false,
+            error: null,
+          },
+        }))
+        return
+      }
+      setFileBodies((current) => ({
+        ...current,
+        [path]: { content: null, loading: false, error: read.error },
+      }))
+      return
+    }
+
+    setFileBodies((current) => ({
+      ...current,
+      [path]: { content: null, loading: false, error: "Open a local project folder to view this file." },
+    }))
+  }
+
+  function closeTab(id: string) {
+    setTabs((current) => {
+      const next = current.filter((tab) => tab.id !== id)
+      return next
+    })
+    setActiveId((current) => (current === id ? tabs.find((tab) => tab.id !== id)?.id ?? "" : current))
+  }
+
+  const menuItems: Array<{ id: "files" | "setup" | "browser" | "appearance"; label: string; icon: typeof FolderOpen; description: string }> = [
+    { id: "files", label: "Files", icon: FolderOpen, description: "Browse the local project" },
+    { id: "setup", label: "Setup", icon: Settings2, description: "Project and harness settings" },
+    { id: "browser", label: "Browser", icon: Globe, description: "Shared browser preview" },
+    { id: "appearance", label: "Appearance", icon: Palette, description: "Chat theme and background" },
+  ]
+
+  return (
+    <aside aria-label="Workspace panel" className={cn("flex h-full min-h-0 w-full min-w-0 flex-col bg-[#151517] text-[#d0d0d0] [&_button]:focus-visible:outline [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-white/40", className)}>
+      {/* Tab strip */}
+      <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-white/[0.08] px-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+          {tabs.map((tab) => {
+            const active = tab.id === activeId
+            return (
+              <div
+                key={tab.id}
+                className={cn(
+                  "group flex max-w-[140px] shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] transition",
+                  active ? "bg-white/[0.07] text-[#ededf0]" : "text-[#92929b] hover:bg-white/[0.04] hover:text-[#c8c8c8]",
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveId(tab.id)}
+                  className="flex min-w-0 items-center gap-1.5"
+                  title={tab.kind === "file" ? tab.path : tab.title}
+                  aria-pressed={active}
+                >
+                  {tab.kind === "files" ? <FolderOpen className="size-3 shrink-0" /> : null}
+                  {tab.kind === "file" ? (
+                    <span className={cn("rounded px-0.5 font-mono text-[9px]", langTone(languageFromPath(tab.path)))}>
+                      {languageFromPath(tab.path)}
+                    </span>
+                  ) : null}
+                  {tab.kind === "browser" ? <Globe className="size-3 shrink-0" /> : null}
+                  {tab.kind === "setup" ? <Settings2 className="size-3 shrink-0" /> : null}
+                  {tab.kind === "appearance" ? <Palette className="size-3 shrink-0" /> : null}
+                  <span className="truncate">{tab.title}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Close ${tab.title}`}
+                  onClick={() => closeTab(tab.id)}
+                  className="rounded p-0.5 opacity-60 transition hover:bg-white/[0.08] group-hover:opacity-100 focus-visible:opacity-100"
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            aria-label="Add panel"
+            onClick={() => setMenuOpen((open) => !open)}
+            className={cn(
+              "flex size-7 items-center justify-center rounded-md text-[#92929b] transition hover:bg-white/[0.05] hover:text-[#ededf0]",
+              menuOpen && "bg-white/[0.06] text-[#ededf0]",
+            )}
+          >
+            <Plus className="size-3.5" />
+          </button>
+          {menuOpen ? (
+            <>
+              <button type="button" className="fixed inset-0 z-20 cursor-default" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
+              <div className="absolute right-0 top-[calc(100%+4px)] z-30 min-w-[220px] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517] p-1 shadow-2xl">
+                {menuItems.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (item.id === "files") ensureTab({ id: "files", kind: "files", title: "Files" })
+                        else if (item.id === "setup") ensureTab({ id: "setup", kind: "setup", title: "Setup" })
+                        else if (item.id === "appearance") ensureTab({ id: "appearance", kind: "appearance", title: "Appearance" })
+                        else ensureTab({ id: "browser", kind: "browser", title: "Browser" })
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.05]"
+                    >
+                      <Icon className="mt-0.5 size-3.5 shrink-0 text-[#a1a1aa]" />
+                      <span className="min-w-0">
+                        <span className="block text-[12.5px] text-[#e0e0e0]">{item.label}</span>
+                        <span className="block text-[11px] text-[#92929b]">{item.description}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          ) : null}
+        </div>
+        <button type="button" aria-label={expanded ? "Restore workspace size" : "Expand workspace"} onClick={onToggleExpanded} className="hidden size-7 shrink-0 items-center justify-center rounded-md text-[#92929b] hover:bg-white/[0.05] hover:text-white lg:flex">
+          {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+        </button>
+        <button type="button" aria-label="Close workspace" onClick={onClose} className="flex size-7 shrink-0 items-center justify-center rounded-md text-[#92929b] hover:bg-white/[0.05] hover:text-white">
+          <PanelRightClose className="size-3.5" />
+        </button>
+      </div>
+
+      {/* Body */}
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {activeTab?.kind === "files" ? (
+          <FilesPane
+            localProject={localProject}
+            activePath={lastFilePath}
+            onOpenPath={(path) => openFileTab(path)}
+          />
+        ) : null}
+        {activeTab?.kind === "file" ? (
+          <FileViewerPane
+            path={activeTab.path}
+            content={fileBodies[activeTab.path]?.content ?? null}
+            loading={Boolean(fileBodies[activeTab.path]?.loading)}
+            error={fileBodies[activeTab.path]?.error ?? null}
+            writable={false}
+            onDraftChange={() => {}}
+            onSave={() => {}}
+            onRevert={() => {}}
+          />
+        ) : null}
+        {activeTab?.kind === "setup" ? (
+          <PlaceholderPane
+            title="Setup"
+            body="Project and harness settings will live here."
+          />
+        ) : null}
+        {activeTab?.kind === "browser" ? (
+          browserSessionId ? (
+            <BrowserPane key={browserSessionId} sessionId={browserSessionId} />
+          ) : (
+            <PlaceholderPane
+              title="Browser"
+              body="The shared browser runs inside a thread. Open a thread to browse with Nova."
+            />
+          )
+        ) : null}
+        {activeTab?.kind === "appearance" ? (
+          <div className="h-full overflow-y-auto p-4">
+            <AppearanceSection />
+          </div>
+        ) : null}
+        {!activeTab ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
+            <p className="mb-3 text-[12px] text-[#777780]">Open a panel</p>
+            <div className="flex w-full max-w-[220px] flex-col gap-1">
+              {menuItems.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.id === "files") ensureTab({ id: "files", kind: "files", title: "Files" })
+                      else if (item.id === "setup") ensureTab({ id: "setup", kind: "setup", title: "Setup" })
+                      else if (item.id === "appearance") ensureTab({ id: "appearance", kind: "appearance", title: "Appearance" })
+                      else ensureTab({ id: "browser", kind: "browser", title: "Browser" })
+                    }}
+                    className="flex items-center gap-2.5 rounded-lg border border-white/[0.08] px-3 py-2.5 text-left transition hover:bg-white/[0.05]"
+                  >
+                    <Icon className="size-4 shrink-0 text-[#a1a1aa]" />
+                    <span className="min-w-0">
+                      <span className="block text-[12.5px] text-[#e0e0e0]">{item.label}</span>
+                      <span className="block text-[11px] text-[#92929b]">{item.description}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </aside>
+  )
+}
+
 export function WorkspacePanel({
   session,
   timeline,
@@ -1109,6 +1391,7 @@ export function WorkspacePanel({
     { id: "diffs", label: "Diffs", icon: Diff, description: "Changes this turn" },
     { id: "setup", label: "Setup", icon: Settings2, description: "Thread harness settings" },
     { id: "browser", label: "Browser", icon: Globe, description: "Preview surface" },
+    { id: "appearance", label: "Appearance", icon: Palette, description: "Chat theme and background" },
   ]
 
   return (
@@ -1147,6 +1430,7 @@ export function WorkspacePanel({
                       </span>
                     </>
                   ) : null}
+                  {tab.kind === "appearance" ? <Palette className="size-3 shrink-0" /> : null}
                   <span className="truncate">{tab.title}</span>
                 </button>
                 {tab.kind !== "overview" ? (
@@ -1191,6 +1475,7 @@ export function WorkspacePanel({
                         else if (item.id === "diffs") ensureTab({ id: "diffs", kind: "diffs", title: "Diffs" })
                         else if (item.id === "setup") ensureTab({ id: "setup", kind: "setup", title: "Setup" })
                         else if (item.id === "browser") ensureTab({ id: "browser", kind: "browser", title: "Browser" })
+                        else if (item.id === "appearance") ensureTab({ id: "appearance", kind: "appearance", title: "Appearance" })
                       }}
                       className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.05]"
                     >
@@ -1292,6 +1577,11 @@ export function WorkspacePanel({
         ) : null}
         {activeTab.kind === "browser" ? (
           <BrowserPane key={session.id} sessionId={session.id} />
+        ) : null}
+        {activeTab.kind === "appearance" ? (
+          <div className="h-full overflow-y-auto p-4">
+            <AppearanceSection />
+          </div>
         ) : null}
       </div>
     </aside>

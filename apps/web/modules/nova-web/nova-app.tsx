@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { Menu, MessageSquare, X } from "lucide-react"
+import { Menu, MessageSquare, PanelRight, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { eveCommand, resumeEveEvents, cancelEveTurn } from "./eve-client"
 import { localAgentConnection, localAgentMessages, appendLocalAgentMessage, localAgentEnabled, connectDesktopLocalAgents } from "./local-agent-connection"
@@ -47,6 +47,8 @@ import { NovaSidebar } from "@/modules/nova-web/components/sidebar"
 import { NavigationRail } from "@/modules/nova-web/components/navigation-rail"
 import { NovaMark } from "@/modules/nova-web/components/timeline"
 import { ThreadView } from "@/modules/nova-web/components/thread"
+import { HomeWorkspacePanel } from "@/modules/nova-web/components/workspace-panel"
+import { WorkspaceLayout } from "@/modules/nova-web/components/workspace-layout"
 import { SideThreadGroup } from "@/modules/nova-web/components/side-thread-group"
 import { Composer } from "@/modules/nova-web/components/composer"
 import {
@@ -306,6 +308,7 @@ function NovaWorkspace({
     catch { /* Optional preference. */ }
   }
   const [detailsOpen, setDetailsOpen] = useState(!embedded)
+  const [homeWorkspaceOpen, setHomeWorkspaceOpen] = useState(false)
   const [draft, setDraft] = useState("")
   const [references, setReferences] = useState<NovaReference[]>([])
   const [localFiles, setLocalFiles] = useState<LocalAttachment[]>([])
@@ -1345,21 +1348,51 @@ function NovaWorkspace({
           </div>
         </div>
       ) : (
-        <EmptyHome
-          onStart={startThread}
-          busy={isPending || streaming}
-          model={model}
-          provider={provider}
-          effort={effort}
-          mode={agentMode}
-          onModelChange={handleModelChange}
-          onEffortChange={handleEffortChange}
-          onModeChange={chooseAgentMode}
-          onProjectChange={(selection) => void applyProjectSelection(selection)}
-          onManageProjects={() => openSettingsSection("projects")}
-          localProject={localProject}
-          workspaceControls={<GitWorkspaceControls state={gitWorkspace} disabled={isPending || streaming} repositoryFullName={localProject?.repositoryFullName} localRootName={localProject?.rootName} onOpenWorkspace={id => navigate(`/s/${id}`)} workspaceLabels={Object.fromEntries(sessions.map(item => [item.id, item.objective]))} agentUsage={<AgentUsage userId={user.id} provider={provider} />}/>}
-        />
+        <div className="relative flex h-full min-h-0 flex-col">
+          <WorkspaceLayout
+            open={homeWorkspaceOpen}
+            renderWorkspace={(expanded, onToggleExpanded) => (
+              <HomeWorkspacePanel
+                localProject={localProject}
+                readWorkspaceFile={gitWorkspace.workspace ? (path) => gitClient.read(gitWorkspace.workspace!.id, path) : undefined}
+                browserSessionId={sessions[0]?.id ?? null}
+                expanded={expanded}
+                onToggleExpanded={onToggleExpanded}
+                onClose={() => setHomeWorkspaceOpen(false)}
+              />
+            )}
+          >
+            <div className="relative h-full min-h-0">
+              <EmptyHome
+                onStart={startThread}
+                busy={isPending || streaming}
+                model={model}
+                provider={provider}
+                effort={effort}
+                mode={agentMode}
+                onModelChange={handleModelChange}
+                onEffortChange={handleEffortChange}
+                onModeChange={chooseAgentMode}
+                onProjectChange={(selection) => void applyProjectSelection(selection)}
+                onManageProjects={() => openSettingsSection("projects")}
+                localProject={localProject}
+                workspaceControls={<GitWorkspaceControls state={gitWorkspace} disabled={isPending || streaming} repositoryFullName={localProject?.repositoryFullName} localRootName={localProject?.rootName} onOpenWorkspace={id => navigate(`/s/${id}`)} workspaceLabels={Object.fromEntries(sessions.map(item => [item.id, item.objective]))} agentUsage={<AgentUsage userId={user.id} provider={provider} />}/>}
+              />
+              <button
+                type="button"
+                onClick={() => setHomeWorkspaceOpen((open) => !open)}
+                aria-label={homeWorkspaceOpen ? "Close workspace" : "Open workspace"}
+                aria-pressed={homeWorkspaceOpen}
+                className={cn(
+                  "absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-md transition",
+                  homeWorkspaceOpen ? "bg-white/[0.07] text-[#ededf0]" : "text-[#92929b] hover:bg-white/[0.05] hover:text-[#c8c8c8]",
+                )}
+              >
+                <PanelRight className="size-4" />
+              </button>
+            </div>
+          </WorkspaceLayout>
+        </div>
       )}
     </CodexCatalogContext.Provider>
     </MachineSettingsContext.Provider>
