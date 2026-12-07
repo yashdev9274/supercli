@@ -5,6 +5,7 @@ export type DesktopFeature = z.infer<typeof desktopFeatureSchema>
 export const desktopWeeklyAutomationSchema = z.object({
   name: z.string().trim().min(1).max(160),
   instructions: z.string().trim().min(1).max(20_000),
+  frequency: z.enum(["hourly", "daily", "weekly"]).optional(),
   day: z.number().int().min(0).max(6),
   hour: z.number().int().min(0).max(23),
   minute: z.number().int().min(0).max(59),

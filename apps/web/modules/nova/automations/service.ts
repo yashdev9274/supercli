@@ -11,6 +11,8 @@ export function automationError(message: string, statusCode: number): Error & { 
   return Object.assign(new Error(message), { statusCode })
 }
 
+export const MAX_AUTOMATIONS_PER_ORG = 50
+
 export async function automationMembership(userId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { organizationId: true } })
   if (!user) throw automationError("Unauthorized", 401)
@@ -35,7 +37,7 @@ function serialize(row: AutomationRow, member: { id: string; role: string }): Au
     creatorName: row.creator.user.name, runAsName: row.runAs.user.name,
     canManage: canManageAutomation(member, row.creatorMembershipId),
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(), lastRunAt: row.lastRunAt?.toISOString() ?? null,
-    runs: row.runs.map((run) => ({ id: run.id, status: run.status, reason: run.reason, agentSessionId: run.agentSessionId, createdAt: run.createdAt.toISOString(), completedAt: run.completedAt?.toISOString() ?? null })),
+    runs: row.runs.map((run) => ({ id: run.id, status: run.status, reason: run.reason, agentSessionId: run.agentSessionId, createdAt: run.createdAt.toISOString(), completedAt: run.completedAt?.toISOString() ?? null, type: (run.event as { type?: string } | null)?.type ?? "" })),
   }
 }
 
@@ -57,13 +59,19 @@ export async function getAutomationContext(userId: string): Promise<AutomationCo
 
 export async function listAutomations(userId: string): Promise<AutomationDto[]> {
   const member = await automationMembership(userId)
-  const rows = await prisma.novaAutomation.findMany({ where: { organizationId: member.organizationId }, include: includeAutomation, orderBy: { createdAt: "desc" }, take: 200 })
+  const rows = await prisma.novaAutomation.findMany({ where: { organizationId: member.organizationId, deletedAt: null }, include: includeAutomation, orderBy: { createdAt: "desc" }, take: 200 })
   return rows.map((row) => serialize(row, member))
 }
 
-export async function getAutomation(userId: string, id: string, manage = false) {
+export async function listDeletedAutomations(userId: string): Promise<AutomationDto[]> {
   const member = await automationMembership(userId)
-  const row = await prisma.novaAutomation.findFirst({ where: { id, organizationId: member.organizationId }, include: includeAutomation })
+  const rows = await prisma.novaAutomation.findMany({ where: { organizationId: member.organizationId, deletedAt: { not: null } }, include: includeAutomation, orderBy: { deletedAt: "desc" }, take: 50 })
+  return rows.map((row) => serialize(row, member))
+}
+
+export async function getAutomation(userId: string, id: string, manage = false, includeDeleted = false) {
+  const member = await automationMembership(userId)
+  const row = await prisma.novaAutomation.findFirst({ where: { id, organizationId: member.organizationId, ...(includeDeleted ? {} : { deletedAt: null }) }, include: includeAutomation })
   if (!row) throw automationError("Automation not found", 404)
   if (manage && !canManageAutomation(member, row.creatorMembershipId)) throw automationError("Only the creator or an organization admin can change this automation", 403)
   return { member, row, dto: serialize(row, member) }
@@ -74,7 +82,7 @@ export async function validateAutomationAccess(input: AutomationInput, organizat
   if (!member) throw automationError("Run-as account is not an active organization member", 403)
   const repositories = await prisma.repository.findMany({ where: { id: { in: input.repositoryIds }, organizationId }, select: { id: true, fullName: true } })
   if (repositories.length !== new Set(input.repositoryIds).size) throw automationError("Repository does not belong to this organization", 403)
-  const filteredRepositories = input.triggers.flatMap((trigger) => (trigger.type === "github.check" || trigger.type === "github.review") && trigger.repository ? [trigger.repository] : [])
+  const filteredRepositories = input.triggers.flatMap((trigger) => (trigger.type === "github.check" || trigger.type === "github.review" || trigger.type === "github.pull_request" || trigger.type === "github.comment") && trigger.repository ? [trigger.repository] : [])
   if (filteredRepositories.length) {
     const allowed = await prisma.repository.findMany({ where: { organizationId, fullName: { in: filteredRepositories } }, select: { fullName: true } })
     if (filteredRepositories.some((name) => !allowed.some((repo) => repo.fullName === name))) throw automationError("Trigger repository does not belong to this organization", 403)
@@ -95,6 +103,10 @@ export async function saveAutomation(userId: string, raw: unknown, id?: string) 
     if (!agent) throw automationError("Selected agent is not available", 403)
   }
   void _postAsRunAs
+  if (!id) {
+    const existing = await prisma.novaAutomation.count({ where: { organizationId: member.organizationId, deletedAt: null } })
+    if (existing >= MAX_AUTOMATIONS_PER_ORG) throw automationError(`Automation limit reached (${MAX_AUTOMATIONS_PER_ORG} per organization)`, 409)
+  }
   const row = id
     ? await prisma.novaAutomation.update({ where: { id, organizationId: member.organizationId }, data: { ...data, version: { increment: 1 } }, include: includeAutomation })
     : await prisma.novaAutomation.create({ data: { ...data, agentId, organizationId: member.organizationId, creatorMembershipId: member.id }, include: includeAutomation })
@@ -102,8 +114,41 @@ export async function saveAutomation(userId: string, raw: unknown, id?: string) 
 }
 
 export async function deleteAutomation(userId: string, id: string): Promise<void> {
-  const { member } = await getAutomation(userId, id, true)
-  await prisma.novaAutomation.delete({ where: { id, organizationId: member.organizationId } })
+  const { member, row } = await getAutomation(userId, id, true)
+  if (row.deletedAt) return
+  await prisma.novaAutomation.update({ where: { id, organizationId: member.organizationId }, data: { deletedAt: new Date(), status: "paused" } })
+}
+
+export async function restoreAutomation(userId: string, id: string): Promise<void> {
+  const { member, row } = await getAutomation(userId, id, true, true)
+  if (!row.deletedAt) return
+  await prisma.novaAutomation.update({ where: { id, organizationId: member.organizationId }, data: { deletedAt: null } })
+}
+
+export async function listAutomationRuns(userId: string, id: string, cursor?: string, limit = 30) {
+  await getAutomation(userId, id)
+  const take = Math.min(Math.max(limit, 1), 100)
+  const [cursorAt, cursorId] = cursor?.split("|") ?? []
+  const cursorDate = cursorAt ? new Date(cursorAt) : null
+  const rows = await prisma.novaAutomationRun.findMany({
+    where: {
+      automationId: id,
+      ...(cursorDate && !Number.isNaN(cursorDate.getTime()) ? { OR: [{ createdAt: { lt: cursorDate } }, { createdAt: cursorDate, id: { lt: cursorId ?? "" } }] } : {}),
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1,
+    select: { id: true, status: true, reason: true, agentSessionId: true, createdAt: true, completedAt: true, deliveryId: true, event: true },
+  })
+  const page = rows.slice(0, take)
+  const last = page[page.length - 1]
+  const nextCursor = rows.length > take && last ? `${last.createdAt.toISOString()}|${last.id}` : null
+  return {
+    runs: page.map((run) => ({
+      id: run.id, status: run.status, reason: run.reason, agentSessionId: run.agentSessionId,
+      createdAt: run.createdAt.toISOString(), completedAt: run.completedAt?.toISOString() ?? null,
+      type: (run.event as { type?: string } | null)?.type ?? "",
+    })),
+    nextCursor,
+  }
 }
 
 export async function setAutomationStatus(userId: string, id: string, status: "active" | "paused"): Promise<void> {
@@ -123,7 +168,9 @@ export async function editAutomationText(userId: string, raw: unknown): Promise<
     if (schedules.length !== existing.length || schedules.some((schedule) => !existing.includes(schedule.index))) throw automationError("Schedule triggers changed; refresh before retrying", 409)
     triggers = dto.triggers.map((trigger, index) => {
       const schedule = schedules.find((item) => item.index === index)
-      return schedule ? { type: "schedule", day: schedule.day, hour: schedule.hour, minute: schedule.minute, timezone: schedule.timezone } : trigger
+      if (!schedule) return trigger
+      const existingFrequency = trigger.type === "schedule" ? trigger.frequency : "weekly"
+      return { type: "schedule" as const, frequency: schedule.frequency ?? existingFrequency, day: schedule.day, hour: schedule.hour, minute: schedule.minute, timezone: schedule.timezone }
     })
   }
   const changed = await prisma.novaAutomation.updateMany({
