@@ -25,7 +25,7 @@ test("desktop schedule edit keeps non-schedule triggers, status and run-as uncha
   await editAutomationText("u1", { id: "a1", name: "Updated", instructions: "Review changes", version: 3, schedules: [replacement] })
   expect(updateMany.mock.calls[0][0]).toEqual({
     where: { id: "a1", organizationId: "org1", version: 3 },
-    data: { name: "Updated", instructions: "Review changes", version: { increment: 1 }, triggers: [{ type: "webhook" }, { type: "schedule", day: 5, hour: 18, minute: 15, timezone: "Asia/Kolkata" }] },
+    data: { name: "Updated", instructions: "Review changes", version: { increment: 1 }, triggers: [{ type: "webhook" }, { type: "schedule", frequency: "weekly", day: 5, hour: 18, minute: 15, timezone: "Asia/Kolkata" }] },
   })
 })
 

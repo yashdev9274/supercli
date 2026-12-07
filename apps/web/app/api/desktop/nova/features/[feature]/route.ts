@@ -23,12 +23,12 @@ export const { GET, POST, PATCH } = createDesktopFeatureHandlers({
   async triggerAutomation(userId, input) { return requestAutomationTest(userId, input.id, input.text, input.deliveryId) },
   async loadAutomation(userId, id) {
     const { row, dto } = await getAutomation(userId, id, true)
-    return { id: dto.id, title: dto.name, description: "", instructions: dto.instructions, version: row.version, status: dto.status, canManage: true, schedules: dto.triggers.flatMap((trigger, index) => trigger.type === "schedule" ? [{ index, day: trigger.day, hour: trigger.hour, minute: trigger.minute, timezone: trigger.timezone }] : []) }
+    return { id: dto.id, title: dto.name, description: "", instructions: dto.instructions, version: row.version, status: dto.status, canManage: true, schedules: dto.triggers.flatMap((trigger, index) => trigger.type === "schedule" ? [{ index, frequency: trigger.frequency, day: trigger.day, hour: trigger.hour, minute: trigger.minute, timezone: trigger.timezone }] : []) }
   },
   async createWeekly(userId, input) {
     const member = await automationMembership(userId)
-    const { day, hour, minute, timezone, ...task } = input
-    return saveAutomation(userId, { ...task, provider: "supercode", model: "deepseek-v4-flash", status: "paused", runAsMembershipId: member.id, maxRunsPerDay: 1, cooldownMinutes: 60, triggers: [{ type: "schedule", day, hour, minute, timezone }] })
+    const { day, hour, minute, timezone, frequency, ...task } = input
+    return saveAutomation(userId, { ...task, provider: "supercode", model: "deepseek-v4-flash", status: "paused", runAsMembershipId: member.id, maxRunsPerDay: 1, cooldownMinutes: 60, triggers: [{ type: "schedule", frequency, day, hour, minute, timezone }] })
   },
   async change(userId, feature, input) {
     if (feature === "agents") return updateAgent(userId, input.id, { status: "archived" })

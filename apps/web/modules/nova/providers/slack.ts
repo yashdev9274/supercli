@@ -142,6 +142,27 @@ export async function fetchSlackThreadContext(input: {
   return lines.length ? `Recent Slack thread context:\n${lines.join("\n")}` : null
 }
 
+/** Post a bot reply into a Slack thread. Returns the message ts, or null on failure. */
+export async function postSlackThreadReply(input: {
+  accessToken: string
+  channel: string
+  threadTs: string
+  text: string
+}): Promise<string | null> {
+  const response = await fetch("https://slack.com/api/chat.postMessage", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${input.accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ channel: input.channel, thread_ts: input.threadTs, text: input.text.slice(0, 3900) }),
+    cache: "no-store",
+  })
+  const result = await response.json() as { ok?: boolean; ts?: string; error?: string }
+  if (!response.ok || !result.ok || !result.ts) {
+    console.warn("[nova/slack] thread reply failed", result.error ?? response.status)
+    return null
+  }
+  return result.ts
+}
+
 export function normalizeSlackEvent(input: {
   envelope: SlackEventEnvelope
   organizationId: string

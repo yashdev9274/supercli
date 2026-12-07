@@ -69,6 +69,7 @@ model Organization {
   browserSessions          NovaBrowserSession[]
   feedbacks                NovaFeedback[]
   agentMemoryLinks         NovaAgentMemoryLink[]
+  apiKeys                  NovaApiKey[]
 
   @@map("organization")
 }
@@ -333,13 +334,21 @@ model NovaAutomation {
   repositoryIds       Json
   maxRunsPerDay       Int @default(10)
   cooldownMinutes     Int @default(5)
+  executionMode       String @default("plan") // plan | agent
+  threadMode          String @default("fresh") // fresh | standing
+  standingSessionId   String?
+  runTimeoutSeconds   Int @default(300)
+  replyInSlackThread  Boolean @default(false)
+  machineSize         String @default("default")
   status              String @default("active")
   webhookTokenHash    String?
   lastRunAt           DateTime?
   version             Int @default(1)
+  deletedAt           DateTime?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
   runs                NovaAutomationRun[]
+  secrets             NovaAutomationSecret[]
 
   @@index([organizationId, status])
   @@index([creatorMembershipId])
@@ -365,6 +374,39 @@ model NovaAutomationRun {
   @@index([automationId, createdAt])
   @@index([status, createdAt])
   @@map("nova_automation_run")
+}
+
+model NovaAutomationSecret {
+  id           String         @id @default(cuid())
+  automationId String
+  automation   NovaAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  name         String
+  sealedValue  String         @db.Text
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([automationId, name])
+  @@index([automationId])
+  @@map("nova_automation_secret")
+}
+
+model NovaApiKey {
+  id             String                 @id @default(cuid())
+  organizationId String
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  membershipId   String
+  membership     OrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  name           String
+  prefix         String
+  tokenHash      String                 @unique
+  scopes         Json
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime               @default(now())
+
+  @@index([organizationId])
+  @@index([membershipId])
+  @@map("nova_api_key")
 }
 
 model NovaEarlyInvite {
@@ -470,6 +512,7 @@ model OrganizationMembership {
   initiatedAgentSessions  AgentSession[]
   createdAutomations      NovaAutomation[] @relation("AutomationCreator")
   runAsAutomations        NovaAutomation[] @relation("AutomationRunAs")
+  apiKeys                 NovaApiKey[]
 
   @@unique([organizationId, userId])
   @@index([userId, status])
