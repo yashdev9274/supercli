@@ -8,6 +8,7 @@ export const SETTINGS_SECTIONS = [
   "activity",
   "usage",
   "billing",
+  "shortcuts",
 ] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, Gauge, Loader2, RefreshCw } from "lucide-react"
+import { ChevronDown, Gauge, Loader2, RefreshCw } from "@/modules/nova-web/nova-icons"
 
 import { QuotaBanner } from "@/components/assistant-ui/elements/quota-banner"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"

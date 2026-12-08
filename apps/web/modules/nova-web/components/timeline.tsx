@@ -9,7 +9,7 @@ import {
   CircleDot,
   ShieldCheck,
   X,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { ApprovalCard as ElementApprovalCard } from "@/components/assistant-ui/elements/approval-card"
 import { ErrorState } from "@/components/assistant-ui/elements/error-state"

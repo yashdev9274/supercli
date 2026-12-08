@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Code2, FileDiff, Loader2 } from "lucide-react"
+import { ArrowLeft, Code2, FileDiff, Loader2 } from "@/modules/nova-web/nova-icons"
 import { toast } from "sonner"
 
 import {

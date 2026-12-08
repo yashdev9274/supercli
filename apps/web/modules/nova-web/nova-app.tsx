@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { Menu, MessageSquare, PanelRight, X } from "lucide-react"
+import { Menu, MessageSquare, PanelRight, X } from "@/modules/nova-web/nova-icons"
 import { cn } from "@/lib/utils"
 import { eveCommand, resumeEveEvents, cancelEveTurn } from "./eve-client"
 import { localAgentConnection, localAgentMessages, appendLocalAgentMessage, localAgentEnabled, connectDesktopLocalAgents } from "./local-agent-connection"
@@ -50,6 +50,7 @@ import { ThreadView } from "@/modules/nova-web/components/thread"
 import { HomeWorkspacePanel } from "@/modules/nova-web/components/workspace-panel"
 import { WorkspaceLayout } from "@/modules/nova-web/components/workspace-layout"
 import { SideThreadGroup } from "@/modules/nova-web/components/side-thread-group"
+import { CommandMenu } from "@/modules/nova-web/components/command-menu"
 import { Composer } from "@/modules/nova-web/components/composer"
 import {
   DEFAULT_NOVA_AGENT_MODE,
@@ -60,6 +61,12 @@ import {
   type NovaEffort,
 } from "@/modules/nova-web/models"
 import { parseModelSelection } from "@/modules/nova-web/model-settings"
+import {
+  SHORTCUTS,
+  comboFromEvent,
+  resolveShortcutCombo,
+  useShortcutOverrides,
+} from "@/modules/nova-web/shortcuts"
 import { CodexCatalogContext, useAccountCodexCatalog } from "@/modules/nova-web/codex-catalog"
 import { MachineSettingsContext, useAccountMachineSettings } from "@/modules/nova-web/machine-settings"
 import { machineSizeSchema, type MachineSize } from "@/modules/nova/sandbox/machine-sizes"
@@ -302,13 +309,16 @@ function NovaWorkspace({
     } catch { /* Optional preference. */ }
   }, [user.id])
 
-  function toggleDesktopSidebar(open: boolean) {
+  const toggleDesktopSidebar = useCallback((open: boolean) => {
     setDesktopSidebarOpen(open)
     try { localStorage.setItem(`nova:sidebar:v1:${user.id}`, open ? "open" : "closed") }
     catch { /* Optional preference. */ }
-  }
+  }, [user.id])
   const [detailsOpen, setDetailsOpen] = useState(!embedded)
   const [homeWorkspaceOpen, setHomeWorkspaceOpen] = useState(false)
+  const [sideThreadSignal, setSideThreadSignal] = useState(0)
+  const [commandOpen, setCommandOpen] = useState(false)
+  const [shortcutOverrides] = useShortcutOverrides(user.id)
   const [draft, setDraft] = useState("")
   const [references, setReferences] = useState<NovaReference[]>([])
   const [localFiles, setLocalFiles] = useState<LocalAttachment[]>([])
@@ -411,6 +421,95 @@ function NovaWorkspace({
       navigate("/settings")
     }
   }, [initialSettingsSection, navigate, view])
+
+  const runShortcutAction = useCallback((id: string) => {
+    switch (id) {
+      case "command-menu":
+        setCommandOpen(true)
+        break
+      case "new-thread":
+        navigate("/")
+        break
+      case "new-branch-thread":
+        if (selectedId) setSideThreadSignal((value) => value + 1)
+        break
+      case "toggle-sidebar":
+        if (window.matchMedia("(min-width: 768px)").matches) toggleDesktopSidebar(!desktopSidebarOpen)
+        else setSidebarOpen((open) => !open)
+        break
+      case "toggle-workspace":
+        if (selectedId) setDetailsOpen((open) => !open)
+        else if (view === "home") setHomeWorkspaceOpen((open) => !open)
+        break
+      case "automations":
+        navigate("/automations")
+        break
+      case "pulls":
+        navigate("/pulls")
+        break
+      case "connections":
+        navigate("/connections")
+        break
+      case "home":
+        navigate("/")
+        break
+      case "settings":
+        navigate("/settings")
+        break
+      case "models":
+        openSettingsSection("models")
+        break
+    }
+  }, [desktopSidebarOpen, navigate, openSettingsSection, selectedId, toggleDesktopSidebar, view])
+
+  const runAppCommand = useCallback((id: string) => {
+    setCommandOpen(false)
+    if (id === "keyboard-shortcuts") {
+      openSettingsSection("shortcuts")
+      return
+    }
+    runShortcutAction(id)
+  }, [openSettingsSection, runShortcutAction])
+
+  useEffect(() => {
+    if (embedded) return
+    function onAppCommand(event: Event) {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id === "string") runAppCommand(id)
+    }
+    window.addEventListener("nova:app-command", onAppCommand)
+    return () => window.removeEventListener("nova:app-command", onAppCommand)
+  }, [embedded, runAppCommand])
+
+  const shortcutCombos = useMemo(() => {
+    const combos: Partial<Record<string, string | null>> = {}
+    for (const def of SHORTCUTS) combos[def.id] = resolveShortcutCombo(def.id, shortcutOverrides)
+    return combos
+  }, [shortcutOverrides])
+
+  const paletteThreads = useMemo(
+    () => [...sessions].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 8),
+    [sessions],
+  )
+
+  useEffect(() => {
+    if (embedded) return
+    const byCombo = new Map<string, string>()
+    for (const def of SHORTCUTS) {
+      const combo = resolveShortcutCombo(def.id, shortcutOverrides)
+      if (combo) byCombo.set(combo, def.id)
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      const combo = comboFromEvent(event)
+      if (!combo) return
+      const id = byCombo.get(combo)
+      if (!id) return
+      event.preventDefault()
+      runShortcutAction(id)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [embedded, shortcutOverrides, runShortcutAction])
 
   const setSyncCursor = useCallback((value: number | ((current: number) => number)) => {
     setCursor((current) => {
@@ -1410,6 +1509,17 @@ function NovaWorkspace({
       <main className="nova-workspace dark flex h-dvh min-h-[400px] overflow-hidden bg-[#0c0c0d] text-[#e8e8e8]">
         <NavigationRail view={view} onNavigate={navigate} />
         <div className="min-h-0 min-w-0 flex-1">{content}</div>
+        <CommandMenu
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          threads={paletteThreads}
+          combos={shortcutCombos}
+          onCommand={runAppCommand}
+          onOpenThread={(id) => {
+            setCommandOpen(false)
+            navigate(`/s/${id}`)
+          }}
+        />
         {error ? (
           <button
             type="button"
@@ -1471,7 +1581,7 @@ function NovaWorkspace({
 
           <div className="min-h-0 flex-1">
             {selectedId && view === "session" ? (
-              <SideThreadGroup key={selectedId} parentId={selectedId} title={session?.objective ?? "Thread"} onProjectLock={setProjectLocked}
+              <SideThreadGroup key={selectedId} parentId={selectedId} title={session?.objective ?? "Thread"} onProjectLock={setProjectLocked} newThreadSignal={sideThreadSignal}
                 renderSideThread={(id, onCreated) => <NovaApp initialSessions={initialSessions} user={user} embedded parentSessionId={selectedId} initialSessionId={id} onSideSessionCreated={onCreated} />}>
                 {content}
               </SideThreadGroup>
@@ -1490,6 +1600,17 @@ function NovaWorkspace({
           ) : null}
         </section>
       </div>
+      <CommandMenu
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        threads={paletteThreads}
+        combos={shortcutCombos}
+        onCommand={runAppCommand}
+        onOpenThread={(id) => {
+          setCommandOpen(false)
+          navigate(`/s/${id}`)
+        }}
+      />
     </main>
   )
 }

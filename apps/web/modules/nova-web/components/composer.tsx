@@ -16,7 +16,7 @@ import {
   Plus,
   Search,
   X,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { Composer as ElementComposer, ComposerToolbar, ComposerSend, ComposerAttachmentChip } from "@/components/assistant-ui/elements/composer"
 import { cn } from "@/lib/utils"

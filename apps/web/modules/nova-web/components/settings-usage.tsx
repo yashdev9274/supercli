@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { ArrowDownLeft, Clock3, Cpu, Plug, RefreshCw, Sparkles } from "lucide-react"
+import { ArrowDownLeft, Clock3, Cpu, Plug, RefreshCw, Sparkles } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"

@@ -12,6 +12,7 @@ import {
   FolderGit2,
   FolderOpen,
   Github,
+  Keyboard,
   Loader2,
   MoreHorizontal,
   Monitor,
@@ -22,7 +23,7 @@ import {
   Trash2,
   UserRound,
   Wallet,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -40,6 +41,7 @@ import { UsageSection } from "@/modules/nova-web/components/settings-usage"
 import { ModelsSection } from "@/modules/nova-web/components/settings-models"
 import { AppearanceSection } from "@/modules/nova-web/components/settings-appearance"
 import { ComputerUseSection } from "@/modules/nova-web/components/settings-computer-use"
+import { ShortcutsSection } from "@/modules/nova-web/components/settings-shortcuts"
 import type { HarnessProvider } from "@/modules/nova-web/models"
 import { getConnectedRepos } from "@/modules/dashboard/actions/analytics"
 import type { SettingsActivity, SettingsUsage } from "@/modules/nova/settings/service"
@@ -67,6 +69,7 @@ const SECTION_META: Array<{
   { id: "activity", label: "Activity", icon: Activity },
   { id: "usage", label: "Usage", icon: CreditCard },
   { id: "billing", label: "Billing", icon: Wallet },
+  { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
 ]
 
 const PREFS_KEY = "nova:settings:general"
@@ -295,6 +298,7 @@ export function SettingsView({
             <UsageSection loading={usageLoading} error={usageError} data={usage} onRefresh={() => setUsageRefresh((value) => value + 1)} />
           ) : null}
           {section === "billing" ? <BillingSection /> : null}
+          {section === "shortcuts" ? <ShortcutsSection userId={user.id} /> : null}
         </div>
       </section>
     </div>

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Plus, Receipt, Wallet } from "lucide-react"
+import { Plus, Receipt, Wallet } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"

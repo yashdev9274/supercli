@@ -1,7 +1,7 @@
 "use client"
 
 import type { CSSProperties } from "react"
-import { ArrowUp, Check, Monitor, Plus, RotateCcw } from "lucide-react"
+import { ArrowUp, Check, Monitor, Plus, RotateCcw } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { BACKGROUND_DEFAULTS, CHAT_APPEARANCE_PRESETS, contrastingText, DEFAULT_CHAT_APPEARANCE } from "../chat-appearance"

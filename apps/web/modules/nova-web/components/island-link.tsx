@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { AudioLines, X } from "lucide-react"
+import { AudioLines, X } from "@/modules/nova-web/nova-icons"
 
 type IslandTurn = { role: "user" | "assistant"; content: string; at: number }
 type IslandLink = { id: string; status: "waiting" | "live" | "closed"; code?: string; turns: IslandTurn[]; cursor: number }

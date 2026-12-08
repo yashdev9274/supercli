@@ -5,7 +5,7 @@ import {
   ChevronDown,
   MoreHorizontal,
   PanelRight,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { EmptyState, EmptyStateGreeting, EmptyStateSuggestion, EmptyStateSuggestions } from "@/components/assistant-ui/elements/empty-state"

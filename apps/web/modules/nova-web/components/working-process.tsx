@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ChevronDown, ChevronRight, FileText, Pencil, Search, Wrench } from "lucide-react"
+import { ChevronDown, ChevronRight, FileText, Pencil, Search, Wrench } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
 import { RunActivity } from "@/components/assistant-ui/elements/run-activity"

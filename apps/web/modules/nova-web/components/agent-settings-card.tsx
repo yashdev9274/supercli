@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { BotAvatar, type BotAvatarType } from "bot-avatars"
-import { Bell, Check, ChevronRight, Loader2, Upload } from "lucide-react"
+import { Bell, Check, ChevronRight, Loader2, Upload } from "@/modules/nova-web/nova-icons"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { updateAgent } from "@/modules/nova-web/api"

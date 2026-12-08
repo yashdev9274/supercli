@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Search,
   X,
-} from "lucide-react"
+} from "@/modules/nova-web/nova-icons"
 
 import { openNovaExternal } from "@super/nova/client-platform"
 

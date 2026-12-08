@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import Image from "next/image"
-import { Check, ChevronDown, Search } from "lucide-react"
+import { Check, ChevronDown, Search } from "@/modules/nova-web/nova-icons"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 import { ChatGPTConnectionCard } from "@/modules/nova-web/components/chatgpt-connection-card"
