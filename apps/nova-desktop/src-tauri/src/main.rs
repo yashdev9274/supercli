@@ -205,11 +205,9 @@ fn trusted(window: &WebviewWindow) -> Result<(), String> {
     }
     Ok(())
 }
-fn shortcut_script(key: &str, alt: bool, shift: bool) -> String {
-    format!(
-        "window.dispatchEvent(new KeyboardEvent('keydown',{{key:'{}',metaKey:true,altKey:{},shiftKey:{}}}));",
-        key, alt, shift
-    )
+fn app_command_script(id: &str) -> String {
+    let detail = serde_json::to_string(id).expect("menu command id must serialize");
+    format!("window.dispatchEvent(new CustomEvent('nova:app-command',{{detail:{detail}}}));")
 }
 fn external_url(value: &str) -> Result<Url, String> {
     if value.len() > 8192 {
@@ -479,7 +477,7 @@ fn main() {
                             &MenuItem::with_id(app, "pull-requests", "Pull Requests", true, Some("CmdOrCtrl+P"))?,
                             &MenuItem::with_id(app, "connections", "Connections", true, Some("CmdOrCtrl+Shift+C"))?,
                             &MenuItem::with_id(app, "home", "Home", true, Some("CmdOrCtrl+Shift+H"))?,
-                            &MenuItem::with_id(app, "models", "Models", true, Some("CmdOrCtrl+M"))?,
+                            &MenuItem::with_id(app, "models", "Models", true, Some("CmdOrCtrl+Shift+M"))?,
                         ],
                     )?,
                     &Submenu::with_items(
@@ -608,15 +606,15 @@ fn main() {
             let script = match id {
                 "new-thread" => Some("window.history.pushState(null, '', '/app');window.dispatchEvent(new PopStateEvent('popstate'));".to_string()),
                 "settings" => Some("window.history.pushState(null, '', '/settings');window.dispatchEvent(new PopStateEvent('popstate'));".to_string()),
-                "command-menu" => Some(shortcut_script("k", false, false)),
-                "toggle-sidebar" => Some(shortcut_script("b", false, false)),
-                "toggle-workspace" => Some(shortcut_script("b", true, false)),
-                "new-branch-thread" => Some(shortcut_script("t", false, true)),
-                "automations" => Some(shortcut_script("a", false, true)),
-                "pull-requests" => Some(shortcut_script("p", false, false)),
-                "connections" => Some(shortcut_script("c", false, true)),
-                "home" => Some(shortcut_script("h", false, true)),
-                "models" => Some(shortcut_script("m", false, false)),
+                "command-menu" => Some(app_command_script("command-menu")),
+                "toggle-sidebar" => Some(app_command_script("toggle-sidebar")),
+                "toggle-workspace" => Some(app_command_script("toggle-workspace")),
+                "new-branch-thread" => Some(app_command_script("new-branch-thread")),
+                "automations" => Some(app_command_script("automations")),
+                "pull-requests" => Some(app_command_script("pulls")),
+                "connections" => Some(app_command_script("connections")),
+                "home" => Some(app_command_script("home")),
+                "models" => Some(app_command_script("models")),
                 _ => None,
             };
             if let (Some(script), Some(window)) = (script, app.get_webview_window("main")) {

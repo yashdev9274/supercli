@@ -1,6 +1,7 @@
 "use client"
 
-import { ChevronRightIcon, type LucideIcon } from "lucide-react"
+import { ChevronRightIcon } from "lucide-react"
+import type { ComponentType } from "react"
 import { cn } from "@/lib/utils"
 import {
   CollapsibleRoot as Collapsible,
@@ -14,7 +15,7 @@ export interface TimelineStep {
   id?: string
   verb: string
   chip: string
-  icon: LucideIcon
+  icon: ComponentType<{ className?: string }>
 }
 
 export interface TimelineStat {

@@ -58,7 +58,7 @@ export function SubagentDetail({ child }: { child: WorkspaceSubagent | undefined
         <h2 className="mt-3 break-words text-[13px] font-medium text-[#ddd]">{child.title}</h2>
         <p className="mt-2 break-words text-xs text-[#a1a1aa]">{child.model || "Inherited model"}{child.provider ? ` · ${child.provider}` : ""}</p>
         <p className="mt-1 text-[11px] text-[#92929b]">{child.agent === "explore" ? "Shared workspace · read-only" : "Shared workspace"}</p>
-        <p className="mt-3 flex items-center gap-1.5 text-xs capitalize text-[#aaa]"><Status child={child} />{child.status} · {subagentElapsed(child, now)}</p>
+        <div className="mt-3 flex items-center gap-1.5 text-xs capitalize text-[#aaa]"><Status child={child} />{child.status} · {subagentElapsed(child, now)}</div>
         {child.interrupted ? <p className="mt-2 text-xs leading-5 text-[#a1a1aa]">The parent run ended before a final subagent result was recorded.</p> : null}
       </header>
       <section className="py-5">

@@ -471,6 +471,16 @@ function NovaWorkspace({
     runShortcutAction(id)
   }, [openSettingsSection, runShortcutAction])
 
+  useEffect(() => {
+    if (embedded) return
+    function onAppCommand(event: Event) {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id === "string") runAppCommand(id)
+    }
+    window.addEventListener("nova:app-command", onAppCommand)
+    return () => window.removeEventListener("nova:app-command", onAppCommand)
+  }, [embedded, runAppCommand])
+
   const shortcutCombos = useMemo(() => {
     const combos: Partial<Record<string, string | null>> = {}
     for (const def of SHORTCUTS) combos[def.id] = resolveShortcutCombo(def.id, shortcutOverrides)

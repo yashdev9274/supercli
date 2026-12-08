@@ -66,11 +66,13 @@ export function SideThreadGroup({ parentId, title, children, renderSideThread, o
   }
 
   const addRef = useRef(add)
+  const handledSignalRef = useRef(newThreadSignal)
   useEffect(() => {
     addRef.current = add
   })
   useEffect(() => {
-    if (newThreadSignal > 0) addRef.current()
+    if (newThreadSignal > handledSignalRef.current) addRef.current()
+    handledSignalRef.current = newThreadSignal
   }, [newThreadSignal])
 
   return (

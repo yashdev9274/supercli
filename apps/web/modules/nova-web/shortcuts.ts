@@ -44,7 +44,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "connections", label: "Connections", description: "Jump to connected apps and integrations", group: "navigate", defaultCombo: "mod+shift+c" },
   { id: "home", label: "Home", description: "Return to the home composer", group: "navigate", defaultCombo: "mod+shift+h" },
   { id: "settings", label: "Settings", description: "Open the settings page", group: "settings", defaultCombo: "mod+," },
-  { id: "models", label: "Model providers", description: "Open Models inside settings", group: "settings", defaultCombo: "mod+m" },
+  { id: "models", label: "Model providers", description: "Open Models inside settings", group: "settings", defaultCombo: "mod+shift+m" },
 ]
 
 const SHORTCUT_IDS = new Set<string>(SHORTCUTS.map((item) => item.id))

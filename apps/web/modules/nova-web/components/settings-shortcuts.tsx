@@ -116,6 +116,7 @@ export function ShortcutsSection({ userId }: { userId: string }) {
   const [query, setQuery] = useState("")
   const [recording, setRecording] = useState<ShortcutId | null>(null)
   const [recordError, setRecordError] = useState<string | null>(null)
+  const [restoreError, setRestoreError] = useState<{ id: ShortcutId; message: string } | null>(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -155,6 +156,20 @@ export function ShortcutsSection({ userId }: { userId: string }) {
   function startRecording(id: ShortcutId) {
     setRecording(id)
     setRecordError(null)
+    setRestoreError(null)
+  }
+
+  function handleUpdate(id: ShortcutId, combo: string | null | undefined) {
+    if (combo === undefined) {
+      const def = SHORTCUTS.find((item) => item.id === id)
+      const conflict = def?.defaultCombo ? findShortcutConflict(def.defaultCombo, id, overrides) : null
+      if (conflict) {
+        setRestoreError({ id, message: `Default is already used by ${conflict.label}` })
+        return
+      }
+    }
+    setRestoreError((current) => (current?.id === id ? null : current))
+    update(id, combo)
   }
 
   const customCount = SHORTCUTS.filter(
@@ -173,7 +188,10 @@ export function ShortcutsSection({ userId }: { userId: string }) {
         <button
           type="button"
           disabled={customCount === 0}
-          onClick={clearAll}
+          onClick={() => {
+            clearAll()
+            setRestoreError(null)
+          }}
           className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[12.5px] text-[#e8e8e8] transition hover:bg-white/[0.07] disabled:opacity-40"
         >
           <RotateCcw className="size-3.5" />
@@ -213,9 +231,9 @@ export function ShortcutsSection({ userId }: { userId: string }) {
                       combo={combo}
                       custom={custom}
                       recording={recording === def.id}
-                      error={recording === def.id ? recordError : null}
+                      error={recording === def.id ? recordError : restoreError?.id === def.id ? restoreError.message : null}
                       onRecord={startRecording}
-                      onUpdate={update}
+                      onUpdate={handleUpdate}
                     />
                   )
                 })}
