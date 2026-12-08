@@ -1,0 +1,175 @@
+{
+  "area:web": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/web/**"]
+        }
+      ]
+    }
+  ],
+  "area:cli": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/supercode-cli/**"]
+        }
+      ]
+    }
+  ],
+  "area:nova-desktop": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/nova-desktop/**"]
+        }
+      ]
+    }
+  ],
+  "area:supercode-desktop": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/supercode-desktop/**"]
+        }
+      ]
+    }
+  ],
+  "area:jarvis": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/jarvis/**"]
+        }
+      ]
+    }
+  ],
+  "area:api": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/api/**"]
+        }
+      ]
+    }
+  ],
+  "area:docs": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/docs/**", "docs/**"]
+        }
+      ]
+    }
+  ],
+  "area:marketplace": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/marketplace/**"]
+        }
+      ]
+    }
+  ],
+  "area:superdesign": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/superdesign/**"]
+        }
+      ]
+    }
+  ],
+  "area:nova-agent": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["apps/nova-agent/**"]
+        }
+      ]
+    }
+  ],
+  "area:packages": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["packages/**"]
+        }
+      ]
+    }
+  ],
+  "area:ci": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": [".github/**"]
+        }
+      ]
+    }
+  ],
+  "provider:google": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": [
+            "**/*{google,Google,gemini,Gemini}*.{ts,tsx,js,jsx,rs,swift,py,json,md,yml,yaml}"
+          ]
+        }
+      ]
+    }
+  ],
+  "provider:openrouter": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["**/*openrouter*.{ts,tsx,js,jsx,rs,swift,py,json,md,yml,yaml}"]
+        }
+      ]
+    }
+  ],
+  "provider:nvidia": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["**/*nvidia*.{ts,tsx,js,jsx,rs,swift,py,json,md,yml,yaml}"]
+        }
+      ]
+    }
+  ],
+  "provider:mergedev": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["**/*mergedev*.{ts,tsx,js,jsx,rs,swift,py,json,md,yml,yaml}"]
+        }
+      ]
+    }
+  ],
+  "provider:minimax": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["**/*minimax*.{ts,tsx,js,jsx,rs,swift,py,json,md,yml,yaml}"]
+        }
+      ]
+    }
+  ],
+  "provider:neon": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["**/*neon*.{ts,tsx,js,jsx,rs,swift,py,json,md,yml,yaml}"]
+        }
+      ]
+    }
+  ],
+  "provider:orcarouter": [
+    {
+      "changed-files": [
+        {
+          "any-glob-to-any-file": ["**/*orcarouter*.{ts,tsx,js,jsx,rs,swift,py,json,md,yml,yaml}"]
+        }
+      ]
+    }
+  ]
+}
