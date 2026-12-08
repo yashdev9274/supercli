@@ -56,7 +56,7 @@
     "build:marketplace": "turbo build --filter=marketplace"
   },
   "devDependencies": {
-    "turbo": "^2.5.8",
+    "turbo": "^2.11.13",
     "nodemailer": "^9.0.1",
     "@types/nodemailer": "^8.0.1"
   },
