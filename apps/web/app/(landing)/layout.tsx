@@ -1,5 +1,6 @@
 import { Geist_Mono, Schibsted_Grotesk } from "next/font/google";
 import LaunchBanner from "@/components/launch-banner";
+import LandingShortcuts from "@/components/homepage/landing-shortcuts";
 
 const schibstedGrotesk = Schibsted_Grotesk({
   variable: "--font-schibsted-grotesk",
@@ -23,6 +24,7 @@ export default function MarketingLayout({
       className={`${schibstedGrotesk.variable} ${geistMono.variable} landing-fonts`}
     >
       {/* <LaunchBanner /> */}
+      <LandingShortcuts />
       {children}
     </div>
   );

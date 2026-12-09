@@ -331,3 +331,30 @@ body {
   width: 100%;
   height: 100%;
 }
+
+/* moving-icons-react leaks unscoped `.animate`/`animate-*` rules onto every
+   icon and icon part on hover — nudges, bounces, rings, jiggles, draw-on
+   effects. While any hover-state class is present, freeze the icon and all
+   its descendants: no animation, transition, transform or forced opacity
+   (several icons set `opacity: 0` on hover children and rely on the
+   animation to fade them back in). `!important` is required to beat
+   per-icon rules like `.diff.animate .vertical { opacity: 0 }`. */
+.moving-icon [class*="animate"],
+.moving-icon [class*="animate"] * {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+/* A few icons nudge via transition-transform classes that don't contain
+   "animate" (arrows' `head`, chevrons' `chevron`, panels' `line`,
+   maximize/minimize corners). These classes only exist during hover, so
+   pinning transform to none removes the nudge. */
+.moving-icon .head,
+.moving-icon .chevron,
+.moving-icon .line,
+.moving-icon .top-right,
+.moving-icon .bottom-left {
+  transform: none;
+}

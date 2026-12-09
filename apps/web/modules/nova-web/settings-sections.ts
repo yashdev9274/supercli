@@ -1,14 +1,14 @@
 export const SETTINGS_SECTIONS = [
+  "profile",
   "general",
   "appearance",
-  "profile",
-  "projects",
+  "shortcuts",
   "models",
-  "computer-use",
-  "activity",
   "usage",
   "billing",
-  "shortcuts",
+  "computer-use",
+  "projects",
+  "activity",
 ] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]

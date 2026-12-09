@@ -32,7 +32,7 @@ function FileChip({
           ? "bg-sky-400/15 text-sky-300"
           : lang === "json"
             ? "bg-amber-400/15 text-amber-200"
-            : "bg-white/[0.06] text-[#b0b0b0]"
+            : "bg-white/[0.06] text-[#f2f2f2]"
 
   const name = path.split("/").pop() || path
 
@@ -42,7 +42,7 @@ function FileChip({
         {lang}
       </span>
       <span className="truncate font-mono text-[12.5px] text-[#8ec9c0]">{name}</span>
-      {range ? <span className="font-mono text-[11px] text-[#85858e]">{range}</span> : null}
+      {range ? <span className="font-mono text-[11px] text-[#f2f2f2]">{range}</span> : null}
     </span>
   )
 }
@@ -64,8 +64,8 @@ function StepLine({ step, nested = false }: { step: WorkingStep; nested?: boolea
 
   if (step.kind === "write" && step.meta?.path) {
     return (
-      <p className={cn("text-[12.5px] leading-5 text-[#92929b]", nested && "pl-0")}>
-        <span className="text-[#a1a1aa]">Writing </span>
+      <p className={cn("text-[12.5px] leading-5 text-[#f2f2f2]", nested && "pl-0")}>
+        <span className="text-[#f2f2f2]">Writing </span>
         <FileChip language={step.meta.language} path={step.meta.path} />
         <DiffChip additions={step.meta.additions} deletions={step.meta.deletions} />
       </p>
@@ -74,8 +74,8 @@ function StepLine({ step, nested = false }: { step: WorkingStep; nested?: boolea
 
   if (step.kind === "read" && step.meta?.path) {
     return (
-      <p className="text-[12.5px] leading-5 text-[#92929b]">
-        <span className="text-[#a1a1aa]">Reading </span>
+      <p className="text-[12.5px] leading-5 text-[#f2f2f2]">
+        <span className="text-[#f2f2f2]">Reading </span>
         <FileChip language={step.meta.language} path={step.meta.path} />
       </p>
     )
@@ -87,7 +87,7 @@ function StepLine({ step, nested = false }: { step: WorkingStep; nested?: boolea
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="group flex items-center gap-1 text-[12.5px] leading-5 text-[#92929b] transition hover:text-[#a0a0a0]"
+          className="group flex items-center gap-1 text-[12.5px] leading-5 text-[#f2f2f2] transition hover:text-[#f2f2f2]"
         >
           {open ? (
             <ChevronDown className="size-3 opacity-70" />
@@ -113,7 +113,7 @@ function StepLine({ step, nested = false }: { step: WorkingStep; nested?: boolea
     <p
       className={cn(
         "text-[12.5px] leading-5",
-        isActive ? "text-[#a1a1aa]" : "text-[#92929b]",
+        isActive ? "text-[#f2f2f2]" : "text-[#f2f2f2]",
       )}
     >
       {isActive && step.kind === "thinking" ? (
@@ -131,19 +131,19 @@ function StepLine({ step, nested = false }: { step: WorkingStep; nested?: boolea
 function ChildLine({ child }: { child: WorkingStepChild }) {
   if (child.path) {
     return (
-      <p className="text-[12.5px] leading-5 text-[#92929b]">
-        <span className="text-[#a1a1aa]">{child.label} </span>
+      <p className="text-[12.5px] leading-5 text-[#f2f2f2]">
+        <span className="text-[#f2f2f2]">{child.label} </span>
         <FileChip language={child.language} path={child.path} range={child.range} />
       </p>
     )
   }
-  return <p className="text-[12.5px] leading-5 text-[#92929b]">{child.label}</p>
+  return <p className="text-[12.5px] leading-5 text-[#f2f2f2]">{child.label}</p>
 }
 
 export function WorkedForLine({ ms, className }: { ms: number; className?: string }) {
   if (ms < 500) return null
   return (
-    <p className={cn("text-[12.5px] leading-5 text-[#85858e]", className)}>
+    <p className={cn("text-[12.5px] leading-5 text-[#f2f2f2]", className)}>
       Worked for {formatWorkDuration(ms)}
     </p>
   )

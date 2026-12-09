@@ -506,7 +506,7 @@ export function ConnectionsView({
                       <ProviderGlyph slug={app.slug} logo={app.logo} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1.5 text-[13px] font-medium text-[#e4e4e4]">{app.name}{app.connected ? <Check aria-label="Connected" className="size-3.5 shrink-0 text-emerald-400" /> : null}</p>
+                      <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#e4e4e4]">{app.name}{app.connected ? <Check aria-label="Connected" className="size-3.5 shrink-0 text-emerald-400" /> : null}</div>
                       <p className="mt-1 line-clamp-2 text-[12px] leading-[18px] text-[#85858e]">
                         {PROVIDER_BLURB[app.slug] || app.description || "Composio toolkit"}
                       </p>
@@ -554,9 +554,9 @@ export function ConnectionsView({
                     {connector.provider.slice(0, 1)}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium capitalize text-[#e4e4e4]">
+                    <div className="text-[13px] font-medium capitalize text-[#e4e4e4]">
                       {connector.provider} bot {connector.ready ? <Check aria-label="Connected" className="ml-1 inline size-3.5 text-emerald-400" /> : null}
-                    </p>
+                    </div>
                     <p className="mt-0.5 truncate text-[12px] text-[#85858e]">
                       {connector.statusMessage || PROVIDER_BLURB[connector.provider] || "Nova conversation surface"}
                     </p>

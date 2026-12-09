@@ -651,10 +651,10 @@ function PublishDialog({
         {workspace?.mode === "current" && <p className="text-xs text-amber-200">Current-checkout publication creates the approved branch without switching or staging your original checkout. Use an isolated worktree to continue editing directly on the published branch.</p>}
         {result ? (
           <div className="space-y-3 text-sm">
-            <p className="flex gap-2 text-emerald-300">
+            <div className="flex gap-2 text-emerald-300">
               <Check size={16} /> {result.commitSha.slice(0, 12)} on{" "}
               {result.branch}
-            </p>
+            </div>
             {result.prUrl && (
               <a
                 className="underline"

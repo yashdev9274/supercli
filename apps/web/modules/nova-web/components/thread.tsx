@@ -215,11 +215,11 @@ export function ThreadView({
             uiStatus === "working" || uiStatus === "idle" ? "bg-emerald-400" : "bg-[#3d3d3d]",
           )}
         />
-        <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#ededf0]">
+        <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#f2f2f2]">
           {session.objective}
         </h1>
         <div className="hidden sm:block">
-          {chatOnly ? <span className="text-[11px] text-[#92929b]">{agentName}</span> : <ProjectPicker
+          {chatOnly ? <span className="text-[11px] text-[#f2f2f2]">{agentName}</span> : <ProjectPicker
             value={localProject}
             disabled={loading || streaming || projectLocked}
             onChange={(selection) => onProjectChange?.(selection)}
@@ -227,11 +227,11 @@ export function ThreadView({
           />}
         </div>
         {streaming && workedSeconds != null ? (
-          <span className="hidden text-[11px] text-[#92929b] sm:inline">
+          <span className="hidden text-[11px] text-[#f2f2f2] sm:inline">
             Working · {formatDuration(workedSeconds * 1000)}
           </span>
         ) : (
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.08em] text-[#66666e] sm:inline">
+          <span className="hidden font-mono text-[10px] uppercase tracking-[0.08em] text-[#d0d0d0] sm:inline">
             {sessionUiLabel(uiStatus)}
           </span>
         )}
@@ -240,7 +240,7 @@ export function ThreadView({
           onClick={() => {
             if (typeof window !== "undefined") window.location.href = "/settings?section=usage"
           }}
-          className="rounded-md px-2 py-1 text-[12px] text-[#a1a1aa] transition hover:bg-white/[0.04] hover:text-[#c8c8c8]"
+          className="rounded-md px-2 py-1 text-[12px] text-[#f2f2f2] transition hover:bg-white/[0.04] hover:text-[#f2f2f2]"
           title="Usage"
         >
           Usage
@@ -252,8 +252,8 @@ export function ThreadView({
             "flex size-7 items-center justify-center rounded-md transition",
             chatOnly && "hidden",
             detailsOpen
-              ? "bg-white/[0.06] text-[#ededf0]"
-              : "text-[#85858e] hover:bg-white/[0.04] hover:text-[#a0a0a0]",
+              ? "bg-white/[0.06] text-[#f2f2f2]"
+              : "text-[#f2f2f2] hover:bg-white/[0.04] hover:text-[#f2f2f2]",
           )}
           aria-label="Toggle details"
         >
@@ -262,7 +262,7 @@ export function ThreadView({
         <button
           type="button"
           onClick={onRefresh}
-          className="flex size-7 items-center justify-center rounded-md text-[#85858e] transition hover:bg-white/[0.04] hover:text-[#a0a0a0]"
+          className="flex size-7 items-center justify-center rounded-md text-[#f2f2f2] transition hover:bg-white/[0.04] hover:text-[#f2f2f2]"
           aria-label="More"
         >
           <MoreHorizontal className="size-3.5" />
@@ -378,13 +378,13 @@ export function ThreadView({
                   const question = lastQuestion.content.trim().slice(0, 160)
                   if (!question) return null
                   const prompts = [`Explain the key points in more detail.`, `What are the next steps based on your answer?`, `Summarize your answer to: ${question}`]
-                  return <div aria-label="Follow-up suggestions" className="mt-4 flex flex-wrap gap-2">{prompts.map((prompt) => <button key={prompt} type="button" onClick={() => onDraftChange(prompt)} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-left text-xs text-[#b7b7bf] transition hover:border-[#2dd4bf]/40 hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400">{prompt}</button>)}</div>
+                  return <div aria-label="Follow-up suggestions" className="mt-4 flex flex-wrap gap-2">{prompts.map((prompt) => <button key={prompt} type="button" onClick={() => onDraftChange(prompt)} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-left text-xs text-[#f2f2f2] transition hover:border-[#2dd4bf]/40 hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400">{prompt}</button>)}</div>
                 })()}
               </>
             ) : (
               <EmptyState className="mx-auto py-16">
                 <EmptyStateGreeting>What shall we work on?</EmptyStateGreeting>
-                <p className="-mt-4 text-center text-[13px] leading-6 text-muted-foreground">Bring a question, a task, or a little context. {agentName} will take it from here.</p>
+                <p className="-mt-4 text-center text-[13px] leading-6 text-[#e4e4e4]">Bring a question, a task, or a little context. {agentName} will take it from here.</p>
                 <EmptyStateSuggestions>
                   {(chatOnly ? ["Help me think through an idea", "Summarize what you can help with"] : ["Explore this project", "Help me fix a bug", "Plan a new feature"]).map((prompt, index) => (
                     <EmptyStateSuggestion key={prompt} index={index} onClick={() => onDraftChange(prompt)}>{prompt}</EmptyStateSuggestion>
@@ -400,7 +400,7 @@ export function ThreadView({
           <button
             type="button"
             onClick={() => bottomRef.current?.scrollIntoView({ behavior: "smooth" })}
-            className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#151517]/95 px-3 py-1.5 text-[12px] text-[#a0a0a0] shadow-lg backdrop-blur transition hover:text-white"
+            className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#151517]/95 px-3 py-1.5 text-[12px] text-[#f2f2f2] shadow-lg backdrop-blur transition hover:text-white"
           >
             <ChevronDown className="size-3.5" />
             Jump to latest

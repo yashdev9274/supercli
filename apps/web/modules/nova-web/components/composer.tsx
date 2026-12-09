@@ -431,7 +431,7 @@ export function Composer({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => { onChange(`${command.name} `); textareaRef.current?.focus() }}
           className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-neutral-400">
-          <span className="font-mono text-xs text-[#d6d6dc]">{command.name}</span><span className="text-xs text-[#92929b]">{command.description}</span>
+          <span className="font-mono text-xs text-[#f2f2f2]">{command.name}</span><span className="text-xs text-[#f2f2f2]">{command.description}</span>
         </button>)}
       </div> : null}
       {dragOver ? (
@@ -582,7 +582,7 @@ export function Composer({
                     setReferenceAnnouncement(`${file.name} removed.`)
                     textareaRef.current?.focus({ preventScroll: true })
                   }}
-                  className="flex size-6 shrink-0 items-center justify-center rounded text-[#8d8d8d] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40"
+                  className="flex size-6 shrink-0 items-center justify-center rounded text-[#f2f2f2] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40"
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -590,8 +590,8 @@ export function Composer({
             )
           })}
           {references.map((reference) => (
-            <li key={`${reference.kind}:${reference.id}`} title={`${reference.label}${reference.description ? ` · ${reference.description}` : ""}`} className="flex max-w-full items-center gap-1.5 rounded-md border border-white/[0.09] bg-white/[0.035] py-0.5 pl-2 pr-0.5 text-[12px] text-[#c5c5c5]">
-              <ReferenceIcon kind={reference.kind} className="size-3 text-[#999]" />
+            <li key={`${reference.kind}:${reference.id}`} title={`${reference.label}${reference.description ? ` · ${reference.description}` : ""}`} className="flex max-w-full items-center gap-1.5 rounded-md border border-white/[0.09] bg-white/[0.035] py-0.5 pl-2 pr-0.5 text-[12px] text-[#f2f2f2]">
+              <ReferenceIcon kind={reference.kind} className="size-3 text-[#f2f2f2]" />
               <span className="max-w-[200px] truncate">{reference.label}</span>
               <button
                 type="button"
@@ -603,7 +603,7 @@ export function Composer({
                   setReferenceAnnouncement(`${reference.label} removed.`)
                   textareaRef.current?.focus({ preventScroll: true })
                 }}
-                className="flex size-6 shrink-0 items-center justify-center rounded text-[#8d8d8d] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40"
+                className="flex size-6 shrink-0 items-center justify-center rounded text-[#f2f2f2] hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40"
               >
                 <X aria-hidden="true" className="size-3" />
               </button>
@@ -625,13 +625,13 @@ export function Composer({
             <button ref={attachRef} type="button" disabled={!attachEnabled}
               aria-label="Attachments and machine size"
               title={`Machine size: ${machineSizeLabel(machine.size)}`}
-              className="flex size-7 items-center justify-center rounded-full bg-white/[0.035] text-[#999] hover:bg-white/[0.08] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40">
+              className="flex size-7 items-center justify-center rounded-full bg-white/[0.035] text-[#f2f2f2] hover:bg-white/[0.08] hover:text-white focus-visible:outline-2 focus-visible:outline-neutral-400 disabled:opacity-40">
               <Plus className="size-4" strokeWidth={1.75} />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" collisionPadding={12}
             onCloseAutoFocus={(event) => event.preventDefault()}
-            className="nova-dropdown dark min-w-[240px] rounded-xl border-white/10 bg-[#1a1a1a] text-[#d6d6d6] shadow-2xl">
+            className="nova-dropdown dark min-w-[240px] rounded-xl border-white/10 bg-[#1a1a1a] text-[#f2f2f2] shadow-2xl">
             {localFilesEnabled ? (
               <DropdownMenuItem onSelect={() => void handlePickLocalFiles()}>
                 <File className="size-3.5 text-[#2dd4bf]" />Files, photos, documents
@@ -649,12 +649,12 @@ export function Composer({
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Cpu className="size-3.5" />Machine size
-                <span className="ml-auto text-[11px] text-[#999]">{machineSizeLabel(machine.size)}</span>
+                <span className="ml-auto text-[11px] text-[#f2f2f2]">{machineSizeLabel(machine.size)}</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuSubContent collisionPadding={12} sideOffset={6}
-                  className="nova-dropdown dark max-h-[var(--radix-dropdown-menu-content-available-height)] w-[280px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border-white/10 bg-[#1a1a1a] text-[#d6d6d6] shadow-2xl">
-                  <p className="px-3 py-2 text-[11px] text-[#999]">E2B cloud Agent workspaces only. Existing threads keep their machine and files.</p>
+                  className="nova-dropdown dark max-h-[var(--radix-dropdown-menu-content-available-height)] w-[280px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border-white/10 bg-[#1a1a1a] text-[#f2f2f2] shadow-2xl">
+                  <p className="px-3 py-2 text-[11px] text-[#f2f2f2]">E2B cloud Agent workspaces only. Existing threads keep their machine and files.</p>
                   <DropdownMenuRadioGroup value={machine.size} onValueChange={(value) => {
                     const parsed = machineSizeSchema.safeParse(value)
                     if (parsed.success) machine.select(parsed.data)
@@ -665,7 +665,7 @@ export function Composer({
                         <DropdownMenuRadioItem key={size.id} value={size.id}
                           disabled={size.id !== "default" && (machine.loading || !available)}>
                           {size.label}
-                          <span className="ml-auto flex items-center gap-1.5 text-[10px] text-[#999]">
+                          <span className="ml-auto flex items-center gap-1.5 text-[10px] text-[#f2f2f2]">
                             {isPremiumMachineSize(size.id) ? <span className="rounded border border-amber-300/20 px-1 text-amber-200">Premium</span> : null}
                             <span>{size.id === "default" ? "Template default" : machine.loading ? "Loading…" : !available ? "Not configured" : ""}</span>
                           </span>
@@ -713,7 +713,7 @@ export function Composer({
           <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={12} className="nova-dropdown dark w-64">
             <DropdownMenuRadioGroup value={mode} onValueChange={(value) => onModeChange(value as NovaAgentMode)}>
               {NOVA_AGENT_MODES.map((item) => <DropdownMenuRadioItem key={item.id} value={item.id} className="items-start py-2.5">
-                <span className="min-w-0"><span className="block text-[13px] text-[#e8e8ec]">{item.label}</span><span className="mt-0.5 block text-[11px] leading-4 text-[#92929b]">{item.description}</span></span>
+                <span className="min-w-0"><span className="block text-[13px] text-[#f2f2f2]">{item.label}</span><span className="mt-0.5 block text-[11px] leading-4 text-[#f2f2f2]">{item.description}</span></span>
               </DropdownMenuRadioItem>)}
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
@@ -817,7 +817,7 @@ function EffortPicker({
         <Pill open={open}>{label}</Pill>
       </button></DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" sideOffset={8} collisionPadding={12} className="nova-dropdown dark w-48">
-          <div className="px-2.5 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.08em] text-[#5c5c5c]">
+          <div className="px-2.5 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.08em] text-[#d0d0d0]">
             Reasoning
           </div>
           <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange?.(next as NovaEffort)}>{options.map((item) => (
@@ -825,7 +825,7 @@ function EffortPicker({
               key={item.id}
               value={item.id}
               className={cn(
-                "flex h-8 w-full items-center px-2.5 text-left text-[13px] text-[#c8c8c8] transition hover:bg-white/[0.05]",
+                "flex h-8 w-full items-center px-2.5 text-left text-[13px] text-[#f2f2f2] transition hover:bg-white/[0.05]",
                 item.id === value && "text-white",
               )}
             >
@@ -951,7 +951,7 @@ export function ModelPicker({
       </PopoverTrigger>
       <PopoverContent side="top" align="start" sideOffset={8} collisionPadding={12}
         aria-label="Select model"
-        className="nova-dropdown dark flex h-[min(420px,var(--radix-popover-content-available-height))] w-[520px] max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border-white/10 bg-[#1a1a1a] p-0 text-[#e8e8e8] shadow-[0_20px_60px_rgba(0,0,0,0.55)]">
+        className="nova-dropdown dark flex h-[min(420px,var(--radix-popover-content-available-height))] w-[520px] max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border-white/10 bg-[#1a1a1a] p-0 text-[#f2f2f2] shadow-[0_20px_60px_rgba(0,0,0,0.55)]">
           {/* Provider rail */}
           <div className="w-[120px] shrink-0 overflow-y-auto overscroll-contain border-r border-white/[0.06] bg-[#141414] py-2 sm:w-[156px]">
             <ProviderRailItem
@@ -983,36 +983,36 @@ export function ModelPicker({
           {/* Model list */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex h-11 shrink-0 items-center gap-2 border-b border-white/[0.06] px-3">
-              <Search className="size-3.5 text-[#5c5c5c]" />
+              <Search className="size-3.5 text-[#d0d0d0]" />
               <input
                 autoFocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search models"
                 aria-label="Search models"
-                className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[#e8e8e8] outline-none placeholder:text-[#888]"
+                className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[#f2f2f2] outline-none placeholder:text-[#888]"
               />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
-              {activeProvider === "all" || activeProvider === "local" ? <div className="px-3 py-2 text-[10px] uppercase text-[#888]">Local agents</div> : null}
+              {activeProvider === "all" || activeProvider === "local" ? <div className="px-3 py-2 text-[10px] uppercase text-[#f2f2f2]">Local agents</div> : null}
               {(activeProvider === "all" || activeProvider === "local" ? localAgents.agents : activeProvider === "cursor" ? localAgents.agents.filter((agent) => agent.id === "cursor-agent") : []).filter((agent) => !localAgents.disabled[agent.id] && !localAgents.hiddenModels[agent.id] && ["claude-code", "gemini-cli", "cursor-agent", "factory", "opencode"].includes(agent.id) && !(agent.id === "opencode" && localAgents.opencode?.models.length) && `${agent.label} local`.toLowerCase().includes(query.toLowerCase())).map((agent) => <button key={agent.id} type="button" role="menuitemradio" aria-checked={provider === "local" && model === agent.id} onClick={() => { onChange?.({ provider: "local", model: agent.id }); changeOpen(false) }} className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-white/5"><span>{agent.label} · CLI default</span>{provider === "local" && model === agent.id ? <Check className="size-3" /> : null}</button>)}
-              {(activeProvider === "all" || activeProvider === "local" || activeProvider === "opencode") && !localAgents.disabled.opencode ? localAgents.opencode?.models.filter((entry) => !localAgents.hiddenModels[`opencode:${entry.id}`] && `${entry.label} ${entry.id}`.toLowerCase().includes(query.toLowerCase())).map((entry) => <button key={`local-opencode:${entry.id}`} type="button" disabled={!localAgents.client} role="menuitemradio" aria-checked={provider === "local" && model === `opencode:${entry.id}`} onClick={() => { onChange?.({ provider: "local", model: `opencode:${entry.id}` }); changeOpen(false) }} className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-white/5 disabled:opacity-40"><span>{entry.label}<span className="ml-2 text-[#888]">OpenCode · {entry.free ? "Free" : entry.provider}</span></span>{provider === "local" && model === `opencode:${entry.id}` ? <Check className="size-3" /> : null}</button>) : null}
-              {!localAgents.client ? <button type="button" onClick={openProviderSettings} className="px-3 py-2 text-xs text-[#999]">Connect your local agents in Settings → Models</button> : null}
+              {(activeProvider === "all" || activeProvider === "local" || activeProvider === "opencode") && !localAgents.disabled.opencode ? localAgents.opencode?.models.filter((entry) => !localAgents.hiddenModels[`opencode:${entry.id}`] && `${entry.label} ${entry.id}`.toLowerCase().includes(query.toLowerCase())).map((entry) => <button key={`local-opencode:${entry.id}`} type="button" disabled={!localAgents.client} role="menuitemradio" aria-checked={provider === "local" && model === `opencode:${entry.id}`} onClick={() => { onChange?.({ provider: "local", model: `opencode:${entry.id}` }); changeOpen(false) }} className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-white/5 disabled:opacity-40"><span>{entry.label}<span className="ml-2 text-[#f2f2f2]">OpenCode · {entry.free ? "Free" : entry.provider}</span></span>{provider === "local" && model === `opencode:${entry.id}` ? <Check className="size-3" /> : null}</button>) : null}
+              {!localAgents.client ? <button type="button" onClick={openProviderSettings} className="px-3 py-2 text-xs text-[#f2f2f2]">Connect your local agents in Settings → Models</button> : null}
               {activeProvider === "codex" || activeProvider === "all" ? <>
-                <div className="flex items-center justify-between px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">OpenAI Codex <button type="button" onClick={codex.retry} className="normal-case hover:text-white">Refresh</button></div>
-                {codex.loading ? <p role="status" className="px-3 py-3 text-xs text-[#999]">Loading account models…</p>
+                <div className="flex items-center justify-between px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#f2f2f2]">OpenAI Codex <button type="button" onClick={codex.retry} className="normal-case hover:text-white">Refresh</button></div>
+                {codex.loading ? <p role="status" className="px-3 py-3 text-xs text-[#f2f2f2]">Loading account models…</p>
                   : codex.error ? <p role="alert" className="px-3 py-3 text-xs text-amber-300">{codex.error}</p>
-                  : !codex.connected ? <p className="px-3 py-3 text-xs text-[#999]">Connect Codex in Settings → Models.</p>
-                  : !codexEntries.length ? <p className="px-3 py-3 text-xs text-[#999]">No models available for this account.</p> : null}
+                  : !codex.connected ? <p className="px-3 py-3 text-xs text-[#f2f2f2]">Connect Codex in Settings → Models.</p>
+                  : !codexEntries.length ? <p className="px-3 py-3 text-xs text-[#f2f2f2]">No models available for this account.</p> : null}
                 {activeProvider === "all" ? filtered.filter((entry) => entry.provider === "codex").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "codex" && model === entry.id} onClick={() => pick(entry)} />) : null}
               </> : null}
               {activeProvider === "codex-agent" || activeProvider === "all" ? (
                 <>
-                  <div className="flex items-center justify-between px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Codex Agent <button type="button" onClick={codex.retry} className="normal-case hover:text-white">Refresh</button></div>
-                  {codex.loading ? <p role="status" className="px-3 py-3 text-xs text-[#999]">Loading account models…</p>
+                  <div className="flex items-center justify-between px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#f2f2f2]">Codex Agent <button type="button" onClick={codex.retry} className="normal-case hover:text-white">Refresh</button></div>
+                  {codex.loading ? <p role="status" className="px-3 py-3 text-xs text-[#f2f2f2]">Loading account models…</p>
                     : codex.error ? <p role="alert" className="px-3 py-3 text-xs text-amber-300">{codex.error}</p>
-                    : !codex.connected ? <p className="px-3 py-3 text-xs text-[#999]">Connect Codex in Settings → Models to run agent sessions.</p>
-                    : !agentEntries.length ? <p className="px-3 py-3 text-xs text-[#999]">No models available for this account.</p> : null}
+                    : !codex.connected ? <p className="px-3 py-3 text-xs text-[#f2f2f2]">Connect Codex in Settings → Models to run agent sessions.</p>
+                    : !agentEntries.length ? <p className="px-3 py-3 text-xs text-[#f2f2f2]">No models available for this account.</p> : null}
                   {activeProvider === "all"
                     ? filtered.filter((entry) => entry.provider === "codex-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "codex-agent" && model === entry.id} onClick={() => pick(entry)} />)
                     : null}
@@ -1020,9 +1020,9 @@ export function ModelPicker({
               ) : null}
               {activeProvider === "claude-code-agent" || activeProvider === "all" ? (
                 <>
-                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Claude Agent</div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#f2f2f2]">Claude Agent</div>
                   {!providerConnections.states["claude-code"]?.connected ? (
-                    <p className="px-3 py-2 text-[11px] leading-4 text-[#999]">Connect a Claude setup token or API key in Settings → Models, or set CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY on the server.</p>
+                    <p className="px-3 py-2 text-[11px] leading-4 text-[#f2f2f2]">Connect a Claude setup token or API key in Settings → Models, or set CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY on the server.</p>
                   ) : null}
                   {activeProvider === "all"
                     ? filtered.filter((entry) => entry.provider === "claude-code-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "claude-code-agent" && model === entry.id} onClick={() => pick(entry)} />)
@@ -1031,7 +1031,7 @@ export function ModelPicker({
               ) : null}
               {(["gemini-agent", "opencode-agent"] as const).map((id) => (activeProvider === id || activeProvider === "all") ? (
                 <div key={id}>
-                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">{id === "gemini-agent" ? "Gemini Agent" : "OpenCode Agent"}</div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#f2f2f2]">{id === "gemini-agent" ? "Gemini Agent" : "OpenCode Agent"}</div>
                   {activeProvider === "all"
                     ? filtered.filter((entry) => entry.provider === id).map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === id && model === entry.id} onClick={() => pick(entry)} />)
                     : null}
@@ -1039,7 +1039,7 @@ export function ModelPicker({
               ) : null)}
               {activeProvider === "droid-agent" || activeProvider === "all" ? (
                 <div>
-                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Droid Agent</div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#f2f2f2]">Droid Agent</div>
                   {activeProvider === "all"
                     ? filtered.filter((entry) => entry.provider === "droid-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "droid-agent" && model === entry.id} onClick={() => pick(entry)} />)
                     : null}
@@ -1047,7 +1047,7 @@ export function ModelPicker({
               ) : null}
               {activeProvider === "cursor-agent" || activeProvider === "all" ? (
                 <div>
-                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Cursor Agent</div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#f2f2f2]">Cursor Agent</div>
                   {activeProvider === "all"
                     ? filtered.filter((entry) => entry.provider === "cursor-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "cursor-agent" && model === entry.id} onClick={() => pick(entry)} />)
                     : null}
@@ -1055,18 +1055,18 @@ export function ModelPicker({
               ) : null}
               {activeProvider === "devin-agent" || activeProvider === "all" ? (
                 <div>
-                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#888]">Devin Agent</div>
+                  <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-[#f2f2f2]">Devin Agent</div>
                   {activeProvider === "all"
                     ? filtered.filter((entry) => entry.provider === "devin-agent").map((entry) => <ModelRow key={menuId(entry)} entry={entry} active={provider === "devin-agent" && model === entry.id} onClick={() => pick(entry)} />)
                     : null}
                 </div>
               ) : null}
               {activeProvider === "cursor" || activeProvider === "opencode" ? (
-                !providerReady(activeProvider) && !(activeProvider === "opencode" && localAgents.client && localAgents.opencode?.models.length) && !(activeProvider === "cursor" && localAgents.agents.some((agent) => agent.id === "cursor-agent")) ? <div className="px-3 py-6 text-center"><p className="text-[12px] text-[#bdbdbd]">Connect and turn on {activeProvider === "cursor" ? "Cursor Cloud Agents" : "OpenCode Go"} first.</p><button type="button" onClick={openProviderSettings} className="mt-3 rounded-md bg-[#2dd4bf] px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-[#5eead4]">Manage providers</button></div> : null
+                !providerReady(activeProvider) && !(activeProvider === "opencode" && localAgents.client && localAgents.opencode?.models.length) && !(activeProvider === "cursor" && localAgents.agents.some((agent) => agent.id === "cursor-agent")) ? <div className="px-3 py-6 text-center"><p className="text-[12px] text-[#f2f2f2]">Connect and turn on {activeProvider === "cursor" ? "Cursor Cloud Agents" : "OpenCode Go"} first.</p><button type="button" onClick={openProviderSettings} className="mt-3 rounded-md bg-[#2dd4bf] px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-[#5eead4]">Manage providers</button></div> : null
               ) : null}
               {activeProvider === "all" || activeProvider === "supercode" ? (
                 <>
-                  <div className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#5c5c5c]">
+                  <div className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#d0d0d0]">
                     Supercode Cloud
                   </div>
                   {filtered.filter((entry) => entry.provider === "supercode").map((entry) => (
@@ -1091,7 +1091,7 @@ export function ModelPicker({
                     if (models.length === 0) return null
                     return (
                       <div key={prov.id}>
-                        <div className="px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#5c5c5c]">
+                        <div className="px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#d0d0d0]">
                           {prov.label}
                         </div>
                         {models.map((entry) => (
@@ -1117,12 +1117,12 @@ export function ModelPicker({
                   : null}
 
               {filtered.length === 0 && activeProvider !== "local" && (activeProvider !== "codex" && activeProvider !== "codex-agent" || (codexEntries.length + agentEntries.length > 0 && !codex.loading && !codex.error)) ? (
-                <p className="px-3 py-6 text-center text-[12px] text-[#5c5c5c]">No models match</p>
+                <p className="px-3 py-6 text-center text-[12px] text-[#d0d0d0]">No models match</p>
               ) : null}
             </div>
-            {effort && onEffortChange ? <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-3 py-2 text-[11px] text-[#999]"><span>Effort</span><select aria-label="Agent effort" value={effort} onChange={(event) => onEffortChange(event.target.value as NovaEffort)} className="h-7 min-w-28 rounded-md border border-white/10 bg-[#303030] px-2 text-[12px] text-[#e8e8e8] outline-none focus:border-white/30">{(effortOptions.length ? effortOptions : NOVA_EFFORTS).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div> : null}
-            <div className="shrink-0 border-t border-white/[0.06] px-3 py-2 text-[10px] leading-4 text-[#888]">
-              <div className="flex items-center justify-between gap-2"><span>{HARNESS_PROVIDERS.length} providers · Subscription & cloud models</span><button type="button" onClick={openProviderSettings} className="text-[#aaa] hover:text-white">Manage providers</button></div>
+            {effort && onEffortChange ? <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-3 py-2 text-[11px] text-[#f2f2f2]"><span>Effort</span><select aria-label="Agent effort" value={effort} onChange={(event) => onEffortChange(event.target.value as NovaEffort)} className="h-7 min-w-28 rounded-md border border-white/10 bg-[#303030] px-2 text-[12px] text-[#f2f2f2] outline-none focus:border-white/30">{(effortOptions.length ? effortOptions : NOVA_EFFORTS).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div> : null}
+            <div className="shrink-0 border-t border-white/[0.06] px-3 py-2 text-[10px] leading-4 text-[#f2f2f2]">
+              <div className="flex items-center justify-between gap-2"><span>{HARNESS_PROVIDERS.length} providers · Subscription & cloud models</span><button type="button" onClick={openProviderSettings} className="text-[#c0c0c0] hover:text-white">Manage providers</button></div>
             </div>
           </div>
       </PopoverContent>
@@ -1147,7 +1147,7 @@ function ProviderRailItem({
       title={label}
       className={cn(
         "flex h-9 w-full items-center gap-2 px-3 text-left text-[12px] transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-400",
-        active ? "bg-white/[0.06] text-white" : "text-[#8a8a8a] hover:bg-white/[0.03] hover:text-[#c8c8c8]",
+        active ? "bg-white/[0.06] text-white" : "text-[#f2f2f2] hover:bg-white/[0.03] hover:text-[#f2f2f2]",
       )}
     >
       <span className="truncate">{label}</span>
@@ -1181,8 +1181,8 @@ function ModelRow({
     >
       <Image src={logo.src} width={16} height={16} unoptimized alt="" className={cn("size-4 shrink-0 object-contain", logo.monochrome && "brightness-0 invert")} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12.5px] text-[#e4e4e4]">{entry.label}</span>
-        <span className="mt-0.5 block truncate text-[11px] text-[#888]">
+        <span className="block truncate text-[12.5px] text-[#f2f2f2]">{entry.label}</span>
+        <span className="mt-0.5 block truncate text-[11px] text-[#f2f2f2]">
           {entry.desc}
           {entry.cost ? ` · ${entry.cost}` : ""}
         </span>

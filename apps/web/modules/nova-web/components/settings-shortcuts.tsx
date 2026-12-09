@@ -18,7 +18,7 @@ import {
 
 function Cap({ children }: { children: string }) {
   return (
-    <kbd className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-md border border-white/[0.09] border-b-2 border-b-white/[0.16] bg-[#26262b] px-1.5 font-mono text-[11.5px] text-[#cfcfd4]">
+    <kbd className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-md border border-white/[0.09] border-b-2 border-b-white/[0.16] bg-[#26262b] px-1.5 font-mono text-[11.5px] text-[#e4e4e4]">
       {children}
     </kbd>
   )
@@ -49,18 +49,18 @@ function ShortcutRow({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-[13.5px] text-[#e4e4e8]">
+        <div className="flex items-center gap-2 text-[13.5px] text-[#f2f2f2]">
           {custom ? (
             <span className="size-1.5 shrink-0 rounded-full bg-[#a371f7]" title="Custom shortcut" />
           ) : null}
           <span className="truncate">{def.label}</span>
         </div>
-        <div className={cn("truncate text-[12px]", error ? "text-red-300/90" : "text-[#6d6d75]")}>
+        <div className={cn("truncate text-[12px]", error ? "text-red-300/90" : "text-[#a8a8a8]")}>
           {error ?? def.description}
         </div>
       </div>
       {recording ? (
-        <span className="flex h-[30px] shrink-0 items-center gap-2 rounded-lg border border-dashed border-white/[0.3] bg-white/[0.03] px-3 text-[12.5px] text-[#d6d6da]">
+        <span className="flex h-[30px] shrink-0 items-center gap-2 rounded-lg border border-dashed border-white/[0.3] bg-white/[0.03] px-3 text-[12.5px] text-[#e4e4e4]">
           <span className="h-3.5 w-px bg-[#a371f7]" />
           Press shortcut…
           <Cap>esc</Cap>
@@ -80,7 +80,7 @@ function ShortcutRow({
         <button
           type="button"
           onClick={() => onRecord(def.id)}
-          className="flex h-[30px] shrink-0 items-center rounded-lg border border-dashed border-white/[0.2] px-3 text-[12px] text-[#8f8f96] transition hover:border-white/[0.35] hover:text-[#cfcfd4]"
+          className="flex h-[30px] shrink-0 items-center rounded-lg border border-dashed border-white/[0.2] px-3 text-[12px] text-[#c0c0c0] transition hover:border-white/[0.35] hover:text-[#e4e4e4]"
         >
           None — click to assign
         </button>
@@ -92,7 +92,7 @@ function ShortcutRow({
               type="button"
               title="Restore default"
               onClick={() => onUpdate(def.id, undefined)}
-              className="flex size-[26px] items-center justify-center rounded-md text-[#8f8f96] transition hover:bg-white/[0.07] hover:text-[#e8e8ea]"
+              className="flex size-[26px] items-center justify-center rounded-md text-[#c0c0c0] transition hover:bg-white/[0.07] hover:text-[#f2f2f2]"
             >
               <RotateCcw className="size-3.5" />
             </button>
@@ -101,7 +101,7 @@ function ShortcutRow({
             type="button"
             title="Unassign shortcut"
             onClick={() => onUpdate(def.id, null)}
-            className="flex size-[26px] items-center justify-center rounded-md text-[#8f8f96] transition hover:bg-white/[0.07] hover:text-[#e8e8ea]"
+            className="flex size-[26px] items-center justify-center rounded-md text-[#c0c0c0] transition hover:bg-white/[0.07] hover:text-[#f2f2f2]"
           >
             <X className="size-3.5" />
           </button>
@@ -181,7 +181,7 @@ export function ShortcutsSection({ userId }: { userId: string }) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-medium tracking-[-0.025em]">Keyboard shortcuts</h1>
-          <p className="mt-2 max-w-[520px] text-[13px] leading-5 text-[#8a8a8a]">
+          <p className="mt-2 max-w-[520px] text-[13px] leading-5 text-[#c0c0c0]">
             Customize the shortcuts used across Nova. Click a shortcut to record a new one.
           </p>
         </div>
@@ -192,7 +192,7 @@ export function ShortcutsSection({ userId }: { userId: string }) {
             clearAll()
             setRestoreError(null)
           }}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[12.5px] text-[#e8e8e8] transition hover:bg-white/[0.07] disabled:opacity-40"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[12.5px] text-[#f2f2f2] transition hover:bg-white/[0.07] disabled:opacity-40"
         >
           <RotateCcw className="size-3.5" />
           Restore defaults
@@ -201,12 +201,12 @@ export function ShortcutsSection({ userId }: { userId: string }) {
 
       <div className="mt-6 flex items-center gap-3">
         <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#151517] px-3">
-          <Search className="size-3.5 shrink-0 text-[#7c7c85]" />
+          <Search className="size-3.5 shrink-0 text-[#a8a8a8]" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search shortcuts"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#e8e8e8] outline-none placeholder:text-[#7c7c85]"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#f2f2f2] outline-none placeholder:text-[#7c7c85]"
           />
         </div>
       </div>
@@ -217,7 +217,7 @@ export function ShortcutsSection({ userId }: { userId: string }) {
           if (rows.length === 0) return null
           return (
             <div key={group.id}>
-              <p className="mb-2 px-1 text-[11px] font-medium uppercase tracking-[0.07em] text-[#6d6d75]">
+              <p className="mb-2 px-1 text-[11px] font-medium uppercase tracking-[0.07em] text-[#a8a8a8]">
                 {group.label}
               </p>
               <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
@@ -243,8 +243,8 @@ export function ShortcutsSection({ userId }: { userId: string }) {
         })}
       </div>
 
-      <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-[12.5px] leading-5 text-[#8f8f96]">
-        <Info className="mt-0.5 size-3.5 shrink-0 text-[#6d6d75]" />
+      <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-[12.5px] leading-5 text-[#c0c0c0]">
+        <Info className="mt-0.5 size-3.5 shrink-0 text-[#a8a8a8]" />
         <span>
           Shortcuts follow your layout (&#8984; on Mac, Ctrl elsewhere) and apply inside Nova.
           A filled dot marks a custom binding — hover a row to restore the default or unassign it.

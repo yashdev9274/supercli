@@ -371,6 +371,7 @@ function NovaWorkspace({
   useEffect(() => () => { eveObserverRef.current?.abort() }, [])
   const selectedPullId = route.pullId
   const view = route.view
+  const feedbackDiagnostics = { provider, model, effort, mode: agentMode, view, sessionActive: Boolean(selectedId) }
   const codexCatalog = useAccountCodexCatalog(user.id)
   const machineSettings = useAccountMachineSettings(user.id)
   const { size: machineSize, select: selectMachineSize } = machineSettings
@@ -1507,7 +1508,7 @@ function NovaWorkspace({
   if (view === "settings") {
     return (
       <main className="nova-workspace dark flex h-dvh min-h-[400px] overflow-hidden bg-[#0c0c0d] text-[#e8e8e8]">
-        <NavigationRail view={view} onNavigate={navigate} />
+        <NavigationRail view={view} onNavigate={navigate} feedback={feedbackDiagnostics} />
         <div className="min-h-0 min-w-0 flex-1">{content}</div>
         <CommandMenu
           open={commandOpen}
@@ -1536,7 +1537,7 @@ function NovaWorkspace({
 
   return (
     <main className="nova-workspace dark flex h-dvh min-h-[400px] overflow-hidden bg-[#0c0c0d] text-[#e8e8e8]">
-      <NavigationRail view={view} onNavigate={navigate} sidebarOpen={desktopSidebarOpen} onToggleSidebar={() => toggleDesktopSidebar(!desktopSidebarOpen)} />
+      <NavigationRail view={view} onNavigate={navigate} sidebarOpen={desktopSidebarOpen} onToggleSidebar={() => toggleDesktopSidebar(!desktopSidebarOpen)} feedback={feedbackDiagnostics} />
       {/* Desktop sidebar — flush left like Capy */}
       {desktopSidebarOpen ? <div className="hidden md:flex">{sidebar}</div> : null}
 

@@ -84,10 +84,10 @@ export function AccountMenu({
         )}
         {!compact ? <>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[12px] font-medium text-[#c8c8c8]">{user.name}</p>
-            <p className="truncate text-[11px] text-[#5c5c5c]">Your workspace</p>
+            <p className="truncate text-[12px] font-medium text-[#f2f2f2]">{user.name}</p>
+            <p className="truncate text-[11px] text-[#d0d0d0]">Your workspace</p>
           </div>
-          <ChevronUp className={cn("size-3.5 shrink-0 text-[#3d3d3d] transition", open && "rotate-180")} />
+          <ChevronUp className={cn("size-3.5 shrink-0 text-[#a8a8a8] transition", open && "rotate-180")} />
         </> : null}
       </button>
 
@@ -171,12 +171,12 @@ function MenuRow({
       onClick={onClick}
       className={cn(
         "flex h-9 w-full items-center gap-2.5 px-2.5 text-left text-[13px] transition hover:bg-white/[0.05]",
-        danger ? "text-red-400" : "text-[#c8c8c8]",
+        danger ? "text-red-400" : "text-[#f2f2f2]",
       )}
     >
       <span className="opacity-80">{icon}</span>
       <span className="flex-1">{label}</span>
-      {hint ? <span className="font-mono text-[10px] text-[#4a4a4a]">{hint}</span> : null}
+      {hint ? <span className="font-mono text-[10px] text-[#a8a8a8]">{hint}</span> : null}
     </button>
   )
 }

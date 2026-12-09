@@ -132,7 +132,7 @@ export function BillingSection() {
     <>
       <div>
         <h1 className="text-[22px] font-medium tracking-[-0.025em]">Billing</h1>
-        <p className="mt-1 text-[13px] text-[#85858e]">
+        <p className="mt-1 text-[13px] text-[#c0c0c0]">
           Plan, balance, and invoices for this organization
         </p>
       </div>
@@ -175,7 +175,7 @@ export function BillingSection() {
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-1.5 text-[12.5px] leading-5 text-[#85858e]">
+                <p className="mt-1.5 text-[12.5px] leading-5 text-[#c0c0c0]">
                   {hasPlan
                     ? "Recurring monthly subscription with included credits."
                     : "500 credits each month, shared across hosted DeepSeek, cloud machines, and app queries."}
@@ -189,7 +189,7 @@ export function BillingSection() {
               <button
                 type="button"
                 onClick={() => setManageOpen((v) => !v)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[12.5px] text-[#e4e4e4] transition hover:bg-white/[0.07]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[12.5px] text-[#f2f2f2] transition hover:bg-white/[0.07]"
               >
                 <Wallet className="size-3.5" />
                 Manage plan
@@ -221,13 +221,13 @@ export function BillingSection() {
       <div className="mt-4 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
         <div className="flex items-baseline justify-between gap-3 px-5 py-4">
           <p className="text-[14px] font-medium text-white">Balance</p>
-          <p className="text-[22px] font-medium tracking-[-0.025em] tracking-tight tabular-nums">
+          <div className="text-[22px] font-medium tracking-[-0.025em] tracking-tight tabular-nums">
             {state.loading
               ? <Skeleton className="inline-block h-7 w-28 align-middle" />
               : productCredits
                 ? `${state.balanceCredits?.toLocaleString(undefined, { maximumFractionDigits: 2 })} credits`
                 : `$${(state.balanceUsd ?? 0).toFixed(2)}`}
-          </p>
+          </div>
         </div>
 
         {hasCredits && spentPct != null ? (
@@ -245,7 +245,7 @@ export function BillingSection() {
                 style={{ width: `${spentPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between gap-3 px-5 py-3 text-[12px] text-[#85858e]">
+            <div className="flex items-center justify-between gap-3 px-5 py-3 text-[12px] text-[#c0c0c0]">
               <span>
                 {productCredits
                   ? `Used ${spentThisPeriod.toLocaleString(undefined, { maximumFractionDigits: 2 })} of ${totalCredits.toLocaleString()} credits this period`
@@ -255,7 +255,7 @@ export function BillingSection() {
               <button
                 type="button"
                 onClick={() => setPlanModalOpen(true)}
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-[#e4e4e4] transition hover:text-white"
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-[#f2f2f2] transition hover:text-white"
               >
                 <Plus className="size-3" />
                 Add balance
@@ -263,7 +263,7 @@ export function BillingSection() {
             </div>
           </>
         ) : (
-          <div className="flex items-center justify-between gap-3 px-5 py-3 text-[12px] text-[#85858e]">
+          <div className="flex items-center justify-between gap-3 px-5 py-3 text-[12px] text-[#c0c0c0]">
             <span>
               {state.loading
                 ? <Skeleton className="inline-block h-3.5 w-44 align-middle" />
@@ -274,7 +274,7 @@ export function BillingSection() {
             <button
               type="button"
               onClick={() => setPlanModalOpen(true)}
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#e4e4e4] transition hover:text-white"
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#f2f2f2] transition hover:text-white"
             >
               <Plus className="size-3" />
               Add balance
@@ -283,9 +283,9 @@ export function BillingSection() {
         )}
       </div>
 
-      <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Invoices</h2>
+      <h2 className="mt-10 text-[13px] font-medium text-[#d0d0d0]">Invoices</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
-        <div className="grid grid-cols-[1.4fr_0.7fr_0.7fr_36px] gap-2 border-b border-white/[0.06] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#7c7c85]">
+        <div className="grid grid-cols-[1.4fr_0.7fr_0.7fr_36px] gap-2 border-b border-white/[0.06] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#a8a8a8]">
           <span>Invoice</span>
           <span>Date</span>
           <span className="text-right">Amount</span>
@@ -300,12 +300,12 @@ export function BillingSection() {
             ))}
           </div>
         ) : hasPlan ? (
-          <div className="flex items-center gap-3 px-5 py-6 text-[13px] text-[#a0a0a0]">
-            <Receipt className="size-4 text-[#85858e]" />
+          <div className="flex items-center gap-3 px-5 py-6 text-[13px] text-[#d0d0d0]">
+            <Receipt className="size-4 text-[#c0c0c0]" />
             Invoices for the {state.plan.name} plan arrive by email each renewal.
           </div>
         ) : (
-          <div className="flex items-center gap-3 px-5 py-6 text-[13px] text-[#85858e]">
+          <div className="flex items-center gap-3 px-5 py-6 text-[13px] text-[#c0c0c0]">
             <Receipt className="size-4" />
             No invoices yet. Pick a plan to start a recurring subscription.
           </div>
@@ -332,21 +332,21 @@ function ManagePlanRow({
       <button
         type="button"
         onClick={onTopUp}
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-3 text-[#e4e4e4] transition hover:bg-white/[0.07]"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-3 text-[#f2f2f2] transition hover:bg-white/[0.07]"
       >
         <Plus className="size-3" />
         Top up balance
       </button>
       <a
         href="https://nova.supercodeai.tech/studio?portal=true"
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-3 text-[#e4e4e4] transition hover:bg-white/[0.07]"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-3 text-[#f2f2f2] transition hover:bg-white/[0.07]"
       >
         Open Dodo portal
       </a>
       <button
         type="button"
         onClick={onCancel}
-        className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[#a0a0a0] transition hover:text-white"
+        className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[#d0d0d0] transition hover:text-white"
       >
         Close
       </button>
