@@ -264,7 +264,7 @@ export function MentionPicker({
       data-slot="mention-picker"
       onMouseDown={(event) => event.preventDefault()}
       style={{ visibility: "hidden" }}
-      className="fixed z-[100] overflow-y-auto overscroll-contain rounded-lg border border-[#414141] bg-[#222] p-1 text-[#ededed] shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
+      className="fixed z-[100] overflow-y-auto overscroll-contain rounded-lg border border-[#414141] bg-[#222] p-1 text-[#f2f2f2] shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
     >
       {category ? (
         <div className="mb-1 flex items-center gap-2 border-b border-white/[0.07] px-1 pb-2 pt-1">
@@ -274,13 +274,13 @@ export function MentionPicker({
             onClick={onBack}
             aria-label="Back to reference categories"
             title="Back to categories (Left arrow)"
-            className="flex size-6 shrink-0 items-center justify-center rounded text-[#989898] hover:bg-white/[0.06] hover:text-white"
+            className="flex size-6 shrink-0 items-center justify-center rounded text-[#c0c0c0] hover:bg-white/[0.06] hover:text-white"
           >
             <ArrowLeft aria-hidden="true" className="size-3.5" />
           </button>
-          <ReferenceIcon kind={category.kind} className="text-[#828282]" />
+          <ReferenceIcon kind={category.kind} className="text-[#c0c0c0]" />
           <span className="text-[13px] font-medium">{category.label}</span>
-          <span className="ml-auto truncate pr-1 text-[11px] text-[#929292]">Type to search</span>
+          <span className="ml-auto truncate pr-1 text-[11px] text-[#f2f2f2]">Type to search</span>
         </div>
       ) : null}
 
@@ -300,12 +300,12 @@ export function MentionPicker({
               index === activeIndex && "bg-[#333]",
             )}
           >
-            <ReferenceIcon kind={item.kind} className="mt-1 text-[#858585]" />
+            <ReferenceIcon kind={item.kind} className="mt-1 text-[#e4e4e4]" />
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] leading-[17px]">{item.label}</span>
-              <span className="block text-[12px] leading-[15px] text-[#999]">{item.description}</span>
+              <span className="block text-[12px] leading-[15px] text-[#f2f2f2]">{item.description}</span>
             </span>
-            <ChevronRight aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-[#777]" strokeWidth={1.5} />
+            <ChevronRight aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-[#e4e4e4]" strokeWidth={1.5} />
           </button>
         )) : status === "success" ? items.map((item, index) => {
           const attached = references.some((reference) => reference.kind === item.kind && reference.id === item.id)
@@ -332,11 +332,11 @@ export function MentionPicker({
               {isLocal ? (
                 <FolderOpen aria-hidden="true" className="mt-1 size-3.5 shrink-0 text-[#2dd4bf]" strokeWidth={1.6} />
               ) : (
-                <ReferenceIcon kind={item.kind} className="mt-1 text-[#858585]" />
+                <ReferenceIcon kind={item.kind} className="mt-1 text-[#e4e4e4]" />
               )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] leading-[17px]">{item.label}</span>
-                {item.description ? <span className="block truncate text-[12px] leading-[15px] text-[#999]">{item.description}</span> : null}
+                {item.description ? <span className="block truncate text-[12px] leading-[15px] text-[#f2f2f2]">{item.description}</span> : null}
               </span>
               {attached ? <Check aria-hidden="true" className="mt-1 size-3.5 shrink-0 text-[#a3c3bb]" /> : null}
             </button>
@@ -344,7 +344,7 @@ export function MentionPicker({
         }) : null}
       </div>
 
-      <div role="status" aria-live="polite" className="text-[12px] leading-5 text-[#aaa]">
+      <div role="status" aria-live="polite" className="text-[12px] leading-5 text-[#c0c0c0]">
         {!kind && categories.length === 0 ? (
           <p className="px-3 py-5 text-center">No categories match “{query}”. Try people, threads, pull requests, skills, devices, or files.</p>
         ) : kind && status === "loading" ? (
@@ -352,12 +352,12 @@ export function MentionPicker({
         ) : kind && status === "error" ? (
           <div className="px-3 py-4 text-center">
             <p>{message || `Couldn’t load ${category?.label.toLowerCase()}. Try again.`}</p>
-            <button type="button" tabIndex={-1} onClick={onRetry} className="mt-2 rounded px-2 py-1 text-[#ededed] underline decoration-[#777] underline-offset-4 hover:bg-white/[0.06]">Retry (Enter)</button>
+            <button type="button" tabIndex={-1} onClick={onRetry} className="mt-2 rounded px-2 py-1 text-[#f2f2f2] underline decoration-[#777] underline-offset-4 hover:bg-white/[0.06]">Retry (Enter)</button>
             {showLocalActions ? <LocalFileActions onOpenLocalFolder={onOpenLocalFolder} onAttachLocalFiles={onAttachLocalFiles} busy={localFolderBusy} emptyQuery={!query.trim()} /> : null}
           </div>
         ) : kind && status === "success" && items.length === 0 ? (
           <div className="px-3 py-5 text-center">
-            <Search aria-hidden="true" className="mx-auto mb-2 size-4 text-[#777]" />
+            <Search aria-hidden="true" className="mx-auto mb-2 size-4 text-[#e4e4e4]" />
             <p>
               {kind === "files"
                 ? (query.trim()
@@ -409,7 +409,7 @@ function LocalFileActions({
           tabIndex={-1}
           disabled={busy}
           onClick={onOpenLocalFolder}
-          className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[12px] text-[#e8e8e8] transition hover:bg-white/[0.07] disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[12px] text-[#f2f2f2] transition hover:bg-white/[0.07] disabled:opacity-50"
         >
           <FolderOpen className="size-3.5 text-[#2dd4bf]" />
           {busy ? "Indexing folder…" : emptyQuery ? "Open local folder" : "Search another local folder"}
@@ -421,7 +421,7 @@ function LocalFileActions({
           tabIndex={-1}
           disabled={busy}
           onClick={onAttachLocalFiles}
-          className="text-[12px] text-[#9a9a9a] underline decoration-[#555] underline-offset-4 hover:text-[#d0d0d0] disabled:opacity-50"
+          className="text-[12px] text-[#f2f2f2] underline decoration-[#555] underline-offset-4 hover:text-[#f2f2f2] disabled:opacity-50"
         >
           Or attach files from your computer
         </button>

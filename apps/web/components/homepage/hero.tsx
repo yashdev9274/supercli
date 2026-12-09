@@ -39,12 +39,24 @@ export default function HeroSection() {
             className={styles.primaryButton}
             href="https://nova.supercodeai.tech"
           >
-            Start building <ArrowUpRight size={17} />
+            <span className="inline-flex items-center gap-2">
+              Start building
+              <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-black/20 bg-black/5 px-1 font-mono text-[10px] font-medium text-black/50">
+                N
+              </kbd>
+            </span>
+            <ArrowUpRight size={17} />
           </a>
           <GithubStarLink
             className={styles.secondaryButton}
           >
-            Explore on GitHub <ArrowUpRight size={16} />
+            <span className="inline-flex items-center gap-2">
+              Explore on GitHub
+              <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-white/25 bg-white/10 px-1 font-mono text-[10px] font-medium text-white/60">
+                G
+              </kbd>
+            </span>
+            <ArrowUpRight size={16} />
           </GithubStarLink>
         </div>
       </div>

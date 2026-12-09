@@ -63,7 +63,7 @@ export function IslandLinkButton() {
         onClick={connect}
         disabled={busy}
         title={error ?? "Connect the Jarvis dynamic island"}
-        className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-[#c4c4c4] transition hover:bg-white/[0.04] hover:text-white disabled:opacity-50"
+        className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-[#f2f2f2] transition hover:bg-white/[0.04] hover:text-white disabled:opacity-50"
       >
         <AudioLines className="size-3.5" />
         {busy ? "Connecting…" : "Connect island"}
@@ -74,9 +74,9 @@ export function IslandLinkButton() {
   return (
     <div className="rounded-lg bg-white/[0.04] px-2 py-1.5">
       <div className="flex items-center gap-2">
-        <AudioLines className="size-3.5 text-[#c4c4c4]" />
-        <span className="text-[12px] text-[#c4c4c4]">{link.status === "live" ? "Island connected" : "Waiting for island"}</span>
-        <button type="button" onClick={disconnect} aria-label="Disconnect island" className="ml-auto text-[#8a8a8a] hover:text-white">
+        <AudioLines className="size-3.5 text-[#f2f2f2]" />
+        <span className="text-[12px] text-[#f2f2f2]">{link.status === "live" ? "Island connected" : "Waiting for island"}</span>
+        <button type="button" onClick={disconnect} aria-label="Disconnect island" className="ml-auto text-[#f2f2f2] hover:text-white">
           <X className="size-3.5" />
         </button>
       </div>
@@ -84,7 +84,7 @@ export function IslandLinkButton() {
         <p className="mt-1 font-mono text-[15px] tracking-[0.3em] text-white">{link.code}</p>
       )}
       {link.turns.slice(-2).map((turn, index) => (
-        <p key={`${turn.at}-${index}`} className="mt-1 truncate text-[11px] text-[#8a8a8a]">
+        <p key={`${turn.at}-${index}`} className="mt-1 truncate text-[11px] text-[#f2f2f2]">
           {turn.role === "user" ? "You" : "Jarvis"}: {turn.content}
         </p>
       ))}

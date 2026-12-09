@@ -27,17 +27,17 @@ export function AppearanceSection() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-medium tracking-[-0.025em]">Appearance</h1>
-          <p className="mt-2 text-[13px] leading-5 text-[#92929b]">Make Nova’s new-thread canvas feel like your workspace.</p>
+          <p className="mt-2 text-[13px] leading-5 text-[#c0c0c0]">Make Nova’s new-thread canvas feel like your workspace.</p>
         </div>
-        <button type="button" onClick={() => update(DEFAULT_CHAT_APPEARANCE)} className="flex h-8 items-center gap-2 rounded-lg border border-white/[0.08] px-2.5 text-[12px] text-[#a1a1aa] transition hover:bg-white/[0.05] hover:text-white focus-visible:outline-2 focus-visible:outline-white/60">
+        <button type="button" onClick={() => update(DEFAULT_CHAT_APPEARANCE)} className="flex h-8 items-center gap-2 rounded-lg border border-white/[0.08] px-2.5 text-[12px] text-[#d0d0d0] transition hover:bg-white/[0.05] hover:text-white focus-visible:outline-2 focus-visible:outline-white/60">
           <RotateCcw className="size-3.5" />Restore defaults
         </button>
       </header>
 
       <section aria-labelledby="appearance-themes">
         <div className="mb-3 flex items-center justify-between gap-3 px-1">
-          <h2 id="appearance-themes" className="text-[13px] text-[#a1a1aa]">Theme</h2>
-          <span className="text-[12px] text-[#71717a]">{selected?.name ?? "Custom"}</span>
+          <h2 id="appearance-themes" className="text-[13px] text-[#d0d0d0]">Theme</h2>
+          <span className="text-[12px] text-[#a8a8a8]">{selected?.name ?? "Custom"}</span>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-5 rounded-xl border border-white/[0.08] bg-[#151517] p-4 sm:grid-cols-3 lg:grid-cols-5">
           {CHAT_APPEARANCE_PRESETS.map((preset) => {
@@ -54,7 +54,7 @@ export function AppearanceSection() {
                   </span>
                   {active ? <span className="absolute right-1 top-1 rounded-full bg-[#ededf0] p-0.5 text-[#151517]"><Check className="size-2.5" /></span> : null}
                 </span>
-                <span className={cn("mt-2 block text-[12px]", active ? "text-[#ededf0]" : "text-[#92929b] group-hover:text-[#ededf0]")}>{preset.name}</span>
+                <span className={cn("mt-2 block text-[12px]", active ? "text-[#f2f2f2]" : "text-[#c0c0c0] group-hover:text-[#f2f2f2]")}>{preset.name}</span>
               </button>
             )
           })}
@@ -63,21 +63,21 @@ export function AppearanceSection() {
 
       <section aria-labelledby="appearance-background">
         <div className="mb-3 px-1">
-          <h2 id="appearance-background" className="text-[13px] text-[#a1a1aa]">Background image</h2>
-          <p className="mt-1 text-[12px] text-[#71717a]">Choose an image and adjust how it appears behind your conversation.</p>
+          <h2 id="appearance-background" className="text-[13px] text-[#d0d0d0]">Background image</h2>
+          <p className="mt-1 text-[12px] text-[#a8a8a8]">Choose an image and adjust how it appears behind your conversation.</p>
         </div>
         <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#151517] p-4">
           <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
             {([{ id: "night", label: "Night sky", src: "/nova/ascii-night.webp" }, { id: "clouds", label: "Clouds", src: "/cloudy.png" }] as const).map((item) => (
               <button key={item.id} type="button" aria-pressed={(appearance.image ?? "night") === item.id} onClick={() => update({ ...appearance, image: item.id, effect: appearance.effect === "ascii" ? "ascii" : "image" })} className="group overflow-hidden rounded-lg border border-white/10 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60 aria-pressed:border-white/60">
                 <span aria-hidden="true" className="block h-20 bg-cover bg-center" style={{ backgroundImage: `url(${item.src})` }} />
-                <span className="flex items-center justify-between px-3 py-2 text-[12px] text-[#d4d4d8]">{item.label}{(appearance.image ?? "night") === item.id && <Check className="size-3.5" />}</span>
+                <span className="flex items-center justify-between px-3 py-2 text-[12px] text-[#e4e4e4]">{item.label}{(appearance.image ?? "night") === item.id && <Check className="size-3.5" />}</span>
               </button>
             ))}
           </div>
           <label className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-[13px]">
             Background effect
-            <select value={appearance.effect ?? BACKGROUND_DEFAULTS.effect} onChange={(event) => update({ ...appearance, effect: event.target.value as "ascii" | "image" | "video" })} className="h-9 min-w-36 rounded-lg border border-white/10 bg-[#202023] px-3 text-[12px] text-[#ededf0] focus-visible:outline-2 focus-visible:outline-white/60">
+            <select value={appearance.effect ?? BACKGROUND_DEFAULTS.effect} onChange={(event) => update({ ...appearance, effect: event.target.value as "ascii" | "image" | "video" })} className="h-9 min-w-36 rounded-lg border border-white/10 bg-[#202023] px-3 text-[12px] text-[#f2f2f2] focus-visible:outline-2 focus-visible:outline-white/60">
               <option value="video">Nova video</option>
               <option value="ascii">ASCII</option>
               <option value="image">Original image</option>
@@ -93,8 +93,8 @@ export function AppearanceSection() {
               ["inputOpacity", "Input opacity", 100, "%"],
             ] as const).map(([key, label, max, unit]) => {
               const value = appearance[key] ?? BACKGROUND_DEFAULTS[key]
-              return <label key={key} className="block text-[12px] text-[#d4d4d8]">
-                <span className="mb-2 flex justify-between gap-4"><span>{label}</span><span className="tabular-nums text-[#92929b]">{value}{unit}</span></span>
+              return <label key={key} className="block text-[12px] text-[#e4e4e4]">
+                <span className="mb-2 flex justify-between gap-4"><span>{label}</span><span className="tabular-nums text-[#c0c0c0]">{value}{unit}</span></span>
                 <input type="range" min={0} max={max} value={value} onChange={(event) => update({ ...appearance, [key]: Number(event.target.value) })} className="block w-full cursor-pointer accent-[#d4d4d8] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white/60" />
               </label>
             })}
@@ -103,20 +103,20 @@ export function AppearanceSection() {
       </section>
 
       <section aria-labelledby="appearance-colors">
-        <h2 id="appearance-colors" className="mb-3 px-1 text-[13px] text-[#a1a1aa]">Colors</h2>
+        <h2 id="appearance-colors" className="mb-3 px-1 text-[13px] text-[#d0d0d0]">Colors</h2>
         <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
           <AppearanceColorRow label="Background" description="The canvas behind a new conversation." value={appearance.background} onChange={(background) => update({ ...appearance, background })} />
           <AppearanceColorRow label="ASCII color" description="A tint for the ASCII background." value={appearance.ascii} onChange={(ascii) => update({ ...appearance, ascii })} />
           <AppearanceColorRow label="Text" description={appearance.text === null ? "Chosen automatically for your background." : "Your custom canvas text color."} value={text} onChange={(color) => update({ ...appearance, text: color })} />
           <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-4">
-            <span><span className="block text-[13px]">Automatic text contrast</span><span className="mt-1 block text-[12px] text-[#92929b]">Keep text readable when the background changes.</span></span>
+            <span><span className="block text-[13px]">Automatic text contrast</span><span className="mt-1 block text-[12px] text-[#c0c0c0]">Keep text readable when the background changes.</span></span>
             <input type="checkbox" checked={appearance.text === null} onChange={(event) => update({ ...appearance, text: event.target.checked ? null : text })} className="size-4 shrink-0 accent-[#ededf0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white/60" />
           </label>
         </div>
       </section>
 
       <section aria-labelledby="appearance-preview">
-        <h2 id="appearance-preview" className="mb-3 px-1 text-[13px] text-[#a1a1aa]">Preview</h2>
+        <h2 id="appearance-preview" className="mb-3 px-1 text-[13px] text-[#d0d0d0]">Preview</h2>
         <div className="overflow-hidden rounded-xl border border-white/[0.08]">
           <div style={previewStyle} className="relative isolate flex min-h-[280px] flex-col items-center justify-center gap-9 overflow-hidden px-6 py-12">
             <AsciiBackground color={appearance.ascii} image={appearance.image === "clouds" ? "/cloudy.png" : "/nova/ascii-night.webp"} appearance={appearance} />
@@ -126,7 +126,7 @@ export function AppearanceSection() {
               <div className="mt-9 flex items-center justify-between opacity-60"><Plus className="size-3.5" /><ArrowUp className="size-5 rounded-full border border-current/20 p-0.5" /></div>
             </div>
           </div>
-          <div className="flex items-start gap-2.5 border-t border-white/[0.06] bg-[#151517] px-4 py-3 text-[12px] leading-5 text-[#92929b]">
+          <div className="flex items-start gap-2.5 border-t border-white/[0.06] bg-[#151517] px-4 py-3 text-[12px] leading-5 text-[#c0c0c0]">
             <Monitor className="mt-0.5 size-3.5 shrink-0" />
             <p>Saved automatically in this browser. These settings also update the Appearance picker on the home screen; they don’t change your editor or sync to other devices.</p>
           </div>
@@ -144,14 +144,14 @@ function AppearanceColorRow({ label, description, value, onChange }: {
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-      <div><p className="text-[13px]">{label}</p><p className="mt-1 text-[12px] text-[#92929b]">{description}</p></div>
+      <div><p className="text-[13px]">{label}</p><p className="mt-1 text-[12px] text-[#c0c0c0]">{description}</p></div>
       <div className="flex shrink-0 items-center gap-2">
         <input type="color" aria-label={`${label} color`} value={value} onChange={(event) => onChange(event.target.value)} className="size-8 cursor-pointer rounded-lg border border-white/[0.1] bg-transparent p-1 focus-visible:outline-2 focus-visible:outline-white/60" />
         <input key={value} type="text" aria-label={`${label} hex color`} defaultValue={value} maxLength={7} spellCheck={false} onBlur={(event) => {
           const next = event.target.value.trim()
           if (/^#[0-9a-f]{6}$/i.test(next)) onChange(next.toLowerCase())
           else event.target.value = value
-        }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur() }} className="h-8 w-[96px] rounded-lg border border-white/[0.1] bg-transparent px-2.5 font-mono text-[12px] text-[#d4d4d8] outline-none focus:border-white/40" />
+        }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur() }} className="h-8 w-[96px] rounded-lg border border-white/[0.1] bg-transparent px-2.5 font-mono text-[12px] text-[#e4e4e4] outline-none focus:border-white/40" />
       </div>
     </div>
   )

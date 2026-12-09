@@ -72,7 +72,7 @@ function AssistantMessage({ content, createdAt }: { content: string; createdAt: 
       {sources.length ? <Sources className="mt-4 max-w-none" label="Referenced links" sources={sources} open={sourcesOpen} onOpenChange={setSourcesOpen} layout="list" /> : null}
       <div className="mt-3 flex items-center justify-between gap-3">
         <MessageActionRow content={content} />
-        <time dateTime={createdAt} className="text-[10px] tabular-nums text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100" title={createdAt}>
+        <time dateTime={createdAt} className="text-[10px] tabular-nums text-[#e4e4e4] opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100" title={createdAt}>
           {Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString().slice(11, 16) + " UTC" : ""}
         </time>
       </div>
@@ -104,7 +104,7 @@ function MarkdownCode({ children }: { children?: ReactNode }) {
 function MarkdownBody({ content }: { content: string }) {
   const cleaned = stripProposalTrailer(content)
   return (
-    <div className="nova-md text-[13px] leading-6 text-[#d6d6dc]">
+    <div className="nova-md text-[13px] leading-6 text-[#f2f2f2]">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -115,7 +115,7 @@ function MarkdownBody({ content }: { content: string }) {
           ul: ({ children }) => <ul className="mb-3 list-disc space-y-1 pl-5">{children}</ul>,
           ol: ({ children }) => <ol className="mb-3 list-decimal space-y-1 pl-5">{children}</ol>,
           li: ({ children }) => <li className="leading-6">{children}</li>,
-          strong: ({ children }) => <strong className="font-semibold text-[#ececec]">{children}</strong>,
+          strong: ({ children }) => <strong className="font-semibold text-[#f2f2f2]">{children}</strong>,
           a: ({ href, children }) => (
             <a href={href} className="text-[#2dd4bf] underline-offset-2 hover:underline" target="_blank" rel="noreferrer">
               {children}
@@ -125,13 +125,13 @@ function MarkdownBody({ content }: { content: string }) {
             const isBlock = Boolean(className)
             if (!isBlock) {
               return (
-                <code className="rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[12.5px] text-[#ededf0]">
+                <code className="rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[12.5px] text-[#f2f2f2]">
                   {children}
                 </code>
               )
             }
             return (
-              <code className={cn("block font-mono text-[12.5px] leading-5 text-[#d4d4d4]", className)}>
+              <code className={cn("block font-mono text-[12.5px] leading-5 text-[#f2f2f2]", className)}>
                 {children}
               </code>
             )
@@ -142,15 +142,15 @@ function MarkdownBody({ content }: { content: string }) {
               <table className="w-full border-collapse text-left text-[13px]">{children}</table>
             </div>
           ),
-          thead: ({ children }) => <thead className="bg-white/[0.04] text-[#c8c8c8]">{children}</thead>,
+          thead: ({ children }) => <thead className="bg-white/[0.04] text-[#f2f2f2]">{children}</thead>,
           th: ({ children }) => (
             <th className="border-b border-white/[0.08] px-3 py-2 font-medium">{children}</th>
           ),
           td: ({ children }) => (
-            <td className="border-b border-white/[0.08] px-3 py-2 text-[#b8b8b8]">{children}</td>
+            <td className="border-b border-white/[0.08] px-3 py-2 text-[#f2f2f2]">{children}</td>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="mb-3 border-l-2 border-white/[0.12] pl-3 text-[#a0a0a0]">
+            <blockquote className="mb-3 border-l-2 border-white/[0.12] pl-3 text-[#f2f2f2]">
               {children}
             </blockquote>
           ),
@@ -172,7 +172,7 @@ export function WorkedFor({ seconds, ms }: { seconds?: number; ms?: number }) {
       ? `${totalSeconds}s`
       : `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`
   return (
-    <p className="mb-1 mt-4 text-[12.5px] leading-5 text-[#85858e]">Worked for {label}</p>
+    <p className="mb-1 mt-4 text-[12.5px] leading-5 text-[#f2f2f2]">Worked for {label}</p>
   )
 }
 
@@ -200,8 +200,8 @@ export function HarnessQuestionCard({
           <p className="text-[13px] font-medium text-white">Nova has a question</p>
           {questions.map((question, index) => (
             <div key={`${question.question}-${index}`} className={cn(index ? "mt-4" : "mt-2")}>
-              {question.header ? <p className="mb-1 text-[11px] uppercase tracking-[0.08em] text-[#92929b]">{question.header}</p> : null}
-              <p className="text-[13px] leading-6 text-[#e3e3e3]">{question.question}</p>
+              {question.header ? <p className="mb-1 text-[11px] uppercase tracking-[0.08em] text-[#f2f2f2]">{question.header}</p> : null}
+              <p className="text-[13px] leading-6 text-[#f2f2f2]">{question.question}</p>
               {question.options?.length ? (
                 <div className="mt-3 space-y-2">
                   {question.options.map((option, optionIndex) => {
@@ -222,7 +222,7 @@ export function HarnessQuestionCard({
                         className={cn("flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition", active ? "border-[#2dd4bf]/60 bg-[#2dd4bf]/10" : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]", deciding && "opacity-60")}
                       >
                         <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold", active ? "bg-[#2dd4bf] text-[#0a0a0a]" : "bg-[#315256] text-[#8edbd0]")}>{String.fromCharCode(65 + optionIndex)}</span>
-                        <span className="min-w-0"><span className="block text-[13px] text-[#e2e2e2]">{option.label}</span>{option.description ? <span className="mt-0.5 block text-[12px] leading-5 text-[#8b8b8b]">{option.description}</span> : null}</span>
+                        <span className="min-w-0"><span className="block text-[13px] text-[#f2f2f2]">{option.label}</span>{option.description ? <span className="mt-0.5 block text-[12px] leading-5 text-[#c0c0c0]">{option.description}</span> : null}</span>
                       </button>
                     )
                   })}
@@ -231,14 +231,14 @@ export function HarnessQuestionCard({
               <textarea aria-label={`Your answer: ${question.question}`} value={written[index] ?? ""}
                 disabled={deciding} onChange={(event) => setWritten((current) => ({ ...current, [index]: event.target.value }))}
                 placeholder={question.options?.length ? "Or write your own answer…" : "Your answer…"}
-                rows={2} className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[13px] text-[#e3e3e3] outline-none focus:border-white/30" />
+                rows={2} className="mt-3 w-full resize-y rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[13px] text-[#f2f2f2] outline-none focus:border-white/30" />
             </div>
           ))}
         </div>
-        <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 px-2 py-1 text-[10px] text-[#92929b]">Input needed</span>
+        <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 px-2 py-1 text-[10px] text-[#f2f2f2]">Input needed</span>
       </div>
       <div className="flex items-center justify-end gap-2">
-        <button type="button" disabled={deciding} onClick={() => onSubmit(activity, questions.map((_, index) => answer(index) || "Skipped"))} className="rounded-lg px-3 py-1.5 text-[12px] text-[#9a9a9a] hover:bg-white/[0.05]">Skip</button>
+        <button type="button" disabled={deciding} onClick={() => onSubmit(activity, questions.map((_, index) => answer(index) || "Skipped"))} className="rounded-lg px-3 py-1.5 text-[12px] text-[#f2f2f2] hover:bg-white/[0.05]">Skip</button>
         <button type="button" disabled={deciding || !complete} onClick={() => onSubmit(activity, questions.map((_, index) => answer(index)))} className="rounded-lg bg-[#a0a0a0] px-4 py-1.5 text-[12px] font-medium text-[#141414] transition hover:bg-white disabled:opacity-40">{deciding ? "Saving…" : "Done"}</button>
       </div>
     </article>
@@ -265,14 +265,14 @@ export function HarnessApprovalCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-white">{activity.title || "Approval required"}</p>
-          {command ? <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-black/30 p-2.5 font-mono text-[11px] leading-5 text-[#d6d6de]">{command}</pre> : null}
-          {reason ? <p className="mt-2 text-[12px] leading-5 text-[#b8b8bf]">{reason}</p> : null}
-          {cwd ? <p className="mt-1 text-[11px] text-[#7a7a82]">{cwd}</p> : null}
+          {command ? <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-black/30 p-2.5 font-mono text-[11px] leading-5 text-[#f2f2f2]">{command}</pre> : null}
+          {reason ? <p className="mt-2 text-[12px] leading-5 text-[#f2f2f2]">{reason}</p> : null}
+          {cwd ? <p className="mt-1 text-[11px] text-[#a8a8a8]">{cwd}</p> : null}
         </div>
         <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-400/20 px-2 py-1 text-[10px] text-amber-200/80">Approval needed</span>
       </div>
       <div className="mt-4 flex items-center justify-end gap-2">
-        <button type="button" disabled={deciding} onClick={() => onDecision(activity, "deny")} className="rounded-lg px-3 py-1.5 text-[12px] text-[#9a9a9a] hover:bg-white/[0.05] disabled:opacity-50">{deciding ? "Saving…" : "Deny"}</button>
+        <button type="button" disabled={deciding} onClick={() => onDecision(activity, "deny")} className="rounded-lg px-3 py-1.5 text-[12px] text-[#f2f2f2] hover:bg-white/[0.05] disabled:opacity-50">{deciding ? "Saving…" : "Deny"}</button>
         <button type="button" disabled={deciding} onClick={() => onDecision(activity, "approve")} className="rounded-lg bg-[#2dd4bf] px-4 py-1.5 text-[12px] font-medium text-[#0a0a0a] transition hover:bg-[#43e0c8] disabled:opacity-50">{deciding ? "Saving…" : "Approve"}</button>
       </div>
     </article>
@@ -291,7 +291,7 @@ export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision
       return (
         <article data-slot="user-message" className="flex justify-end py-4">
           <div className="max-w-[min(560px,85%)]">
-          <div className="rounded-xl border border-white/[0.08] bg-[#202023] px-4 py-2.5 text-[13px] leading-6 text-[#ececf0]">
+          <div className="rounded-xl border border-white/[0.08] bg-[#202023] px-4 py-2.5 text-[13px] leading-6 text-[#f2f2f2]">
             <div className="whitespace-pre-wrap">{entry.content}</div>
             {entry.localAttachments?.length ? <ul aria-label="Attached files" className="nova-ai mt-3 flex flex-wrap gap-2">
               {entry.localAttachments.map((file) => <li key={file.id}><ComposerAttachmentChip attachment={{ name: file.name, meta: `${file.kind} · ${Math.max(1, Math.round(file.size / 1024))} KB`, state: "done", kind: file.kind === "image" ? "image" : "text" }} /></li>)}
@@ -321,7 +321,7 @@ export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision
 
   if ((entry.type as string) === "tool_result" && (entry.status === "failed" || entry.status === "denied")) return <details data-slot="tool-fallback" className="nova-ai my-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] px-4 py-3">
     <summary className="cursor-pointer text-xs font-medium text-amber-200">{entry.title || "Tool"} {entry.status === "denied" ? "was denied" : "failed"}</summary>
-    {entry.body ? <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-[#b8b8bf]">{entry.body}</p> : null}
+    {entry.body ? <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-[#f2f2f2]">{entry.body}</p> : null}
   </details>
 
   const isError = false
@@ -350,7 +350,7 @@ export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision
   if (entry.type === "action" || entry.type === "result" || entry.type === "plan") {
     return (
       <details data-slot="tool-call" className="nova-ai my-3 rounded-2xl border border-border bg-popover px-4 py-3">
-        <summary className="cursor-pointer text-[13px] text-muted-foreground focus-visible:outline-2 focus-visible:outline-neutral-400">
+        <summary className="cursor-pointer text-[13px] text-[#e4e4e4] focus-visible:outline-2 focus-visible:outline-neutral-400">
           {entry.title || (entry.type === "plan" ? "Agent plan" : "Tool activity")}
         </summary>
         {entry.body ? <div className="mt-3"><MarkdownBody content={entry.body} /></div> : null}
@@ -370,7 +370,7 @@ export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision
       )}
     >
       <div className="flex items-start gap-2.5">
-        <div className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md bg-white/[0.04] text-[#85858e]">
+        <div className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md bg-white/[0.04] text-[#f2f2f2]">
           {isError ? (
             <X className="size-3 text-red-400" />
           ) : isApproval ? (
@@ -380,13 +380,13 @@ export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-medium text-[#c8c8c8]">
+          <p className="text-[12.5px] font-medium text-[#f2f2f2]">
             {entry.title ?? entry.type.replaceAll("_", " ")}
           </p>
           {entry.body ? (
-            <p className="mt-1 whitespace-pre-wrap text-[12px] leading-5 text-[#92929b]">{entry.body}</p>
+            <p className="mt-1 whitespace-pre-wrap text-[12px] leading-5 text-[#f2f2f2]">{entry.body}</p>
           ) : null}
-          <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#66666e]">
+          <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#d0d0d0]">
             <CircleDot className="size-2.5" />
             {entry.status}
           </div>

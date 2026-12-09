@@ -87,7 +87,7 @@ export function NovaSidebar({
   const agentsActive = false
 
   return (
-    <aside className="flex h-full w-[238px] shrink-0 flex-col bg-[#0c0c0d] text-[#e8e8e8]">
+    <aside className="flex h-full w-[238px] shrink-0 flex-col bg-[#0c0c0d] text-[#f2f2f2]">
       <div className="flex h-14 items-center gap-1 px-3">
         <button
           type="button"
@@ -117,7 +117,7 @@ export function NovaSidebar({
           onClick={onNewSession}
           className={cn(
             "flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] font-medium transition",
-            "text-[#c4c4c4] hover:bg-white/[0.04] hover:text-white",
+            "text-[#f2f2f2] hover:bg-white/[0.04] hover:text-white",
           )}
         >
           <Pencil className="size-3.5 opacity-80" strokeWidth={1.75} />
@@ -166,7 +166,7 @@ export function NovaSidebar({
 
       <div className="mt-4 flex min-h-0 flex-1 flex-col pt-2">
         <div className="flex items-center px-3 pb-1.5">
-          <span className="text-[12px] font-normal text-[#8b8b90]">
+          <span className="text-[12px] font-normal text-[#c0c0c0]">
             {pullsActive ? "Review" : agentsActive ? "Agents" : "Threads"}
           </span>
           <div className="ml-auto flex items-center gap-0.5">
@@ -190,20 +190,20 @@ export function NovaSidebar({
 
         {(searchOpen || query) && (
           <div className="px-2 pb-1.5">
-            <div className="flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[#5c5c5c] focus-within:text-[#a0a0a0]">
+            <div className="flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[#d0d0d0] focus-within:text-[#f2f2f2]">
               <Search className="size-3 shrink-0" />
               <input
                 autoFocus={searchOpen}
                 value={query}
                 onChange={(event) => onQueryChange(event.target.value)}
                 placeholder="Search threads"
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-[#c4c4c4] outline-none placeholder:text-[#3d3d3d]"
+                className="min-w-0 flex-1 bg-transparent text-[12px] text-[#f2f2f2] outline-none placeholder:text-[#3d3d3d]"
               />
               {query ? (
                 <button
                   type="button"
                   onClick={() => onQueryChange("")}
-                  className="text-[#5c5c5c] hover:text-[#a0a0a0]"
+                  className="text-[#d0d0d0] hover:text-[#f2f2f2]"
                   aria-label="Clear search"
                 >
                   <X className="size-3" />
@@ -223,21 +223,21 @@ export function NovaSidebar({
                   "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[12px] transition",
                   view === "pulls" && !selectedPullId
                     ? "bg-white/[0.07] text-white"
-                    : "text-[#a0a0a0] hover:bg-white/[0.035]",
+                    : "text-[#f2f2f2] hover:bg-white/[0.035]",
                 )}
               >
                 <GitPullRequest className="size-3.5" />
                 All pull requests
               </button>
-              <p className="px-2 pt-3 text-[10px] uppercase tracking-[0.08em] text-[#3d3d3d]">
+              <p className="px-2 pt-3 text-[10px] uppercase tracking-[0.08em] text-[#a8a8a8]">
                 Supercode Review
               </p>
-              <p className="px-2 pt-1 text-[11px] leading-4 text-[#5c5c5c]">
+              <p className="px-2 pt-1 text-[11px] leading-4 text-[#d0d0d0]">
                 Open a PR to run AI review, inspect diffs, and publish findings.
               </p>
             </div>
           ) : agentsActive ? (
-            <div className="px-3 py-3 text-[11px] leading-4 text-[#5c5c5c]">
+            <div className="px-3 py-3 text-[11px] leading-4 text-[#d0d0d0]">
               Create and manage your private agents in this workspace.
             </div>
           ) : (
@@ -339,7 +339,7 @@ function AgentSidebar({ user, selectedId, selectedAgentId, onNavigate }: { user:
 
   return (
     <>
-      <aside className="flex h-full w-[292px] shrink-0 bg-[#0c0c0d] text-[#e8e8e8] md:w-[238px]">
+      <aside className="flex h-full w-[292px] shrink-0 bg-[#0c0c0d] text-[#f2f2f2] md:w-[238px]">
         <div className="flex w-[54px] shrink-0 flex-col items-center border-r border-white/[0.08] bg-[#0c0c0d] py-2 md:hidden">
           <RailButton label="Nova home" active={false} onClick={() => onNavigate("/")}><NovaIcon size="sm" alt="" /></RailButton>
           <div className="mt-2 space-y-1">
@@ -353,11 +353,11 @@ function AgentSidebar({ user, selectedId, selectedAgentId, onNavigate }: { user:
           <div className="mt-auto"><AccountMenu user={user} onNavigate={onNavigate} compact /></div>
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-11 items-center gap-2 px-3"><span className="text-[14px] font-medium text-[#e8e8e8]">Agents</span><button type="button" aria-label="New agent" onClick={() => onNavigate("/agents/new")} className="ml-auto flex size-7 items-center justify-center rounded-md text-[#8f8f8f] transition hover:bg-white/[0.07] hover:text-white"><span className="text-xl leading-none">+</span></button></div>
-          <div className="px-2 pb-2"><div className="flex h-8 items-center gap-2 rounded-lg bg-[#151517] px-2.5 text-[#8f8f8f] focus-within:text-[#c8c8c8]"><Search className="size-3.5 shrink-0" /><input aria-label="Search agents" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search agents" className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[#8f8f8f]" /><MoreHorizontal className="size-3.5 rotate-90 opacity-70" /></div></div>
+          <div className="flex h-11 items-center gap-2 px-3"><span className="text-[14px] font-medium text-[#f2f2f2]">Agents</span><button type="button" aria-label="New agent" onClick={() => onNavigate("/agents/new")} className="ml-auto flex size-7 items-center justify-center rounded-md text-[#e4e4e4] transition hover:bg-white/[0.07] hover:text-white"><span className="text-xl leading-none">+</span></button></div>
+          <div className="px-2 pb-2"><div className="flex h-8 items-center gap-2 rounded-lg bg-[#151517] px-2.5 text-[#e4e4e4] focus-within:text-[#f2f2f2]"><Search className="size-3.5 shrink-0" /><input aria-label="Search agents" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search agents" className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[#8f8f8f]" /><MoreHorizontal className="size-3.5 rotate-90 opacity-70" /></div></div>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-            <button type="button" onClick={() => onNavigate("/agents/new")} className="mb-2 flex w-full items-center gap-3 rounded-lg bg-[#151517] px-3 py-2.5 text-left transition hover:bg-[#1e1e21]"><span className="flex size-8 items-center justify-center rounded-md border border-dashed border-[#888] text-[#bdbdbd]"><PlusIcon /></span><span className="min-w-0"><span className="block text-[13px] text-[#e2e2e2]">New agent</span><span className="mt-0.5 block truncate text-[12px] text-[#9a9a9a]">Describe it in the chat</span></span></button>
-            {loading ? <div className="px-2 py-6 text-xs text-[#777]">Loading agents…</div> : filtered.length ? filtered.map((agent) => <div key={agent.id} className="mb-1"><button type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}`)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition", selectedId === agent.id || selectedAgentId === agent.id ? "bg-white/[0.08]" : "hover:bg-white/[0.05]")}><BotAvatar type={(agent.avatarType as BotAvatarType) || "clover"} color={agent.avatarColor || "#3b93ed"} size={29} paused interactive={false} /><span className="min-w-0"><span className="block truncate text-[13px] text-[#e5e5e5]">{agent.name}</span><span className="mt-0.5 block truncate text-[12px] text-[#8f8f8f]">@ {agent.status === "active" ? "On demand" : agent.status}</span></span></button>{(chats[agent.id] ?? []).slice(0, 4).map((chat) => <button key={chat.id} type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}/chats/${chat.id}`)} className={cn("ml-9 flex w-[calc(100%-2.25rem)] items-center rounded-md px-2 py-1.5 text-left text-[11px] transition", selectedId === chat.id ? "bg-white/[0.08] text-white" : "text-[#969696] hover:bg-white/[0.05] hover:text-[#d0d0d0]")}><MessageSquare className="mr-2 size-3 shrink-0" /><span className="truncate">{chat.objective}</span></button>)}</div>) : <div className="px-2 py-6 text-xs text-[#777]">No agents found.</div>}
+            <button type="button" onClick={() => onNavigate("/agents/new")} className="mb-2 flex w-full items-center gap-3 rounded-lg bg-[#151517] px-3 py-2.5 text-left transition hover:bg-[#1e1e21]"><span className="flex size-8 items-center justify-center rounded-md border border-dashed border-[#888] text-[#f2f2f2]"><PlusIcon /></span><span className="min-w-0"><span className="block text-[13px] text-[#f2f2f2]">New agent</span><span className="mt-0.5 block truncate text-[12px] text-[#f2f2f2]">Describe it in the chat</span></span></button>
+            {loading ? <div className="px-2 py-6 text-xs text-[#e4e4e4]">Loading agents…</div> : filtered.length ? filtered.map((agent) => <div key={agent.id} className="mb-1"><button type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}`)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition", selectedId === agent.id || selectedAgentId === agent.id ? "bg-white/[0.08]" : "hover:bg-white/[0.05]")}><BotAvatar type={(agent.avatarType as BotAvatarType) || "clover"} color={agent.avatarColor || "#3b93ed"} size={29} paused interactive={false} /><span className="min-w-0"><span className="block truncate text-[13px] text-[#f2f2f2]">{agent.name}</span><span className="mt-0.5 block truncate text-[12px] text-[#e4e4e4]">@ {agent.status === "active" ? "On demand" : agent.status}</span></span></button>{(chats[agent.id] ?? []).slice(0, 4).map((chat) => <button key={chat.id} type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}/chats/${chat.id}`)} className={cn("ml-9 flex w-[calc(100%-2.25rem)] items-center rounded-md px-2 py-1.5 text-left text-[11px] transition", selectedId === chat.id ? "bg-white/[0.08] text-white" : "text-[#c0c0c0] hover:bg-white/[0.05] hover:text-[#f2f2f2]")}><MessageSquare className="mr-2 size-3 shrink-0" /><span className="truncate">{chat.objective}</span></button>)}</div>) : <div className="px-2 py-6 text-xs text-[#e4e4e4]">No agents found.</div>}
           </div>
           <div className="hidden shrink-0 border-t border-white/[0.06] p-2 md:block">
             <AccountMenu user={user} onNavigate={onNavigate} />
@@ -383,11 +383,11 @@ function AgentContextMenu({ agent, x, y, onAction }: { agent: NovaAgent; x: numb
     ["hide", <CircleDot key="hide" />, "Hide agent"],
     ["delete", <Trash2 key="delete" />, "Delete agent"],
   ] as const
-  return <div role="menu" style={{ left: x, top: y }} onClick={(event) => event.stopPropagation()} className="fixed z-[80] w-[196px] overflow-hidden rounded-xl border border-white/[0.14] bg-[#191919] p-1.5 text-[#ededed] shadow-2xl shadow-black/50">{items.map(([action, icon, label, arrow], index) => <div key={action}>{index === 5 || index === 9 ? <div className="my-1 border-t border-white/[0.07]" /> : null}<button type="button" role="menuitem" onClick={() => action === "move" ? undefined : onAction(action)} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition hover:bg-white/[0.08]", action === "delete" ? "text-red-400 hover:bg-red-400/10" : "text-[#e2e2e2]")}><span className="flex size-4 items-center justify-center [&>svg]:size-3.5">{icon}</span><span className="flex-1">{label}</span>{arrow ? <ChevronRight className="size-3.5 text-[#888]" /> : null}</button></div>)}</div>
+  return <div role="menu" style={{ left: x, top: y }} onClick={(event) => event.stopPropagation()} className="fixed z-[80] w-[196px] overflow-hidden rounded-xl border border-white/[0.14] bg-[#191919] p-1.5 text-[#f2f2f2] shadow-2xl shadow-black/50">{items.map(([action, icon, label, arrow], index) => <div key={action}>{index === 5 || index === 9 ? <div className="my-1 border-t border-white/[0.07]" /> : null}<button type="button" role="menuitem" onClick={() => action === "move" ? undefined : onAction(action)} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition hover:bg-white/[0.08]", action === "delete" ? "text-red-400 hover:bg-red-400/10" : "text-[#f2f2f2]")}><span className="flex size-4 items-center justify-center [&>svg]:size-3.5">{icon}</span><span className="flex-1">{label}</span>{arrow ? <ChevronRight className="size-3.5 text-[#f2f2f2]" /> : null}</button></div>)}</div>
 }
 
 function RailButton({ children, label, active, onClick }: { children: React.ReactNode; label: string; active?: boolean; onClick: () => void }) {
-  return <button type="button" aria-label={label} title={label} onClick={onClick} className={cn("flex size-8 items-center justify-center rounded-lg transition", active ? "bg-[#343434] text-white" : "text-[#9a9a9a] hover:bg-white/[0.07] hover:text-white")}>{children}</button>
+  return <button type="button" aria-label={label} title={label} onClick={onClick} className={cn("flex size-8 items-center justify-center rounded-lg transition", active ? "bg-[#343434] text-white" : "text-[#f2f2f2] hover:bg-white/[0.07] hover:text-white")}>{children}</button>
 }
 
 function PlusIcon() {
@@ -415,7 +415,7 @@ function NavItem({
         "flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] transition",
         active
           ? "bg-white/[0.06] text-white"
-          : "text-[#a0a0a0] hover:bg-white/[0.04] hover:text-[#e8e8e8]",
+          : "text-[#f2f2f2] hover:bg-white/[0.04] hover:text-[#f2f2f2]",
       )}
     >
       <span className="opacity-80">{icon}</span>
@@ -446,7 +446,7 @@ function IconBtn({
       aria-label={label}
       onClick={onClick}
       className={cn(
-        "flex items-center justify-center rounded-md text-[#5c5c5c] transition hover:bg-white/[0.05] hover:text-[#a0a0a0]",
+        "flex items-center justify-center rounded-md text-[#d0d0d0] transition hover:bg-white/[0.05] hover:text-[#f2f2f2]",
         size === "sm" ? "size-6" : "size-7",
       )}
     >

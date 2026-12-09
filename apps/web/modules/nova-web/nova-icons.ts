@@ -3,6 +3,7 @@
 // static lucide-react icon so every import keeps working.
 import { createElement, type ComponentType } from "react"
 import type { LucideIcon } from "lucide-react"
+import { cn } from "@/lib/utils"
 import {
   Activity as _Activity,
   ArrowDown as _ArrowDown,
@@ -10,9 +11,7 @@ import {
   ArrowLeft as _ArrowLeft,
   ArrowUp as _ArrowUp,
   ArrowUpRight as _ArrowUpRight,
-  AudioLines as _AudioLines,
   Bell as _Bell,
-  Bot as _Bot,
   CalendarDays as _CalendarDays,
   Check as _Check,
   ChevronDown as _ChevronDown,
@@ -23,7 +22,6 @@ import {
   Copy as _Copy,
   Cpu as _Cpu,
   Diff as _Diff,
-  Eye as _Eye,
   FileText as _FileText,
   FolderPlus as _FolderPlus,
   Gauge as _Gauge,
@@ -46,7 +44,6 @@ import {
   RotateCcw as _RotateCcw,
   Search as _Search,
   ShieldCheck as _ShieldCheck,
-  SlidersHorizontal as _SlidersHorizontal,
   Sparkles as _Sparkles,
   SquarePen as _SquarePen,
   Terminal as _Terminal,
@@ -92,16 +89,23 @@ function animatedIcon(Icon: MovingIcon): NovaIcon {
     return createElement(
       "span",
       {
-        className,
+        className: cn(
+          "inline-flex shrink-0 items-center justify-center",
+          className,
+        ),
+        style:
+          typeof size === "number" ? { width: size, height: size } : undefined,
         "aria-hidden": hidden,
         role: label ? "img" : undefined,
         "aria-label": label,
       },
-      createElement(
-        "span",
-        { "aria-hidden": true },
-        createElement(Icon, { color, size, strokeWidth, animate }),
-      ),
+      createElement(Icon, {
+        color,
+        size,
+        strokeWidth,
+        animate,
+        className: "size-full",
+      }),
     )
   }
   AnimatedIcon.displayName = `Animated(${Icon.displayName ?? "Icon"})`
@@ -114,9 +118,7 @@ export const ArrowDownLeft = animatedIcon(_ArrowDownLeft)
 export const ArrowLeft = animatedIcon(_ArrowLeft)
 export const ArrowUp = animatedIcon(_ArrowUp)
 export const ArrowUpRight = animatedIcon(_ArrowUpRight)
-export const AudioLines = animatedIcon(_AudioLines)
 export const Bell = animatedIcon(_Bell)
-export const Bot = animatedIcon(_Bot)
 export const CalendarDays = animatedIcon(_CalendarDays)
 export const Check = animatedIcon(_Check)
 export const ChevronDown = animatedIcon(_ChevronDown)
@@ -127,7 +129,6 @@ export const Clock3 = animatedIcon(_Clock3)
 export const Copy = animatedIcon(_Copy)
 export const Cpu = animatedIcon(_Cpu)
 export const Diff = animatedIcon(_Diff)
-export const Eye = animatedIcon(_Eye)
 export const FileText = animatedIcon(_FileText)
 export const FolderPlus = animatedIcon(_FolderPlus)
 export const Gauge = animatedIcon(_Gauge)
@@ -150,7 +151,6 @@ export const RefreshCw = animatedIcon(_RefreshCw)
 export const RotateCcw = animatedIcon(_RotateCcw)
 export const Search = animatedIcon(_Search)
 export const ShieldCheck = animatedIcon(_ShieldCheck)
-export const SlidersHorizontal = animatedIcon(_SlidersHorizontal)
 export const Sparkles = animatedIcon(_Sparkles)
 export const SquarePen = animatedIcon(_SquarePen)
 export const Terminal = animatedIcon(_Terminal)
@@ -164,6 +164,8 @@ export {
   AlertTriangle,
   ArrowDownUp,
   AtSign,
+  AudioLines,
+  Bot,
   Brain,
   Bug,
   Circle,
@@ -176,6 +178,7 @@ export {
   Database,
   Ellipsis,
   ExternalLink,
+  Eye,
   File,
   FileCode2,
   FileDiff,
@@ -213,6 +216,7 @@ export {
   Server,
   Settings2,
   Shield,
+  SlidersHorizontal,
   Slack,
   Square,
   Wallet,

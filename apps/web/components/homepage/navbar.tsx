@@ -323,6 +323,9 @@ const Navbar = () => {
                 className="group hidden md:inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-[13px] font-medium bg-white text-black hover:bg-white/90 transition-[transform,background-color,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
               >
                 Supercode Review
+                <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-black/15 bg-black/5 px-1 font-mono text-[10px] font-medium text-black/60">
+                  S
+                </kbd>
                 <svg
                   className="w-3.5 h-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                   viewBox="0 0 24 24"

@@ -1,5 +1,6 @@
 "use server"
 
+import { isRedirectError } from "next/dist/client/components/redirect-error"
 import { auth } from "@/lib/auth"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
@@ -18,6 +19,7 @@ export const requireAuth = async (loginPath = "/login") => {
 
             return session
         } catch (error) {
+            if (isRedirectError(error)) throw error
             lastError = error
             if (attempt === 0) {
                 await new Promise(r => setTimeout(r, 500))

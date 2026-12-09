@@ -55,21 +55,52 @@ import type { NovaUser } from "@/modules/nova-web/types"
 export type { SettingsSectionId } from "@/modules/nova-web/settings-sections"
 export { normalizeSettingsSection, SETTINGS_SECTIONS } from "@/modules/nova-web/settings-sections"
 
-const SECTION_META: Array<{
+type SettingsSectionMeta = {
   id: SettingsSectionId
   label: string
   icon: React.ComponentType<{ className?: string }>
+}
+
+const SETTINGS_NAV_GROUPS: Array<{
+  id: string
+  label?: string
+  items: SettingsSectionMeta[]
 }> = [
-  { id: "general", label: "General", icon: Settings2 },
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "profile", label: "Profile", icon: UserRound },
-  { id: "projects", label: "Projects", icon: FolderGit2 },
-  { id: "models", label: "Models", icon: Cpu },
-  { id: "computer-use", label: "Computer use", icon: Monitor },
-  { id: "activity", label: "Activity", icon: Activity },
-  { id: "usage", label: "Usage", icon: CreditCard },
-  { id: "billing", label: "Billing", icon: Wallet },
-  { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
+  {
+    id: "account",
+    items: [{ id: "profile", label: "Profile", icon: UserRound }],
+  },
+  {
+    id: "nova",
+    label: "Nova",
+    items: [
+      { id: "general", label: "General", icon: Settings2 },
+      { id: "appearance", label: "Appearance", icon: Palette },
+      { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
+    ],
+  },
+  {
+    id: "agents",
+    label: "Agents",
+    items: [
+      { id: "models", label: "Models", icon: Cpu },
+      { id: "usage", label: "Usage", icon: CreditCard },
+      { id: "billing", label: "Billing", icon: Wallet },
+    ],
+  },
+  {
+    id: "connections",
+    label: "Connections",
+    items: [{ id: "computer-use", label: "Computer use", icon: Monitor }],
+  },
+  {
+    id: "workspace",
+    label: "Workspace",
+    items: [
+      { id: "projects", label: "Projects", icon: FolderGit2 },
+      { id: "activity", label: "Activity", icon: Activity },
+    ],
+  },
 ]
 
 const PREFS_KEY = "nova:settings:general"
@@ -194,10 +225,13 @@ export function SettingsView({
     }
   }, [section, usageRefresh])
 
-  const filtered = useMemo(() => {
+  const filteredGroups = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return SECTION_META
-    return SECTION_META.filter((item) => item.label.toLowerCase().includes(q))
+    if (!q) return SETTINGS_NAV_GROUPS
+    return SETTINGS_NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.label.toLowerCase().includes(q)),
+    })).filter((group) => group.items.length > 0)
   }, [query])
 
   function updatePrefs(patch: Partial<GeneralPrefs>) {
@@ -219,13 +253,13 @@ export function SettingsView({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#0e0e10] text-[13px] text-[#e8e8e8] sm:flex-row">
+    <div className="flex h-full min-h-0 flex-col bg-[#0e0e10] text-[13px] text-[#f2f2f2] sm:flex-row">
       <aside className="flex w-full shrink-0 flex-col border-b border-white/[0.08] bg-[#0e0e10] sm:w-[208px] sm:border-b-0 sm:border-r">
         <div className="flex h-11 items-center gap-2 border-b border-white/[0.05] px-3">
           <button
             type="button"
             onClick={onBack}
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-[#8a8a8a] transition hover:bg-white/[0.04] hover:text-white"
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-[#c0c0c0] transition hover:bg-white/[0.04] hover:text-white"
           >
             <ArrowLeft className="size-3.5" />
             Settings
@@ -233,36 +267,51 @@ export function SettingsView({
         </div>
         <div className="px-2 py-2">
           <div className="flex h-8 items-center gap-2 rounded-lg border border-white/[0.06] bg-[#151517] px-2.5">
-            <Search className="size-3.5 text-[#71717a]" />
+            <Search className="size-3.5 text-[#a8a8a8]" />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search settings"
-              className="min-w-0 flex-1 bg-transparent text-[12px] text-[#e8e8e8] outline-none placeholder:text-[#71717a]"
+              className="min-w-0 flex-1 bg-transparent text-[12px] text-[#f2f2f2] outline-none placeholder:text-[#71717a]"
             />
           </div>
         </div>
-        <div className="flex min-h-0 gap-1 overflow-x-auto px-2 pb-2 sm:block sm:flex-1 sm:overflow-y-auto sm:px-2 sm:pb-3">
-          {filtered.map((item) => {
-            const Icon = item.icon
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSectionChange(item.id)}
+        <nav
+          aria-label="Settings sections"
+          className="flex min-h-0 gap-1 overflow-x-auto px-2 pb-2 sm:block sm:flex-1 sm:overflow-y-auto sm:px-2 sm:pb-3"
+        >
+          {filteredGroups.map((group, groupIndex) => (
+            <section
+              key={group.id}
+              aria-label={group.label ?? "Account"}
+              className={cn("contents sm:block", groupIndex > 0 && "sm:mt-3")}
+            >
+              <h2
                 className={cn(
-                  "flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-left text-[13px] transition sm:w-full",
-                  section === item.id
-                    ? "bg-white/[0.08] text-white"
-                    : "text-[#a0a0a0] hover:bg-white/[0.04] hover:text-[#e8e8e8]",
+                  "hidden px-2 py-1 text-[12px] font-normal text-[#a8a8a8] sm:block",
+                  !group.label && "sr-only",
                 )}
               >
-                <Icon className="size-3.5 opacity-80" />
-                {item.label}
-              </button>
-            )
-          })}
-        </div>
+                {group.label ?? "Account"}
+              </h2>
+              <div className="contents sm:flex sm:flex-col sm:gap-0.5">
+                {group.items.map((item) => (
+                  <SettingsNavItem
+                    key={item.id}
+                    item={item}
+                    active={section === item.id}
+                    onSelect={onSectionChange}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+          {filteredGroups.length === 0 ? (
+            <p className="hidden px-2 py-3 text-[12px] text-[#a8a8a8] sm:block">
+              No settings found.
+            </p>
+          ) : null}
+        </nav>
         <div className="border-t border-white/[0.05] p-2">
           <AccountMenu user={user} onNavigate={onNavigate} />
         </div>
@@ -302,6 +351,34 @@ export function SettingsView({
         </div>
       </section>
     </div>
+  )
+}
+
+function SettingsNavItem({
+  item,
+  active,
+  onSelect,
+}: {
+  item: SettingsSectionMeta
+  active: boolean
+  onSelect: (section: SettingsSectionId) => void
+}) {
+  const Icon = item.icon
+  return (
+    <button
+      type="button"
+      aria-current={active ? "page" : undefined}
+      onClick={() => onSelect(item.id)}
+      className={cn(
+        "flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2 text-left text-[13px] transition sm:w-full",
+        active
+          ? "bg-white/[0.08] text-white"
+          : "text-[#f2f2f2] hover:bg-white/[0.05]",
+      )}
+    >
+      <Icon className="size-4 opacity-80" />
+      <span className="truncate">{item.label}</span>
+    </button>
   )
 }
 
@@ -409,7 +486,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-medium tracking-[-0.025em]">Projects & setup</h1>
-          <p className="mt-2 max-w-[520px] text-[13px] leading-5 text-[#8a8a8a]">
+          <p className="mt-2 max-w-[520px] text-[13px] leading-5 text-[#c0c0c0]">
             Manage projects, setup, and create new ones from repositories or folders on this Mac.
           </p>
         </div>
@@ -418,7 +495,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
             type="button"
             disabled={busy}
             onClick={() => setNewOpen((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[12.5px] text-[#e8e8e8] transition hover:bg-white/[0.07] disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[12.5px] text-[#f2f2f2] transition hover:bg-white/[0.07] disabled:opacity-50"
           >
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
             New project
@@ -427,7 +504,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
             <>
               <button type="button" className="fixed inset-0 z-20" aria-label="Close" onClick={() => setNewOpen(false)} />
               <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-[300px] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517] p-1 shadow-2xl">
-                <p className="px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#7c7c85]">
+                <p className="px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#a8a8a8]">
                   Sources
                 </p>
                 <button
@@ -439,10 +516,10 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
                   }}
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.05] disabled:opacity-50"
                 >
-                  <Github className="size-3.5 text-[#8a8a8a]" />
+                  <Github className="size-3.5 text-[#c0c0c0]" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[12.5px] text-[#e8e8e8]">GitHub repository</span>
-                    <span className="block text-[11px] text-[#85858e]">
+                    <span className="block text-[12.5px] text-[#f2f2f2]">GitHub repository</span>
+                    <span className="block text-[11px] text-[#c0c0c0]">
                       {repos.length ? `${repos[0]?.owner ?? "account"} · ${repos.length} repos` : "No connected repos"}
                     </span>
                   </span>
@@ -455,9 +532,9 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
                         type="button"
                         disabled={busy}
                         onClick={() => void addFromGithub(repo.fullName)}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#c8c8c8] transition hover:bg-white/[0.05]"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#e4e4e4] transition hover:bg-white/[0.05]"
                       >
-                        <FolderGit2 className="size-3.5 text-[#85858e]" />
+                        <FolderGit2 className="size-3.5 text-[#c0c0c0]" />
                         <span className="truncate">{repo.fullName}</span>
                       </button>
                     ))}
@@ -469,10 +546,10 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
                   onClick={() => void addFromMac()}
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.05] disabled:opacity-50"
                 >
-                  <FolderOpen className="size-3.5 text-[#8a8a8a]" />
+                  <FolderOpen className="size-3.5 text-[#c0c0c0]" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[12.5px] text-[#e8e8e8]">Open a folder</span>
-                    <span className="block text-[11px] text-[#85858e]">Browse this Mac</span>
+                    <span className="block text-[12.5px] text-[#f2f2f2]">Open a folder</span>
+                    <span className="block text-[11px] text-[#c0c0c0]">Browse this Mac</span>
                   </span>
                 </button>
               </div>
@@ -483,12 +560,12 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
 
       <div className="mt-6 flex items-center gap-3">
         <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#151517] px-3">
-          <Search className="size-3.5 shrink-0 text-[#7c7c85]" />
+          <Search className="size-3.5 shrink-0 text-[#a8a8a8]" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search projects"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#e8e8e8] outline-none placeholder:text-[#7c7c85]"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#f2f2f2] outline-none placeholder:text-[#7c7c85]"
           />
         </div>
       </div>
@@ -500,7 +577,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
       ) : null}
 
       <div className="mt-5 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
-        <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_0.7fr_0.6fr_0.7fr_36px] gap-2 border-b border-white/[0.06] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#7c7c85]">
+        <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_0.7fr_0.6fr_0.7fr_36px] gap-2 border-b border-white/[0.06] px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#a8a8a8]">
           <span>Project</span>
           <span>Repositories</span>
           <span>Setup</span>
@@ -509,7 +586,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
           <span />
         </div>
 
-        <div className="border-b border-white/[0.05] bg-[#151517] px-4 py-1.5 text-[11px] text-[#85858e]">
+        <div className="border-b border-white/[0.05] bg-[#151517] px-4 py-1.5 text-[11px] text-[#c0c0c0]">
           Active {filtered.length}
         </div>
 
@@ -523,7 +600,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <p className="px-4 py-10 text-center text-[13px] text-[#7c7c85]">
+          <p className="px-4 py-10 text-center text-[13px] text-[#a8a8a8]">
             No projects yet. Create one from GitHub or open a folder on this Mac.
           </p>
         ) : (
@@ -534,30 +611,30 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
             >
               <div className="flex min-w-0 items-center gap-2.5">
                 {project.repositoryFullName ? (
-                  <FolderGit2 className="size-4 shrink-0 text-[#8a8a8a]" />
+                  <FolderGit2 className="size-4 shrink-0 text-[#c0c0c0]" />
                 ) : (
-                  <FolderOpen className="size-4 shrink-0 text-[#8a8a8a]" />
+                  <FolderOpen className="size-4 shrink-0 text-[#c0c0c0]" />
                 )}
                 <div className="min-w-0">
-                  <p className="truncate text-[13px] text-[#e8e8e8]">{project.displayName}</p>
-                  <p className="truncate text-[11px] text-[#7c7c85]">
+                  <p className="truncate text-[13px] text-[#f2f2f2]">{project.displayName}</p>
+                  <p className="truncate text-[11px] text-[#a8a8a8]">
                     {project.fileCount} files{project.truncated ? " · partial" : ""}
                   </p>
                 </div>
               </div>
-              <p className="truncate text-[12.5px] text-[#a0a0a0]">
+              <p className="truncate text-[12.5px] text-[#d0d0d0]">
                 {project.repositoryFullName || "No repositories"}
               </p>
-              <p className="text-[12.5px] text-[#8a8a8a]">Default</p>
-              <p className="flex items-center gap-1.5 text-[12.5px] text-[#85858e]">
+              <p className="text-[12.5px] text-[#c0c0c0]">Default</p>
+              <p className="flex items-center gap-1.5 text-[12.5px] text-[#c0c0c0]">
                 <span className="size-1.5 rounded-full bg-[#3d3d3d]" />
                 Off
               </p>
-              <p className="text-right text-[12px] text-[#85858e]">
+              <p className="text-right text-[12px] text-[#c0c0c0]">
                 {relativeUpdated(project.lastUsedAt || project.updatedAt)}
               </p>
               <DropdownMenu>
-                <DropdownMenuTrigger asChild><button type="button" aria-label={`Actions for ${project.displayName}`} disabled={busy} className="flex size-7 items-center justify-center rounded-md text-[#7c7c85] hover:bg-white/[0.05] hover:text-[#c8c8c8] focus-visible:outline-2 focus-visible:outline-neutral-400"><MoreHorizontal className="size-3.5" /></button></DropdownMenuTrigger>
+                <DropdownMenuTrigger asChild><button type="button" aria-label={`Actions for ${project.displayName}`} disabled={busy} className="flex size-7 items-center justify-center rounded-md text-[#a8a8a8] hover:bg-white/[0.05] hover:text-[#e4e4e4] focus-visible:outline-2 focus-visible:outline-neutral-400"><MoreHorizontal className="size-3.5" /></button></DropdownMenuTrigger>
                 <DropdownMenuContent className="nova-dropdown" align="end"><DropdownMenuItem onSelect={() => setRemoving(project)} className="text-red-300 focus:text-red-200"><Trash2 className="size-4" />Remove project</DropdownMenuItem></DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -566,7 +643,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
       </div>
 
       <AlertDialog open={removing !== null} onOpenChange={(open) => { if (!open && !busy) setRemoving(null) }}>
-        <AlertDialogContent className="dark border-white/10 bg-[#19191c] text-[#ededf0]">
+        <AlertDialogContent className="dark border-white/10 bg-[#19191c] text-[#f2f2f2]">
           <AlertDialogHeader><AlertDialogTitle>Remove {removing?.displayName}?</AlertDialogTitle><AlertDialogDescription>This archives the project in Nova. Your repository and local files are not deleted.</AlertDialogDescription></AlertDialogHeader>
           {error ? <p role="alert" className="text-xs text-red-300">{error}</p> : null}
           <AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={(event) => { event.preventDefault(); if (removing) void removeProject(removing) }} className="bg-red-500 text-white hover:bg-red-600">{busy ? "Removing…" : "Remove project"}</AlertDialogAction></AlertDialogFooter>
@@ -576,7 +653,7 @@ function ProjectsSection({ onNavigate }: { onNavigate: (href: string) => void })
       <button
         type="button"
         onClick={() => onNavigate("/settings?section=profile")}
-        className="mt-4 flex w-full items-center gap-2 rounded-xl border border-white/[0.08] bg-[#151517] px-4 py-3 text-left text-[12.5px] text-[#8a8a8a] transition hover:bg-white/[0.03] hover:text-[#c8c8c8]"
+        className="mt-4 flex w-full items-center gap-2 rounded-xl border border-white/[0.08] bg-[#151517] px-4 py-3 text-left text-[12.5px] text-[#c0c0c0] transition hover:bg-white/[0.03] hover:text-[#e4e4e4]"
       >
         <Github className="size-3.5" />
         Don’t see a repository? Manage the GitHub installation
@@ -597,13 +674,13 @@ function GeneralSection({
     <>
       <h1 className="text-[22px] font-medium tracking-[-0.025em]">General</h1>
 
-      <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Interface</h2>
+      <h2 className="mt-10 text-[13px] font-medium text-[#d0d0d0]">Interface</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
         <Row
           title="Sidebar"
           description="Choose which items appear in the sidebar and their order"
           action={
-            <span className="text-[12px] text-[#8a8a8a]">Customize</span>
+            <span className="text-[12px] text-[#c0c0c0]">Customize</span>
           }
         />
         <Row
@@ -618,7 +695,7 @@ function GeneralSection({
         />
       </div>
 
-      <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Input</h2>
+      <h2 className="mt-10 text-[13px] font-medium text-[#d0d0d0]">Input</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
         <Row
           title="Enter behavior"
@@ -704,7 +781,7 @@ function ProfileSection({
           title="Name"
           description="Shown to teammates"
           action={
-            <span className="rounded-lg border border-white/[0.08] bg-[#151517] px-3 py-1.5 text-[13px] text-[#e4e4e4]">
+            <span className="rounded-lg border border-white/[0.08] bg-[#151517] px-3 py-1.5 text-[13px] text-[#f2f2f2]">
               {user.name}
             </span>
           }
@@ -716,7 +793,7 @@ function ProfileSection({
             <button
               type="button"
               onClick={() => onCopy("email", user.email)}
-              className="inline-flex items-center gap-1.5 text-[13px] text-[#a0a0a0] transition hover:text-white"
+              className="inline-flex items-center gap-1.5 text-[13px] text-[#d0d0d0] transition hover:text-white"
             >
               {user.email}
               <ExternalLink className="size-3 opacity-60" />
@@ -730,7 +807,7 @@ function ProfileSection({
             <button
               type="button"
               onClick={() => onCopy("id", user.id)}
-              className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#8a8a8a] transition hover:text-white"
+              className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#c0c0c0] transition hover:text-white"
             >
               {user.id}
               <Copy className="size-3 opacity-70" />
@@ -740,7 +817,7 @@ function ProfileSection({
         />
       </div>
 
-      <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Danger zone</h2>
+      <h2 className="mt-10 text-[13px] font-medium text-[#d0d0d0]">Danger zone</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
         <Row
           title="Delete account"
@@ -774,7 +851,7 @@ function ActivitySection({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-medium tracking-[-0.025em]">Activity</h1>
-          <p className="mt-1 text-[13px] text-[#85858e]">What Nova got done in your workspace</p>
+          <p className="mt-1 text-[13px] text-[#c0c0c0]">What Nova got done in your workspace</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#151517] p-1">
           {([7, 30, 90] as const).map((value) => (
@@ -786,7 +863,7 @@ function ActivitySection({
                 "rounded-md px-2.5 py-1 text-[12px] transition",
                 range === value
                   ? "bg-white/[0.08] text-white"
-                  : "text-[#8a8a8a] hover:text-white",
+                  : "text-[#c0c0c0] hover:text-white",
               )}
             >
               {value}d
@@ -808,7 +885,7 @@ function ActivitySection({
         <MetricCard label="Agent hours" loading={loading && !data} value={`${data?.agentHours ?? 0}h`} delta={deltaLabel(data?.agentHours ?? 0, data?.agentHoursPrevious ?? 0)} />
       </div>
 
-      <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Contribution</h2>
+      <h2 className="mt-10 text-[13px] font-medium text-[#d0d0d0]">Contribution</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517] p-4">
         {loading && !data ? (
           <div className="flex h-28 items-end gap-1" aria-busy="true" aria-label="Loading activity heatmap">
@@ -821,7 +898,7 @@ function ActivitySection({
         ) : (
           <>
         <Heatmap days={data?.heatmap ?? []} />
-        <div className="mt-3 flex items-center justify-between text-[11px] text-[#7c7c85]">
+        <div className="mt-3 flex items-center justify-between text-[11px] text-[#a8a8a8]">
           <span>
             {(data?.heatmap.reduce((sum, day) => sum + day.count, 0) ?? 0)} touches in the last 52 weeks
           </span>
@@ -837,7 +914,7 @@ function ActivitySection({
         )}
       </div>
 
-      <h2 className="mt-10 text-[13px] font-medium text-[#a0a0a0]">Recent threads</h2>
+      <h2 className="mt-10 text-[13px] font-medium text-[#d0d0d0]">Recent threads</h2>
       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#151517]">
         {loading && !data ? (
           <div aria-busy="true" aria-label="Loading activity">
@@ -849,7 +926,7 @@ function ActivitySection({
             ))}
           </div>
         ) : (data?.recent ?? []).length === 0 ? (
-          <p className="px-4 py-8 text-center text-[13px] text-[#85858e]">
+          <p className="px-4 py-8 text-center text-[13px] text-[#c0c0c0]">
             No threads yet. Start one from the home composer.
           </p>
         ) : (
@@ -861,8 +938,8 @@ function ActivitySection({
               className="flex w-full items-center gap-3 border-b border-white/[0.06] px-4 py-3.5 text-left last:border-b-0 hover:bg-white/[0.03]"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] text-[#e4e4e4]">{thread.objective}</p>
-                <p className="mt-0.5 text-[12px] text-[#85858e]">
+                <p className="truncate text-[13px] text-[#f2f2f2]">{thread.objective}</p>
+                <p className="mt-0.5 text-[12px] text-[#c0c0c0]">
                   {thread.status} · {thread.runCount} runs · {new Date(thread.updatedAt).toLocaleString()}
                 </p>
               </div>
@@ -920,13 +997,13 @@ function MetricCard({
 }) {
   return (
     <div className="rounded-xl border border-white/[0.08] bg-[#151517] px-4 py-3.5">
-      <p className="text-[12px] text-[#85858e]">{label}</p>
+      <p className="text-[12px] text-[#c0c0c0]">{label}</p>
       {loading ? (
         <div className="mt-2 space-y-1.5"><Skeleton className="h-6 w-16" /><Skeleton className="h-2.5 w-24" /></div>
       ) : (
         <>
           <p className="mt-2 text-[22px] font-medium tracking-tight">{value}</p>
-          <p className="mt-1 text-[11px] text-[#7c7c85]">{delta}</p>
+          <p className="mt-1 text-[11px] text-[#a8a8a8]">{delta}</p>
         </>
       )}
     </div>
@@ -951,8 +1028,8 @@ function Row({
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/[0.06] px-4 py-4 last:border-b-0 sm:flex-nowrap">
       <div className="min-w-[160px] flex-1">
-        <p className="text-[13px] text-[#e4e4e4]">{title}</p>
-        <p className="mt-0.5 text-[12px] leading-5 text-[#85858e]">{description}</p>
+        <p className="text-[13px] text-[#f2f2f2]">{title}</p>
+        <p className="mt-0.5 text-[12px] leading-5 text-[#c0c0c0]">{description}</p>
       </div>
       <div className="max-w-full shrink-0 break-all">{action}</div>
     </div>
@@ -1000,7 +1077,7 @@ function Select({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild><button type="button" aria-label={label} className="flex h-9 min-w-32 items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-left text-[12px] text-[#d4d4d8] hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-neutral-400">{options.find((option) => option.value === value)?.label ?? value}<ChevronDown className="size-3.5 text-[#85858e]" /></button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><button type="button" aria-label={label} className="flex h-9 min-w-32 items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-left text-[12px] text-[#e4e4e4] hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-neutral-400">{options.find((option) => option.value === value)?.label ?? value}<ChevronDown className="size-3.5 text-[#c0c0c0]" /></button></DropdownMenuTrigger>
       <DropdownMenuContent className="nova-dropdown w-40" align="end" sideOffset={6}><DropdownMenuRadioGroup value={value} onValueChange={onChange}>{options.map((option) => <DropdownMenuRadioItem key={option.value} value={option.value}>{option.label}</DropdownMenuRadioItem>)}</DropdownMenuRadioGroup></DropdownMenuContent>
     </DropdownMenu>
   )
