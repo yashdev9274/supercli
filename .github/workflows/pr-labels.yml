@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # Read trusted base-repository configuration via the API. Never check out PR code.
-      - uses: actions/labeler@v6
+      - uses: actions/labeler@v7
         with:
           configuration-path: .github/labeler.json
           sync-labels: false
