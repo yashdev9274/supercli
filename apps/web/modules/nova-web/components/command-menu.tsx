@@ -25,7 +25,7 @@ import {
 } from "@/modules/nova-web/nova-icons"
 
 import { comboParts } from "@/modules/nova-web/shortcuts"
-import type { AgentSessionSummary } from "@/modules/nova-web/types"
+import { sessionTitle, type AgentSessionSummary } from "@/modules/nova-web/types"
 
 type PaletteCommand = {
   id: string
@@ -190,12 +190,12 @@ export function CommandMenu({
                   <Command.Item
                     key={thread.id}
                     value={thread.id}
-                    keywords={["thread", thread.objective || "Untitled thread"]}
+                    keywords={["thread", sessionTitle(thread) || "Untitled thread"]}
                     onSelect={() => onOpenThread(thread.id)}
                     className="group flex h-10 cursor-default items-center gap-3 rounded-lg px-3 text-[13.5px] text-[#cfcfd4] outline-none data-[selected=true]:bg-white/[0.07] data-[selected=true]:text-[#f2f2f4]"
                   >
                     <SquarePen className="size-4 shrink-0 text-[#8f8f96] group-data-[selected=true]:text-[#e8e8ea]" />
-                    <span className="min-w-0 flex-1 truncate">{thread.objective || "Untitled thread"}</span>
+                    <span className="min-w-0 flex-1 truncate">{sessionTitle(thread) || "Untitled thread"}</span>
                   </Command.Item>
                 ))}
               </Command.Group>

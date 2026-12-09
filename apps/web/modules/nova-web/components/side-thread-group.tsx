@@ -18,13 +18,16 @@ function subscribe(callback: () => void) {
   return () => media.removeEventListener("change", callback)
 }
 
-export function SideThreadGroup({ parentId, title, children, renderSideThread, onProjectLock, newThreadSignal = 0 }: {
+export function SideThreadGroup({ parentId, title, children, renderSideThread, onProjectLock, newThreadSignal = 0, focusSessionId = null, onFocusSession, refreshSignal = 0 }: {
   parentId: string
   title: string
   children: ReactNode
   renderSideThread: (sessionId: string | null, onCreated: (session: AgentSessionSummary) => void) => ReactNode
   onProjectLock: (locked: boolean) => void
   newThreadSignal?: number
+  focusSessionId?: string | null
+  onFocusSession?: () => void
+  refreshSignal?: number
 }) {
   const [tabs, setTabs] = useState<SideThreadTab[]>([])
   const [active, setActive] = useState<string | null>(null)
@@ -36,15 +39,36 @@ export function SideThreadGroup({ parentId, title, children, renderSideThread, o
   const desktop = useSyncExternalStore(subscribe, () => window.matchMedia("(min-width: 1024px)").matches, () => false)
   const splitVisible = split && desktop && active !== null
   const closedTabs = tabs.filter((tab) => tab.closed)
+  const pendingFocusRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (focusSessionId) pendingFocusRef.current = focusSessionId
+  }, [focusSessionId])
   const refresh = useCallback(async () => {
+    // refreshSignal is only a dep so a bump rebuilds this task and the visible
+    // polling below refires immediately — it carries no data of its own.
+    void refreshSignal
     try {
       const result = await listSessions(parentId)
-      setTabs((current) => mergeSideThreadTabs(current, result.sessions))
+      let merged: SideThreadTab[] = []
+      setTabs((current) => {
+        merged = mergeSideThreadTabs(current, result.sessions)
+        return merged
+      })
       setError(null)
+      const focus = pendingFocusRef.current
+      if (focus) {
+        const tab = merged.find((item) => item.sessionId === focus && !item.closed)
+        if (tab) {
+          pendingFocusRef.current = null
+          setActive(tab.key)
+          setVisited((current) => current.includes(tab.key) ? current : [...current, tab.key])
+          onFocusSession?.()
+        }
+      }
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not load side threads")
     }
-  }, [parentId])
+  }, [parentId, refreshSignal, onFocusSession])
   useVisiblePolling(refresh, 30_000, true)
 
   useEffect(() => {
@@ -52,10 +76,10 @@ export function SideThreadGroup({ parentId, title, children, renderSideThread, o
     return () => onProjectLock(false)
   }, [onProjectLock, tabs.length])
 
-  function select(key: string | null) {
+  const select = useCallback((key: string | null) => {
     setActive(key)
     if (key) setVisited((current) => current.includes(key) ? current : [...current, key])
-  }
+  }, [])
 
   function add() {
     const existing = tabs.find((tab) => !tab.sessionId && !tab.closed)

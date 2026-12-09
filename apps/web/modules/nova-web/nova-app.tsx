@@ -13,6 +13,8 @@ import {
   createSession,
   decideApproval,
   decideHarnessInteraction,
+  deleteSession,
+  forkSession,
   getAgent,
   getSession,
   listApprovals,
@@ -20,6 +22,8 @@ import {
   listSessions,
   listGithubProjectBranches,
   readGithubSourceFile,
+  regenerateSessionTitle,
+  renameSession,
   streamTurn,
   syncSession,
   type FileProposalDto,
@@ -71,6 +75,7 @@ import { CodexCatalogContext, useAccountCodexCatalog } from "@/modules/nova-web/
 import { MachineSettingsContext, useAccountMachineSettings } from "@/modules/nova-web/machine-settings"
 import { machineSizeSchema, type MachineSize } from "@/modules/nova/sandbox/machine-sizes"
 import { resolveNovaTurnMode } from "@/modules/nova-web/resolve-mode"
+import { sessionTitle } from "@/modules/nova-web/types"
 import type {
   AgentSessionSummary,
   ApprovalRequest,
@@ -100,6 +105,7 @@ import {
   type LocalWorkspaceState,
 } from "@/modules/nova-web/local-workspace"
 import { useGitWorkspace } from "@/modules/nova-web/use-git-workspace"
+import { useSidebarPreferences } from "@/modules/nova-web/use-sidebar-preferences"
 import { workspacePublishIntent } from "@/modules/nova-web/git-workspace"
 import { GitWorkspaceControls } from "@/modules/nova-web/components/git-workspace-controls"
 import { AgentUsage } from "@/modules/nova-web/components/agent-usage"
@@ -317,6 +323,8 @@ function NovaWorkspace({
   const [detailsOpen, setDetailsOpen] = useState(!embedded)
   const [homeWorkspaceOpen, setHomeWorkspaceOpen] = useState(false)
   const [sideThreadSignal, setSideThreadSignal] = useState(0)
+  const [sideThreadFocus, setSideThreadFocus] = useState<{ parentId: string; sessionId: string } | null>(null)
+  const [sideThreadRefreshSignal, setSideThreadRefreshSignal] = useState(0)
   const [commandOpen, setCommandOpen] = useState(false)
   const [shortcutOverrides] = useShortcutOverrides(user.id)
   const [draft, setDraft] = useState("")
@@ -352,6 +360,8 @@ function NovaWorkspace({
   const [decidingApprovalId, setDecidingApprovalId] = useState<string | null>(null)
   const [decidingInteractionId, setDecidingInteractionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [threadPrefs, updateThreadPrefs] = useSidebarPreferences(user.id)
+  const [threadActionBusy, setThreadActionBusy] = useState(false)
   const [isPending, startTransition] = useTransition()
   const abortRef = useRef(false)
   const cursorRef = useRef(0)
@@ -625,6 +635,114 @@ function NovaWorkspace({
     await pullSync(selectedId, false)
   }, [pullSync, selectedId])
   useVisiblePolling(refreshSelectedSession, refreshInterval)
+
+  const openThread = useCallback((id: string | null) => {
+    if (embedded) setEmbeddedSessionId(id)
+    else navigate(id ? `/s/${id}` : "/")
+  }, [embedded, navigate])
+
+  // Forks land as side threads: jump to the parent thread and ask its
+  // SideThreadGroup to refresh, then auto-select the new tab once it merges in.
+  const revealForkedThread = useCallback((parentId: string, sessionId: string) => {
+    if (embedded) {
+      setEmbeddedSessionId(sessionId)
+      return
+    }
+    setSideThreadFocus({ parentId, sessionId })
+    setSideThreadRefreshSignal((value) => value + 1)
+    openThread(parentId)
+  }, [embedded, openThread])
+
+  const clearSideThreadFocus = useCallback(() => setSideThreadFocus(null), [])
+
+  async function runThreadAction(action: () => Promise<void>) {
+    setThreadActionBusy(true)
+    try {
+      await action()
+    } finally {
+      setThreadActionBusy(false)
+    }
+  }
+
+  const handleRenameThread = useCallback(async (title: string) => {
+    if (!selectedId) return
+    const { session: updated } = await renameSession(selectedId, title)
+    setSession(updated)
+    setSessions((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item))
+    void loadSharedState()
+  }, [loadSharedState, selectedId])
+
+  const handleRegenerateThreadTitle = useCallback(async () => {
+    if (!selectedId) return
+    const result = await regenerateSessionTitle(selectedId)
+    setSession(result.session)
+    setSessions((current) => current.map((item) => item.id === result.session.id ? { ...item, ...result.session } : item))
+    void loadSharedState()
+  }, [loadSharedState, selectedId])
+
+  const handleForkThread = useCallback(async () => {
+    if (!session) return
+    const parentId = session.parentSessionId ?? session.id
+    const { session: forked } = await forkSession({
+      objective: session.objective,
+      mode: session.mode,
+      parentSessionId: parentId,
+    })
+    revealForkedThread(parentId, forked.id)
+    void loadSharedState()
+  }, [session, loadSharedState, revealForkedThread])
+
+  const handleDeleteThread = useCallback(async () => {
+    if (!selectedId) return
+    await deleteSession(selectedId)
+    setSessions((current) => current.filter((item) => item.id !== selectedId))
+    setSession(null)
+    openThread(null)
+    void loadSharedState()
+  }, [selectedId, loadSharedState, openThread])
+
+  // Same thread actions as the open-thread menu, but addressable by id so the
+  // sidebar row menu can run them on any thread, not just the selected one.
+  const renameThreadById = useCallback(async (id: string, title: string) => {
+    const { session: updated } = await renameSession(id, title)
+    setSession((current) => (current?.id === id ? updated : current))
+    setSessions((current) => current.map((item) => (item.id === id ? { ...item, ...updated } : item)))
+    void loadSharedState()
+  }, [loadSharedState])
+
+  const regenerateThreadTitleById = useCallback(async (id: string) => {
+    const result = await regenerateSessionTitle(id)
+    setSession((current) => (current?.id === id ? result.session : current))
+    setSessions((current) => current.map((item) => (item.id === id ? { ...item, ...result.session } : item)))
+    void loadSharedState()
+  }, [loadSharedState])
+
+  const forkThreadById = useCallback(async (id: string) => {
+    const { session: source } = await getSession(id)
+    const parentId = source.parentSessionId ?? source.id
+    const { session: forked } = await forkSession({
+      objective: source.objective,
+      mode: source.mode,
+      parentSessionId: parentId,
+    })
+    revealForkedThread(parentId, forked.id)
+    void loadSharedState()
+  }, [loadSharedState, revealForkedThread])
+
+  const deleteThreadById = useCallback(async (id: string) => {
+    await deleteSession(id)
+    setSessions((current) => current.filter((item) => item.id !== id))
+    if (selectedId === id) {
+      setSession(null)
+      openThread(null)
+    }
+    void loadSharedState()
+  }, [selectedId, loadSharedState, openThread])
+
+  const refreshThreadById = useCallback((id: string) => {
+    void loadSharedState()
+    if (id === selectedId) void loadSession(id, true)
+  }, [loadSharedState, loadSession, selectedId])
 
   useEffect(() => {
     if (!selectedId) {
@@ -1290,6 +1408,14 @@ function NovaWorkspace({
         if (window.matchMedia("(min-width: 768px)").matches) toggleDesktopSidebar(false)
         else setSidebarOpen(false)
       }}
+      threadActions={{
+        busy: threadActionBusy,
+        onRename: (id, title) => runThreadAction(() => renameThreadById(id, title)),
+        onRegenerateTitle: (id) => runThreadAction(() => regenerateThreadTitleById(id)),
+        onFork: (item) => runThreadAction(() => forkThreadById(item.id)),
+        onDelete: (id) => runThreadAction(() => deleteThreadById(id)),
+        onRefresh: (id) => refreshThreadById(id),
+      }}
     />
   )
 
@@ -1348,6 +1474,7 @@ function NovaWorkspace({
           localFiles={localFiles}
           onLocalFilesChange={setLocalFiles}
           localProject={gitWorkspace.workspace ? { id: localProject?.id ?? gitWorkspace.workspace.projectId, displayName: gitWorkspace.workspace.path.split(/[\\/]/).pop() ?? "Worktree", rootName: "Worktree", fileCount: gitWorkspace.paths.length, truncated: false, repositoryFullName: localProject?.repositoryFullName ?? null, status: "active", lastUsedAt: null, updatedAt: session.updatedAt, paths: gitWorkspace.paths } : session.githubSource && session.localProject ? { ...session.localProject, paths: gitWorkspace.paths, fileCount: gitWorkspace.paths.length } : localProject ?? session.localProject ?? null}
+          terminalWorkspaceId={gitWorkspace.workspace?.id ?? null}
           readWorkspaceFile={gitWorkspace.workspace ? path => gitClient.read(gitWorkspace.workspace!.id, path) : session.githubSource ? async path => (await readGithubSourceFile(session.id, path)).text : undefined}
           writeWorkspaceFile={gitWorkspace.workspace ? (path, content) => gitClient.write(gitWorkspace.workspace!.id, path, content) : session.githubSource ? undefined : async (path, content) => {
             const grant = await ensureLocalWorkspaceWritable()
@@ -1355,7 +1482,7 @@ function NovaWorkspace({
             const written = await writeLocalWorkspaceFile(path, content)
             if (!written.ok) throw new Error(written.error)
           }}
-          workspaceControls={!embedded ? <GitWorkspaceControls state={gitWorkspace} disabled={isPending || streaming} repositoryFullName={localProject?.repositoryFullName} localRootName={localProject?.rootName} onOpenWorkspace={id => navigate(`/s/${id}`)} workspaceLabels={Object.fromEntries(sessions.map(item => [item.id, item.objective]))} agentUsage={<AgentUsage userId={user.id} provider={provider} />}/> : undefined}
+          workspaceControls={!embedded ? <GitWorkspaceControls state={gitWorkspace} disabled={isPending || streaming} repositoryFullName={localProject?.repositoryFullName} localRootName={localProject?.rootName} onOpenWorkspace={id => navigate(`/s/${id}`)} workspaceLabels={Object.fromEntries(sessions.map(item => [item.id, sessionTitle(item)]))} agentUsage={<AgentUsage userId={user.id} provider={provider} />}/> : undefined}
           onLocalProjectChange={(workspace) => void handleLocalProjectChange(workspace)}
           onProjectChange={(selection) => void applyProjectSelection(selection)}
           onManageProjects={() => openSettingsSection("projects")}
@@ -1428,6 +1555,13 @@ function NovaWorkspace({
            } : undefined}
           chatOnly={isAgentChat}
           agentName={agentChatAgent?.name ?? "Agent"}
+          threadPreferences={threadPrefs}
+          onThreadPreferencesChange={updateThreadPrefs}
+          onRenameThread={(title) => runThreadAction(() => handleRenameThread(title))}
+          onRegenerateThreadTitle={() => runThreadAction(handleRegenerateThreadTitle)}
+          onForkThread={() => runThreadAction(handleForkThread)}
+          onDeleteThread={() => runThreadAction(handleDeleteThread)}
+          threadActionBusy={threadActionBusy}
         />
       ) : selectedId && (isPending || streaming) ? (
         <div className="flex h-full items-center justify-center text-[12px] text-[#5c5c5c]">
@@ -1476,7 +1610,7 @@ function NovaWorkspace({
                 onProjectChange={(selection) => void applyProjectSelection(selection)}
                 onManageProjects={() => openSettingsSection("projects")}
                 localProject={localProject}
-                workspaceControls={<GitWorkspaceControls state={gitWorkspace} disabled={isPending || streaming} repositoryFullName={localProject?.repositoryFullName} localRootName={localProject?.rootName} onOpenWorkspace={id => navigate(`/s/${id}`)} workspaceLabels={Object.fromEntries(sessions.map(item => [item.id, item.objective]))} agentUsage={<AgentUsage userId={user.id} provider={provider} />}/>}
+                workspaceControls={<GitWorkspaceControls state={gitWorkspace} disabled={isPending || streaming} repositoryFullName={localProject?.repositoryFullName} localRootName={localProject?.rootName} onOpenWorkspace={id => navigate(`/s/${id}`)} workspaceLabels={Object.fromEntries(sessions.map(item => [item.id, sessionTitle(item)]))} agentUsage={<AgentUsage userId={user.id} provider={provider} />}/>}
               />
               <button
                 type="button"
@@ -1582,7 +1716,8 @@ function NovaWorkspace({
 
           <div className="min-h-0 flex-1">
             {selectedId && view === "session" ? (
-              <SideThreadGroup key={selectedId} parentId={selectedId} title={session?.objective ?? "Thread"} onProjectLock={setProjectLocked} newThreadSignal={sideThreadSignal}
+              <SideThreadGroup key={selectedId} parentId={selectedId} title={session ? sessionTitle(session) : "Thread"} onProjectLock={setProjectLocked} newThreadSignal={sideThreadSignal}
+                focusSessionId={sideThreadFocus?.parentId === selectedId ? sideThreadFocus.sessionId : null} onFocusSession={clearSideThreadFocus} refreshSignal={sideThreadRefreshSignal}
                 renderSideThread={(id, onCreated) => <NovaApp initialSessions={initialSessions} user={user} embedded parentSessionId={selectedId} initialSessionId={id} onSideSessionCreated={onCreated} />}>
                 {content}
               </SideThreadGroup>

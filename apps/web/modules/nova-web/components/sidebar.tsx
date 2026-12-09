@@ -29,7 +29,7 @@ import { markThreadsRead } from "@/modules/nova-web/sidebar-state"
 import { useSidebarPreferences } from "@/modules/nova-web/use-sidebar-preferences"
 import type { NovaEffort } from "@/modules/nova-web/models"
 import { SidebarOptions } from "./sidebar-options"
-import { SidebarFolderDialog, SidebarThreads } from "./sidebar-threads"
+import { SidebarFolderDialog, SidebarThreads, type SidebarThreadActions } from "./sidebar-threads"
 import { AccountMenu } from "@/modules/nova-web/components/account-menu"
 import { IslandLinkButton } from "@/modules/nova-web/components/island-link"
 import { NovaChangelog } from "@/modules/nova-web/components/changelog"
@@ -37,6 +37,7 @@ import { NovaIcon } from "@/modules/nova-web/components/nova-icon"
 import { AgentSettingsCard } from "@/modules/nova-web/components/agent-settings-card"
 import type { NovaAgent } from "@/modules/nova-web/types"
 import {
+  sessionTitle,
   type AgentSessionSummary,
   type NovaUser,
   type WorkspaceView,
@@ -54,6 +55,7 @@ export function NovaSidebar({
   onNavigate,
   onNewSession,
   onClose,
+  threadActions,
 }: {
   user: NovaUser
   sessions: AgentSessionSummary[]
@@ -67,6 +69,7 @@ export function NovaSidebar({
   onNavigate: (href: string) => void
   onNewSession: () => void
   onClose?: () => void
+  threadActions: SidebarThreadActions
 }) {
   const [searchOpen, setSearchOpen] = useState(false)
 
@@ -250,6 +253,7 @@ export function NovaSidebar({
               onOpen={(id) => onNavigate(`/s/${id}`)}
               onRenameFolder={(id, name) => setFolderDialog({ id, name })}
               onClear={clearFilters}
+              threadActions={threadActions}
             />
           )}
         </div>
@@ -304,7 +308,7 @@ function AgentSidebar({ user, selectedId, selectedAgentId, onNavigate }: { user:
   const filtered = useMemo(() => {
     const value = query.trim().toLowerCase()
     const visible = agents.filter((agent) => !hiddenIds.includes(agent.id))
-    const matching = !value ? visible : visible.filter((agent) => `${agent.name} ${agent.description}`.toLowerCase().includes(value) || (chats[agent.id] ?? []).some((chat) => chat.objective.toLowerCase().includes(value)))
+    const matching = !value ? visible : visible.filter((agent) => `${agent.name} ${agent.description}`.toLowerCase().includes(value) || (chats[agent.id] ?? []).some((chat) => sessionTitle(chat).toLowerCase().includes(value)))
     return [...matching].sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)))
   }, [agents, chats, hiddenIds, pinnedIds, query])
 
@@ -357,7 +361,7 @@ function AgentSidebar({ user, selectedId, selectedAgentId, onNavigate }: { user:
           <div className="px-2 pb-2"><div className="flex h-8 items-center gap-2 rounded-lg bg-[#151517] px-2.5 text-[#e4e4e4] focus-within:text-[#f2f2f2]"><Search className="size-3.5 shrink-0" /><input aria-label="Search agents" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search agents" className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[#8f8f8f]" /><MoreHorizontal className="size-3.5 rotate-90 opacity-70" /></div></div>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             <button type="button" onClick={() => onNavigate("/agents/new")} className="mb-2 flex w-full items-center gap-3 rounded-lg bg-[#151517] px-3 py-2.5 text-left transition hover:bg-[#1e1e21]"><span className="flex size-8 items-center justify-center rounded-md border border-dashed border-[#888] text-[#f2f2f2]"><PlusIcon /></span><span className="min-w-0"><span className="block text-[13px] text-[#f2f2f2]">New agent</span><span className="mt-0.5 block truncate text-[12px] text-[#f2f2f2]">Describe it in the chat</span></span></button>
-            {loading ? <div className="px-2 py-6 text-xs text-[#e4e4e4]">Loading agents…</div> : filtered.length ? filtered.map((agent) => <div key={agent.id} className="mb-1"><button type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}`)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition", selectedId === agent.id || selectedAgentId === agent.id ? "bg-white/[0.08]" : "hover:bg-white/[0.05]")}><BotAvatar type={(agent.avatarType as BotAvatarType) || "clover"} color={agent.avatarColor || "#3b93ed"} size={29} paused interactive={false} /><span className="min-w-0"><span className="block truncate text-[13px] text-[#f2f2f2]">{agent.name}</span><span className="mt-0.5 block truncate text-[12px] text-[#e4e4e4]">@ {agent.status === "active" ? "On demand" : agent.status}</span></span></button>{(chats[agent.id] ?? []).slice(0, 4).map((chat) => <button key={chat.id} type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}/chats/${chat.id}`)} className={cn("ml-9 flex w-[calc(100%-2.25rem)] items-center rounded-md px-2 py-1.5 text-left text-[11px] transition", selectedId === chat.id ? "bg-white/[0.08] text-white" : "text-[#c0c0c0] hover:bg-white/[0.05] hover:text-[#f2f2f2]")}><MessageSquare className="mr-2 size-3 shrink-0" /><span className="truncate">{chat.objective}</span></button>)}</div>) : <div className="px-2 py-6 text-xs text-[#e4e4e4]">No agents found.</div>}
+            {loading ? <div className="px-2 py-6 text-xs text-[#e4e4e4]">Loading agents…</div> : filtered.length ? filtered.map((agent) => <div key={agent.id} className="mb-1"><button type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}`)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition", selectedId === agent.id || selectedAgentId === agent.id ? "bg-white/[0.08]" : "hover:bg-white/[0.05]")}><BotAvatar type={(agent.avatarType as BotAvatarType) || "clover"} color={agent.avatarColor || "#3b93ed"} size={29} paused interactive={false} /><span className="min-w-0"><span className="block truncate text-[13px] text-[#f2f2f2]">{agent.name}</span><span className="mt-0.5 block truncate text-[12px] text-[#e4e4e4]">@ {agent.status === "active" ? "On demand" : agent.status}</span></span></button>{(chats[agent.id] ?? []).slice(0, 4).map((chat) => <button key={chat.id} type="button" onContextMenu={(event) => openContextMenu(event, agent)} onClick={() => onNavigate(`/agents/${agent.id}/chats/${chat.id}`)} className={cn("ml-9 flex w-[calc(100%-2.25rem)] items-center rounded-md px-2 py-1.5 text-left text-[11px] transition", selectedId === chat.id ? "bg-white/[0.08] text-white" : "text-[#c0c0c0] hover:bg-white/[0.05] hover:text-[#f2f2f2]")}><MessageSquare className="mr-2 size-3 shrink-0" /><span className="truncate">{sessionTitle(chat)}</span></button>)}</div>) : <div className="px-2 py-6 text-xs text-[#e4e4e4]">No agents found.</div>}
           </div>
           <div className="hidden shrink-0 border-t border-white/[0.06] p-2 md:block">
             <AccountMenu user={user} onNavigate={onNavigate} />

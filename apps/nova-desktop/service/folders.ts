@@ -42,6 +42,11 @@ export class FolderGrants {
     return { id, name: basename(root), root }
   }
   paths() { return [...this.roots.values()] }
+  root(id: string) {
+    const root = this.roots.get(id)
+    if (!root) throw new Error("Unknown folder grant")
+    return root
+  }
   async clear() { this.roots.clear(); await this.persist() }
   private async resolve(id: string, path: string) {
     const root = this.roots.get(id)

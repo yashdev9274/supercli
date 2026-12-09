@@ -110,6 +110,10 @@ export function relativeTime(value: string) {
   return `${Math.floor(hours / 24)}d`
 }
 
+export function sessionTitle(session: { objective: string; title?: string | null }) {
+  return session.title?.trim() || session.objective
+}
+
 export function sessionUiStatus(session: Pick<AgentSessionSummary, "status" | "activeRunId">) {
   if (session.activeRunId) return "working"
   if (session.status === "active") return "idle"

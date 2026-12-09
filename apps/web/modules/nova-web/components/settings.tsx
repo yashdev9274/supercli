@@ -50,7 +50,7 @@ import {
   pickLocalWorkspaceFolder,
 } from "@/modules/nova-web/local-workspace"
 import type { SettingsSectionId } from "@/modules/nova-web/settings-sections"
-import type { NovaUser } from "@/modules/nova-web/types"
+import { sessionTitle, type NovaUser } from "@/modules/nova-web/types"
 
 export type { SettingsSectionId } from "@/modules/nova-web/settings-sections"
 export { normalizeSettingsSection, SETTINGS_SECTIONS } from "@/modules/nova-web/settings-sections"
@@ -938,7 +938,7 @@ function ActivitySection({
               className="flex w-full items-center gap-3 border-b border-white/[0.06] px-4 py-3.5 text-left last:border-b-0 hover:bg-white/[0.03]"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] text-[#f2f2f2]">{thread.objective}</p>
+                <p className="truncate text-[13px] text-[#f2f2f2]">{sessionTitle(thread)}</p>
                 <p className="mt-0.5 text-[12px] text-[#c0c0c0]">
                   {thread.status} · {thread.runCount} runs · {new Date(thread.updatedAt).toLocaleString()}
                 </p>

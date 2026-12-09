@@ -1,3 +1,4 @@
+import type { Server } from "bun"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { resolve, sep } from "node:path"
 import { discoverLocalAgents } from "../../supercode-cli/server/src/nova/local-agents"
@@ -33,6 +34,10 @@ export type GatewayDependencies = {
   folders: { mkdir?: (id: string, path: string) => Promise<void>; list: (id: string, path: string) => Promise<unknown>; read: (id: string, path: string) => Promise<Response>; write: (id: string, path: string, content: string) => Promise<void> }
   browserLogin: (state: string) => Promise<string>
   startLocalCodex?: (path: string) => Promise<unknown>
+  terminal?: (input: unknown) => Promise<unknown>
+  terminalBridge?: {
+    upgrade: (request: Request, server: Server<unknown>) => boolean
+  }
   grant: (path: string) => Promise<unknown>
 }
 
@@ -66,7 +71,7 @@ export function createGateway(deps: GatewayDependencies) {
     user = value.user
     return json({ user })
   }
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, server?: Server<unknown>): Promise<Response | undefined> => {
     const url = new URL(request.url)
     if (url.origin !== deps.origin || request.headers.get("host") !== new URL(deps.origin).host) return json({ error: "Invalid host" }, 403)
     if (url.pathname === "/bootstrap" && request.method === "GET" && equalSecret(url.searchParams.get("key") ?? "", deps.secret)) {
@@ -105,6 +110,15 @@ export function createGateway(deps: GatewayDependencies) {
       if (native && url.pathname === "/native/grant" && request.method === "POST") return json(await deps.grant((await request.json()).path))
       if (url.pathname.startsWith("/native/")) return json({ error: "Forbidden" }, 403)
       if (url.pathname === "/desktop/health") return json({ protocolVersion: DESKTOP_VERSION, status: "ready" })
+      if (url.pathname === "/desktop/terminal" && request.method === "POST") {
+        if (!deps.terminal) return json({ error: "Terminal unavailable" }, 503)
+        if (Number(request.headers.get("content-length") ?? 0) > 4096) return json({ error: "Too large" }, 413)
+        return json(await deps.terminal(await request.json()))
+      }
+      if (url.pathname === "/desktop/terminal/session" && request.method === "GET" && deps.terminalBridge && server) {
+        if (deps.terminalBridge.upgrade(request, server)) return undefined
+        return json({ error: "WebSocket upgrade failed" }, 400)
+      }
       if (url.pathname === "/desktop/computer/setup" && request.method === "GET" && deps.computerSetup) return json(await deps.computerSetup())
       if (url.pathname === "/desktop/local-agents" && request.method === "GET") return json({ agents: await discoverLocalAgents() })
       if (url.pathname === "/desktop/cursor-login" && deps.cursorLogin) {

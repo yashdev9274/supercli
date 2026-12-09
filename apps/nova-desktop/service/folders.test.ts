@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { mkdtemp, mkdir, writeFile, symlink, rm, readFile } from "node:fs/promises"
+import { mkdtemp, mkdir, writeFile, symlink, rm, readFile, realpath } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { FolderGrants } from "./folders"
@@ -50,6 +50,11 @@ test("picker grants survive service restarts and sign-out revokes them on disk",
   await expect(signedOut.read(grant.id, "hello.txt")).rejects.toThrow()
 })
 
+test("root resolves only granted folder ids", async () => {
+  const { grants, grant, project } = await setup()
+  expect(grants.root(grant.id)).toBe(await realpath(project))
+  expect(() => grants.root("unknown")).toThrow("Unknown folder grant")
+})
 test("restoring grants rejects a root replaced with a symlink", async () => {
   const { root, project } = await setup()
   const storage = join(root, "grants.json")

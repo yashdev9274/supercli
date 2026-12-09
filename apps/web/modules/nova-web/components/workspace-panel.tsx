@@ -49,6 +49,7 @@ import { sessionUiLabel } from "@/modules/nova-web/types"
 import { collectSubagents, type WorkspaceSubagent } from "@/modules/nova-web/subagents"
 import { SubagentDetail, SubagentOverview } from "./subagent-panel"
 import { AppearanceSection } from "./settings-appearance"
+import { TerminalPane } from "@/modules/nova-web/components/terminal-pane"
 
 type PanelTab =
   | { id: "overview"; kind: "overview"; title: string }
@@ -56,6 +57,7 @@ type PanelTab =
   | { id: "diffs"; kind: "diffs"; title: string }
   | { id: "setup"; kind: "setup"; title: string }
   | { id: "browser"; kind: "browser"; title: string }
+  | { id: "terminal"; kind: "terminal"; title: string }
   | { id: string; kind: "appearance"; title: string }
   | { id: string; kind: "file"; title: string; path: string }
   | { id: string; kind: "subagent"; title: string; runId: string; childId: string }
@@ -940,11 +942,12 @@ export function HomeWorkspacePanel({
     setActiveId((current) => (current === id ? tabs.find((tab) => tab.id !== id)?.id ?? "" : current))
   }
 
-  const menuItems: Array<{ id: "files" | "setup" | "browser" | "appearance"; label: string; icon: typeof FolderOpen; description: string }> = [
+  const menuItems: Array<{ id: "files" | "setup" | "browser" | "appearance" | "terminal"; label: string; icon: typeof Terminal; description: string }> = [
     { id: "files", label: "Files", icon: FolderOpen, description: "Browse the local project" },
     { id: "setup", label: "Setup", icon: Settings2, description: "Project and harness settings" },
     { id: "browser", label: "Browser", icon: Globe, description: "Shared browser preview" },
     { id: "appearance", label: "Appearance", icon: Palette, description: "Chat theme and background" },
+    { id: "terminal", label: "Terminal", icon: Terminal, description: "Open in your system terminal" },
   ]
 
   return (
@@ -978,6 +981,7 @@ export function HomeWorkspacePanel({
                   {tab.kind === "browser" ? <Globe className="size-3 shrink-0" /> : null}
                   {tab.kind === "setup" ? <Settings2 className="size-3 shrink-0" /> : null}
                   {tab.kind === "appearance" ? <Palette className="size-3 shrink-0" /> : null}
+                  {tab.kind === "terminal" ? <Terminal className="size-3 shrink-0" /> : null}
                   <span className="truncate">{tab.title}</span>
                 </button>
                 <button
@@ -1018,6 +1022,7 @@ export function HomeWorkspacePanel({
                         if (item.id === "files") ensureTab({ id: "files", kind: "files", title: "Files" })
                         else if (item.id === "setup") ensureTab({ id: "setup", kind: "setup", title: "Setup" })
                         else if (item.id === "appearance") ensureTab({ id: "appearance", kind: "appearance", title: "Appearance" })
+                        else if (item.id === "terminal") ensureTab({ id: "terminal", kind: "terminal", title: "Terminal" })
                         else ensureTab({ id: "browser", kind: "browser", title: "Browser" })
                       }}
                       className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.05]"
@@ -1084,6 +1089,9 @@ export function HomeWorkspacePanel({
             <AppearanceSection />
           </div>
         ) : null}
+        {activeTab?.kind === "terminal" ? (
+          <TerminalPane projectName={localProject?.displayName ?? localProject?.rootName ?? null} />
+        ) : null}
         {!activeTab ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
             <p className="mb-3 text-[12px] text-[#777780]">Open a panel</p>
@@ -1098,6 +1106,7 @@ export function HomeWorkspacePanel({
                       if (item.id === "files") ensureTab({ id: "files", kind: "files", title: "Files" })
                       else if (item.id === "setup") ensureTab({ id: "setup", kind: "setup", title: "Setup" })
                       else if (item.id === "appearance") ensureTab({ id: "appearance", kind: "appearance", title: "Appearance" })
+                      else if (item.id === "terminal") ensureTab({ id: "terminal", kind: "terminal", title: "Terminal" })
                       else ensureTab({ id: "browser", kind: "browser", title: "Browser" })
                     }}
                     className="flex items-center gap-2.5 rounded-lg border border-white/[0.08] px-3 py-2.5 text-left transition hover:bg-white/[0.05]"
@@ -1124,6 +1133,7 @@ export function WorkspacePanel({
   workingSteps,
   streaming,
   localProject,
+  terminalWorkspaceId,
   readWorkspaceFile,
   writeWorkspaceFile,
   localFiles = [],
@@ -1141,6 +1151,7 @@ export function WorkspacePanel({
   workingSteps: WorkingStep[]
   streaming: boolean
   localProject?: LocalProjectDto | null
+  terminalWorkspaceId?: string | null
   readWorkspaceFile?: (path: string) => Promise<string>
   writeWorkspaceFile?: (path: string, content: string) => Promise<void>
   localFiles?: LocalAttachment[]
@@ -1392,6 +1403,7 @@ export function WorkspacePanel({
     { id: "setup", label: "Setup", icon: Settings2, description: "Thread harness settings" },
     { id: "browser", label: "Browser", icon: Globe, description: "Preview surface" },
     { id: "appearance", label: "Appearance", icon: Palette, description: "Chat theme and background" },
+    { id: "terminal", label: "Terminal", icon: Terminal, description: "Open in your system terminal" },
   ]
 
   return (
@@ -1431,6 +1443,7 @@ export function WorkspacePanel({
                     </>
                   ) : null}
                   {tab.kind === "appearance" ? <Palette className="size-3 shrink-0" /> : null}
+                  {tab.kind === "terminal" ? <Terminal className="size-3 shrink-0" /> : null}
                   <span className="truncate">{tab.title}</span>
                 </button>
                 {tab.kind !== "overview" ? (
@@ -1476,6 +1489,7 @@ export function WorkspacePanel({
                         else if (item.id === "setup") ensureTab({ id: "setup", kind: "setup", title: "Setup" })
                         else if (item.id === "browser") ensureTab({ id: "browser", kind: "browser", title: "Browser" })
                         else if (item.id === "appearance") ensureTab({ id: "appearance", kind: "appearance", title: "Appearance" })
+                        else if (item.id === "terminal") ensureTab({ id: "terminal", kind: "terminal", title: "Terminal" })
                       }}
                       className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.05]"
                     >
@@ -1582,6 +1596,12 @@ export function WorkspacePanel({
           <div className="h-full overflow-y-auto p-4">
             <AppearanceSection />
           </div>
+        ) : null}
+        {activeTab.kind === "terminal" ? (
+          <TerminalPane
+            workspaceId={terminalWorkspaceId}
+            projectName={localProject?.displayName ?? localProject?.rootName ?? null}
+          />
         ) : null}
       </div>
     </aside>

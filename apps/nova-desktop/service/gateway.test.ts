@@ -20,7 +20,8 @@ function setup(overrides: Partial<GatewayDependencies> = {}) {
     }) as typeof fetch,
     ...overrides,
   }
-  const handler = createGateway(deps)
+  const gateway = createGateway(deps)
+  const handler = async (request: Request) => (await gateway(request))!
   const request = (path: string, options: RequestInit = {}) => handler(new Request(`${origin}${path}`, { ...options, headers: { Host: "127.0.0.1:47831", Cookie: `nova_desktop=${secret}`, ...options.headers } }))
   return { request, handler, calls }
 }
@@ -44,6 +45,21 @@ describe("desktop capability boundary", () => {
     expect((await handler(new Request(`${origin}/desktop/agent-turn`, { ...options, headers: { Host: "127.0.0.1:47831" } }))).status).toBe(401)
     expect(calls).toBe(0)
     expect((await request("/desktop/agent-turn", options)).headers.get("content-type")).toBe("application/x-ndjson")
+    expect(calls).toBe(1)
+  })
+  test("terminal launches are capability protected and reach the desktop service", async () => {
+    let calls = 0
+    const { request, handler } = setup({ terminal: async input => {
+      calls++
+      expect(input).toEqual({ workspaceId: "ws-1" })
+      return { ok: true, path: "/tmp/project", app: "Terminal" }
+    } })
+    const options = { method: "POST", body: JSON.stringify({ workspaceId: "ws-1" }) }
+    expect((await handler(new Request(`${origin}/desktop/terminal`, { ...options, headers: { Host: "127.0.0.1:47831" } }))).status).toBe(401)
+    expect(calls).toBe(0)
+    const response = await request("/desktop/terminal", options)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, path: "/tmp/project", app: "Terminal" })
     expect(calls).toBe(1)
   })
   test("local discovery returns JSON and unknown desktop endpoints never serve the SPA", async () => {

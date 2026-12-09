@@ -621,6 +621,17 @@ export function hasLocalWorkspaceHandle(): boolean {
   return Boolean(memoryHandle)
 }
 
+/** Native folder-grant id for the active local project, when running on desktop. */
+export function getLocalWorkspaceFolderId(): string | null {
+  if (managedWorkspace) return null
+  const serialized = novaClientPlatform()?.serializeFolderHandle?.(memoryHandle)
+  if (serialized && typeof serialized === "object" && "id" in serialized) {
+    const id = (serialized as { id?: unknown }).id
+    return typeof id === "string" ? id : null
+  }
+  return null
+}
+
 export async function hasLocalWorkspaceWriteAccess(): Promise<boolean> {
   if (!memoryHandle) return false
   try {

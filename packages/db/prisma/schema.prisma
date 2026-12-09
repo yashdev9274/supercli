@@ -668,6 +668,7 @@ model AgentSession {
   agentId               String?
   agent                 NovaAgent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
   objective             String                  @db.Text
+  title                 String?
   mode                  String                  @default("chat")
   status                String                  @default("active") // active | sleeping | completed | cancelled | failed
   policySnapshot        Json?
