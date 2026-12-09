@@ -219,6 +219,32 @@ export function getSession(sessionId: string) {
   return requestJson<{ session: SessionDetail }>(`/api/nova/sessions/${sessionId}`)
 }
 
+export function renameSession(sessionId: string, title: string) {
+  return requestJson<{ session: SessionDetail }>(`/api/nova/sessions/${sessionId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  })
+}
+
+export function deleteSession(sessionId: string) {
+  return requestJson<{ ok: boolean }>(`/api/nova/sessions/${sessionId}`, { method: "DELETE" })
+}
+
+export function regenerateSessionTitle(sessionId: string) {
+  return requestJson<{ title: string; session: SessionDetail }>(`/api/nova/sessions/${sessionId}/title`, { method: "POST" })
+}
+
+export function forkSession(source: { objective: string; mode?: string; parentSessionId?: string | null; localProjectId?: string | null; agentId?: string | null }) {
+  return createSession(source.objective.slice(0, 20_000), {
+    mode: source.mode === "plan" || source.mode === "chat" ? source.mode : "agent",
+    // Side threads inherit project/agent/GitHub source from the parent server-side.
+    parentSessionId: source.parentSessionId ?? undefined,
+    localProjectId: source.parentSessionId ? undefined : source.localProjectId ?? undefined,
+    agentId: source.parentSessionId ? undefined : source.agentId ?? undefined,
+  })
+}
+
 export function syncSession(sessionId: string, after: number, limit = 200) {
   return requestJson<SyncCursor>(
     `/api/nova/sessions/${sessionId}/sync?after=${Math.max(0, after)}&limit=${limit}`,

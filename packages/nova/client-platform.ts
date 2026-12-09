@@ -10,6 +10,8 @@ export type NovaClientPlatform = {
   restoreFolderHandle?: (record: unknown) => Promise<unknown>
   productOrigin?: string
   openExternal?: (url: string) => Promise<void>
+  openTerminal?: (input: { workspaceId?: string; folderId?: string }) => Promise<{ ok: boolean; path: string; app: string }>
+  embeddedTerminal?: boolean
   workspaceRequest: (path: string, input: unknown) => Promise<Response>
 }
 let platform: NovaClientPlatform | null = null

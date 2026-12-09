@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import type { AgentSessionSummary } from "./types"
+import { sessionTitle, type AgentSessionSummary } from "./types"
 
 export const sidebarPreferencesSchema = z.object({
   version: z.literal(1).default(1),
@@ -20,6 +20,10 @@ export const sidebarPreferencesSchema = z.object({
   groupOrder: z.array(z.string()).default([]),
   collapsed: z.array(z.string()).default([]),
   read: z.record(z.string(), z.number().int().nonnegative()).default({}),
+  pinned: z.array(z.string()).default([]),
+  muted: z.array(z.string()).default([]),
+  settled: z.array(z.string()).default([]),
+  archived: z.array(z.string()).default([]),
 })
 
 export type SidebarPreferences = z.infer<typeof sidebarPreferencesSchema>
@@ -38,7 +42,13 @@ export function hasSidebarFilters(preferences: SidebarPreferences): boolean {
 }
 
 export function isThreadUnread(session: AgentSessionSummary, preferences: SidebarPreferences): boolean {
+  if (preferences.muted.includes(session.id)) return false
   return session.latestSequence > (preferences.read[session.id] ?? 0)
+}
+
+export function toggleThreadFlag(preferences: SidebarPreferences, key: "pinned" | "muted" | "settled" | "archived", sessionId: string): SidebarPreferences {
+  const list = preferences[key]
+  return { ...preferences, [key]: list.includes(sessionId) ? list.filter((id) => id !== sessionId) : [...list, sessionId] }
 }
 
 export function markThreadsRead(preferences: SidebarPreferences, sessions: AgentSessionSummary[]): SidebarPreferences {
@@ -68,24 +78,33 @@ export function organizeSidebar(sessions: AgentSessionSummary[], query: string, 
   const { filters } = preferences
   const search = query.trim().toLowerCase()
   const filtered = sessions.filter((session) => {
-    return (!search || session.objective.toLowerCase().includes(search))
+    return (!search || sessionTitle(session).toLowerCase().includes(search))
       && (filters.project === "all" || (session.project?.id ?? "none") === filters.project)
       && (filters.creator === "all" || session.creator?.id === filters.creator)
       && (filters.participant === "all" || session.participants?.some((member) => member.id === filters.participant) || session.creator?.id === filters.participant)
       && (filters.origin === "all" || (session.origin ?? session.surfaces[0]?.provider) === filters.origin)
   })
+  const archived = filtered.filter((session) => preferences.archived.includes(session.id))
+  const visible = filtered.filter((session) => !preferences.archived.includes(session.id))
   const ranks = new Map(preferences.threadOrder.map((id, index) => [id, index]))
-  filtered.sort((a, b) => {
+  const pinned = new Set(preferences.pinned)
+  const settled = new Set(preferences.settled)
+  visible.sort((a, b) => {
+    const pinDelta = Number(pinned.has(b.id)) - Number(pinned.has(a.id))
+    if (pinDelta) return pinDelta
+    const settleDelta = Number(settled.has(a.id)) - Number(settled.has(b.id))
+    if (settleDelta) return settleDelta
     const rankA = ranks.get(a.id)
     const rankB = ranks.get(b.id)
     if (rankA !== undefined || rankB !== undefined) return (rankA ?? Infinity) - (rankB ?? Infinity)
     return Date.parse(b[preferences.sort] ?? b.updatedAt) - Date.parse(a[preferences.sort] ?? a.updatedAt) || a.id.localeCompare(b.id)
   })
+  archived.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.id.localeCompare(b.id))
   const groups = new Map<string, SidebarGroup>()
   for (const folder of preferences.folders) {
     groups.set(`folder:${folder.id}`, { id: `folder:${folder.id}`, name: folder.name, folder: true, sessions: [] })
   }
-  for (const session of filtered) {
+  for (const session of visible) {
     const folderId = preferences.assignments[session.id]
     const folder = folderId ? groups.get(`folder:${folderId}`) : undefined
     const id = folder?.id ?? (preferences.group === "project" ? `project:${session.project?.id ?? "none"}` : "all")
@@ -95,8 +114,10 @@ export function organizeSidebar(sessions: AgentSessionSummary[], query: string, 
   }
   const groupRanks = new Map(preferences.groupOrder.map((id, index) => [id, index]))
   const activity = (group: SidebarGroup) => Math.max(0, ...group.sessions.map((session) => Date.parse(session.updatedAt)))
-  return [...groups.values()].filter((group) => group.sessions.length > 0 || (!search && !hasSidebarFilters(preferences) && group.folder)).sort((a, b) => {
+  const ordered = [...groups.values()].filter((group) => group.sessions.length > 0 || (!search && !hasSidebarFilters(preferences) && group.folder)).sort((a, b) => {
     if (preferences.captionOrder === "activity") return activity(b) - activity(a) || a.name.localeCompare(b.name)
     return (groupRanks.get(a.id) ?? Infinity) - (groupRanks.get(b.id) ?? Infinity) || Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name)
   })
+  if (archived.length > 0) ordered.push({ id: "archived", name: "Archived", folder: false, sessions: archived })
+  return ordered
 }

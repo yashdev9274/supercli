@@ -10,7 +10,7 @@ import type { AgentSessionSummary } from "../types"
 import { SidebarMemberAvatar, SidebarOriginIcon, type SidebarMember } from "./sidebar-identity"
 
 export const sidebarMenuClass = "rounded-lg border-white/[0.12] bg-[#292929] p-1 text-[#f2f2f2] shadow-xl"
-export const sidebarMenuItemClass = "gap-2 rounded-md px-2 py-1.5 text-[13px] focus:bg-white/[0.07] focus:text-white data-[state=open]:bg-white/[0.07] data-[state=open]:text-white [&_svg]:size-3.5 [&_svg]:text-[#f2f2f2]"
+export const sidebarMenuItemClass = "gap-2 rounded-md px-2 py-1.5 text-[13px] focus:bg-white/[0.07] focus:text-white data-[state=open]:bg-white/[0.07] data-[state=open]:text-white [&_svg]:size-3.5 [&_svg]:text-[#f2f2f2] [&_[data-nova-icon]]:size-3.5"
 const separatorClass = "bg-white/[0.08]"
 
 function Choice({ selected, children, onSelect }: { selected: boolean; children: ReactNode; onSelect: () => void }) {

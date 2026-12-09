@@ -89,8 +89,12 @@ function animatedIcon(Icon: MovingIcon): NovaIcon {
     return createElement(
       "span",
       {
+        // moving-icons renders a bare <svg> inside .moving-icon whose size is
+        // driven by this wrapper, so it needs an explicit box — menus re-size
+        // it via [data-nova-icon] since [&_svg] cannot reach past the wrapper.
+        "data-nova-icon": "",
         className: cn(
-          "inline-flex shrink-0 items-center justify-center",
+          "inline-flex size-4 shrink-0 items-center justify-center",
           className,
         ),
         style:
@@ -161,10 +165,12 @@ export const Users = animatedIcon(_Users)
 export const X = animatedIcon(_X)
 
 export {
+  Archive,
   AlertTriangle,
   ArrowDownUp,
   AtSign,
   AudioLines,
+  BellOff,
   Bot,
   Brain,
   Bug,
@@ -204,6 +210,7 @@ export {
   Link2,
   List,
   Loader2,
+  Mail,
   Menu,
   Monitor,
   MoreHorizontal,
@@ -212,6 +219,7 @@ export {
   Pin,
   Plug,
   Receipt,
+  RefreshCcw,
   Save,
   Server,
   Settings2,
@@ -219,6 +227,7 @@ export {
   SlidersHorizontal,
   Slack,
   Square,
+  VolumeX,
   Wallet,
   Wrench,
   Zap,

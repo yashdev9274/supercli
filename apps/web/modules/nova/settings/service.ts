@@ -18,6 +18,7 @@ export type SettingsActivity = {
   recent: Array<{
     id: string
     objective: string
+    title: string | null
     status: string
     updatedAt: string
     runCount: number
@@ -142,6 +143,7 @@ export async function getSettingsActivity(userId: string, rangeDays = 30): Promi
       select: {
         id: true,
         objective: true,
+        title: true,
         status: true,
         updatedAt: true,
         _count: { select: { runs: true } },
@@ -188,6 +190,7 @@ export async function getSettingsActivity(userId: string, rangeDays = 30): Promi
     recent: recent.map((session) => ({
       id: session.id,
       objective: session.objective,
+      title: session.title,
       status: session.status,
       updatedAt: session.updatedAt.toISOString(),
       runCount: session._count.runs,

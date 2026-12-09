@@ -5,7 +5,7 @@ import { desktopComputerSetupSchema } from "@super/nova/computer-use"
 import { directory, serializeFolderHandle, restoreFolderHandle } from "./folder-handles"
 
 export function installDesktopPlatform() {
-  installNovaClientPlatform({ computerControl: true,
+  installNovaClientPlatform({ computerControl: true, embeddedTerminal: true,
     serializeFolderHandle,
     restoreFolderHandle,
     computerSetup: async () => {
@@ -24,7 +24,12 @@ export function installDesktopPlatform() {
     const value = await invoke<string | null>("capture_screen")
     if (!value) throw new DOMException("Screen capture cancelled", "NotAllowedError")
     return new File([Uint8Array.from(atob(value), char => char.charCodeAt(0))], "screen-capture.jpg", { type: "image/jpeg" })
-  }, productOrigin: "https://nova.supercodeai.tech", openExternal: url => invoke("open_external", { url }), workspaceRequest: (path, input) => fetch(`/desktop/workspace${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }) })
+  }, productOrigin: "https://nova.supercodeai.tech", openExternal: url => invoke("open_external", { url }), openTerminal: async input => {
+      const response = await fetch("/desktop/terminal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })
+      const payload = await response.json().catch(() => null) as { error?: string; ok?: boolean; path?: string; app?: string } | null
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Could not open the system terminal")
+      return { ok: true, path: payload.path ?? "", app: payload.app ?? "Terminal" }
+    }, workspaceRequest: (path, input) => fetch(`/desktop/workspace${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }) })
   Object.assign(window, { showDirectoryPicker: async () => {
     const folder = await invoke<{ id: string; name: string } | null>("choose_folder")
     if (!folder) throw new DOMException("Folder picker cancelled", "AbortError")

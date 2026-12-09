@@ -13,6 +13,8 @@ import { spawnCodex } from "../../supercode-cli/server/src/nova/codex-rpc"
 import { resolveCodexProfile } from "../../supercode-cli/server/src/nova/profile"
 import { LocalCodexRuntime } from "../../supercode-cli/server/src/nova/runtime"
 import { FolderGrants } from "./folders"
+import { createTerminalBridge } from "./pty"
+import { openSystemTerminal, terminalRequestSchema } from "./terminal"
 import { createLoginReturn } from "./login-return"
 import { createGateway, DESKTOP_VERSION } from "./gateway"
 import { createDesktopAgentTurns } from "./local-agents"
@@ -38,6 +40,13 @@ lines.once("line", async line => {
       await mkdir(workspace, { recursive: true, mode: 0o700 })
       return realpath(workspace)
     })
+    const resolveTerminalPath = async (input: unknown) => {
+      const target = terminalRequestSchema.parse(input)
+      return target.workspaceId
+        ? (await engine.get(target.workspaceId)).path
+        : folders.root(target.folderId!)
+    }
+    const terminalBridge = createTerminalBridge(resolveTerminalPath)
     // The original companion validates every operation's schema and Git permissions.
     const service = new Proxy({} as NovaWorkspaceGit, { get: (_, key: keyof NovaWorkspaceGit) => {
       const method = engine[key]
@@ -46,9 +55,18 @@ lines.once("line", async line => {
     let companion = startWorkspaceCompanion({ roots: [resolve(input.assets)], origins: [origin], port: 0, service })
     let companionOrigin = `http://127.0.0.1:${companion.server.port}`
     let pairing: { token: string; expiresAt: string } | null = null
-    const loginReturn = createLoginReturn((state, token) => handler(new Request(`${origin}/desktop/auth/callback?state=${encodeURIComponent(state)}&token=${encodeURIComponent(token)}`, { headers: { Host: new URL(origin).host } })))
+    const loginReturn = createLoginReturn(async (state, token) => {
+      const response = await handler(new Request(`${origin}/desktop/auth/callback?state=${encodeURIComponent(state)}&token=${encodeURIComponent(token)}`, { headers: { Host: new URL(origin).host } }))
+      return response ?? new Response("Not found", { status: 404 })
+    })
+    // NOVA_HOSTED_ORIGIN points API proxying at a local dev server (e.g.
+    // http://localhost:3003) so unreleased /api/nova routes resolve there.
+    let hostedOrigin: string | undefined
+    try {
+      hostedOrigin = process.env.NOVA_HOSTED_ORIGIN ? new URL(process.env.NOVA_HOSTED_ORIGIN).origin : undefined
+    } catch { /* Invalid override — fall back to the hosted origin. */ }
     const handler = createGateway({
-      secret: input.secret, assets: input.assets, origin,
+      secret: input.secret, assets: input.assets, origin, hostedOrigin,
       computerSetup: () => desktopComputer.setupStatus(),
       localAgentTurn: (value, signal) => localAgents.run(value, signal),
       cursorLogin,
@@ -81,6 +99,8 @@ lines.once("line", async line => {
         engine = new NovaWorkspaceGit({ roots: folders.paths() })
         return { id: grant.id, name: grant.name }
       },
+      terminal: async input => openSystemTerminal(await resolveTerminalPath(input)),
+      terminalBridge,
       workspace: async (path, body) => {
         if (pairing && Date.parse(pairing.expiresAt) <= Date.now()) {
           companion.stop()
@@ -96,14 +116,14 @@ lines.once("line", async line => {
         return fetch(`${companionOrigin}${path}`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json", Authorization: `Bearer ${pairing!.token}` }, body: JSON.stringify(body), redirect: "error" })
       },
     })
-    const server = Bun.serve({ hostname: "127.0.0.1", port: input.port, maxRequestBodySize: 12 * 1024 * 1024, idleTimeout: 0, fetch: handler })
+    const server = Bun.serve({ hostname: "127.0.0.1", port: input.port, maxRequestBodySize: 12 * 1024 * 1024, idleTimeout: 0, fetch: handler, websocket: terminalBridge.websocket })
     desktopComputer.start()
     process.stdout.write(JSON.stringify({ type: "ready", port: server.port, protocolVersion: DESKTOP_VERSION }) + "\n")
     let stopping = false
     const stop = () => {
       if (stopping) return
       stopping = true
-      cursorLogin.close(); localAgents.close(); loginReturn.close(); companion.stop(); server.stop(true)
+      cursorLogin.close(); localAgents.close(); loginReturn.close(); companion.stop(); terminalBridge.closeAll(); server.stop(true)
       void Promise.allSettled([desktopComputer.stop(), localCodex?.close()]).finally(() => { lines.close(); process.exit(0) })
     }
     process.once("SIGTERM", stop); process.once("SIGINT", stop); lines.once("close", stop)

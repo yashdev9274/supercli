@@ -1,13 +1,12 @@
 "use client"
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import {
-  ChevronDown,
-  MoreHorizontal,
-  PanelRight,
-} from "@/modules/nova-web/nova-icons"
+import { ChevronDown, PanelRight } from "@/modules/nova-web/nova-icons"
 
 import { cn } from "@/lib/utils"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { ThreadActionsMenu } from "@/modules/nova-web/components/thread-actions-menu"
+import type { SidebarPreferences } from "@/modules/nova-web/sidebar-state"
 import { EmptyState, EmptyStateGreeting, EmptyStateSuggestion, EmptyStateSuggestions } from "@/components/assistant-ui/elements/empty-state"
 import { Composer } from "@/modules/nova-web/components/composer"
 import {
@@ -26,6 +25,7 @@ import type {
   NovaEffort,
 } from "@/modules/nova-web/models"
 import {
+  sessionTitle,
   sessionUiLabel,
   sessionUiStatus,
   type ApprovalRequest,
@@ -64,6 +64,7 @@ export function ThreadView({
   localFiles,
   onLocalFilesChange,
   localProject,
+  terminalWorkspaceId,
   workspaceControls,
   readWorkspaceFile,
   writeWorkspaceFile,
@@ -103,6 +104,13 @@ export function ThreadView({
   onResumeInterrupted,
   chatOnly = false,
   agentName = "Nova",
+  threadPreferences,
+  onThreadPreferencesChange,
+  onRenameThread,
+  onRegenerateThreadTitle,
+  onForkThread,
+  onDeleteThread,
+  threadActionBusy = false,
 }: {
   session: SessionDetail
   projectLocked?: boolean
@@ -116,6 +124,7 @@ export function ThreadView({
   localFiles: LocalAttachment[]
   onLocalFilesChange: (files: LocalAttachment[]) => void
   localProject?: LocalProjectDto | null
+  terminalWorkspaceId?: string | null
   workspaceControls?: ReactNode
   readWorkspaceFile?: (path: string) => Promise<string>
   writeWorkspaceFile?: (path: string, content: string) => Promise<void>
@@ -154,6 +163,13 @@ export function ThreadView({
   decidingInteractionId?: string | null
   /** Offer to continue a provider session whose last run was interrupted. */
   onResumeInterrupted?: () => void
+  threadPreferences?: SidebarPreferences
+  onThreadPreferencesChange?: (update: (current: SidebarPreferences) => SidebarPreferences) => void
+  onRenameThread?: (title: string) => void | Promise<void>
+  onRegenerateThreadTitle?: () => void | Promise<void>
+  onForkThread?: () => void | Promise<void>
+  onDeleteThread?: () => void | Promise<void>
+  threadActionBusy?: boolean
 }) {
   const conversationSplit = useContext(ConversationSplitContext)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -205,8 +221,45 @@ export function ThreadView({
     setJump((current) => current?.sessionId === session.id && current.visible === visible ? current : { sessionId: session.id, visible })
   }
 
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameValue, setRenameValue] = useState("")
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const threadUnread = session.latestSequence > (threadPreferences?.read[session.id] ?? 0)
+
+  function assignThreadFolder(folderId: string | null) {
+    onThreadPreferencesChange?.((current) => {
+      const assignments = { ...current.assignments }
+      if (folderId) assignments[session.id] = folderId
+      else delete assignments[session.id]
+      return { ...current, assignments }
+    })
+  }
+
+  async function runThreadAction(action?: () => void | Promise<void>) {
+    if (!action) return
+    setActionError(null)
+    try {
+      await action()
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Thread action failed")
+    }
+  }
+
+  async function submitRename() {
+    const title = renameValue.trim()
+    if (!title || !onRenameThread) return
+    setActionError(null)
+    try {
+      await onRenameThread(title)
+      setRenameOpen(false)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Could not rename thread")
+    }
+  }
+
   return (
-    <div className="nova-ai dark flex h-full min-h-0 flex-col bg-[#0e0e10]">
+    <div className="nova-ai dark relative flex h-full min-h-0 flex-col bg-[#0e0e10]">
       {/* Capy-like thin header */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/[0.08] bg-[#0e0e10] px-5">
         <span
@@ -216,7 +269,7 @@ export function ThreadView({
           )}
         />
         <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#f2f2f2]">
-          {session.objective}
+          {sessionTitle(session)}
         </h1>
         <div className="hidden sm:block">
           {chatOnly ? <span className="text-[11px] text-[#f2f2f2]">{agentName}</span> : <ProjectPicker
@@ -259,15 +312,29 @@ export function ThreadView({
         >
           <PanelRight className="size-3.5" />
         </button>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="flex size-7 items-center justify-center rounded-md text-[#f2f2f2] transition hover:bg-white/[0.04] hover:text-[#f2f2f2]"
-          aria-label="More"
-        >
-          <MoreHorizontal className="size-3.5" />
-        </button>
+        <ThreadActionsMenu
+          sessionId={session.id}
+          latestSequence={session.latestSequence}
+          unread={threadUnread}
+          busy={threadActionBusy}
+          deleteDisabled={streaming}
+          preferences={threadPreferences}
+          onPreferencesChange={onThreadPreferencesChange}
+          onAssignFolder={assignThreadFolder}
+          onRename={onRenameThread ? () => { setRenameValue(sessionTitle(session)); setRenameOpen(true) } : undefined}
+          onRegenerateTitle={onRegenerateThreadTitle ? () => void runThreadAction(onRegenerateThreadTitle) : undefined}
+          onFork={onForkThread ? () => void runThreadAction(onForkThread) : undefined}
+          onDelete={onDeleteThread ? () => setDeleteOpen(true) : undefined}
+          onRefresh={onRefresh}
+        />
       </header>
+
+      {actionError ? (
+        <div className="absolute bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-amber-400/30 bg-[#1c1a12] px-3 py-2 text-[12px] text-amber-100 shadow-xl">
+          <span className="max-w-[420px]">{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="text-amber-200/60 transition hover:text-amber-100" aria-label="Dismiss">×</button>
+        </div>
+      ) : null}
 
       <WorkspaceLayout
         open={!chatOnly && detailsOpen && !conversationSplit}
@@ -279,6 +346,7 @@ export function ThreadView({
             workingSteps={workingSteps}
             streaming={streaming}
             localProject={localProject}
+            terminalWorkspaceId={terminalWorkspaceId}
             readWorkspaceFile={readWorkspaceFile}
             writeWorkspaceFile={writeWorkspaceFile}
             localFiles={localFiles}
@@ -472,6 +540,51 @@ export function ThreadView({
         </div>
       </div>
       </WorkspaceLayout>
+
+      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <DialogContent className="border-white/10 bg-[#202020] text-[#f2f2f2] sm:max-w-sm">
+          <DialogTitle className="text-base">Rename thread</DialogTitle>
+          <DialogDescription className="text-xs text-[#f2f2f2]">This changes the thread title only — the original task stays the same.</DialogDescription>
+          <form onSubmit={(event) => { event.preventDefault(); void submitRename() }}>
+            <label htmlFor="nova-thread-title" className="mb-2 block text-xs text-[#e4e4e4]">Title</label>
+            <input
+              id="nova-thread-title"
+              autoFocus
+              required
+              maxLength={200}
+              value={renameValue}
+              onChange={(event) => setRenameValue(event.target.value)}
+              className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-3 text-sm outline-none focus:border-white/30"
+            />
+            {actionError ? <p className="mt-2 text-xs text-amber-200/90">{actionError}</p> : null}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setRenameOpen(false)} className="rounded-md px-3 py-1.5 text-xs text-[#e4e4e4] hover:bg-white/[0.06]">Cancel</button>
+              <button type="submit" disabled={threadActionBusy || !renameValue.trim()} className="rounded-md bg-white/10 px-3 py-1.5 text-xs hover:bg-white/15 disabled:opacity-40">Save</button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent className="border-white/10 bg-[#202020] text-[#f2f2f2] sm:max-w-sm">
+          <DialogTitle className="text-base">Delete thread?</DialogTitle>
+          <DialogDescription className="text-xs text-[#f2f2f2]">
+            This permanently deletes “{sessionTitle(session)}” and its history. This cannot be undone.
+          </DialogDescription>
+          {actionError ? <p className="mt-2 text-xs text-amber-200/90">{actionError}</p> : null}
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" onClick={() => setDeleteOpen(false)} className="rounded-md px-3 py-1.5 text-xs text-[#e4e4e4] hover:bg-white/[0.06]">Cancel</button>
+            <button
+              type="button"
+              disabled={threadActionBusy}
+              onClick={() => void runThreadAction(async () => { await onDeleteThread?.(); setDeleteOpen(false) })}
+              className="rounded-md bg-red-400/90 px-3 py-1.5 text-xs font-medium text-[#1a0505] hover:bg-red-300 disabled:opacity-40"
+            >
+              Delete thread
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -157,13 +157,13 @@ export function NovaHelpMenu({ onNavigate, diagnostics }: { onNavigate: (href: s
       </Popover>
 
       <NovaReleaseHistoryDialog
-        key={historyOpen ? (focusVersion ?? "all") : "closed"}
+        key={`history-${historyOpen ? (focusVersion ?? "all") : "closed"}`}
         open={historyOpen}
         onOpenChange={setHistoryOpen}
         focusVersion={focusVersion}
       />
       <NovaFeedbackDialog
-        key={feedbackOpen ? "open" : "closed"}
+        key={`feedback-${feedbackOpen ? "open" : "closed"}`}
         open={feedbackOpen}
         onOpenChange={setFeedbackOpen}
         diagnostics={diagnostics}

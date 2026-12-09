@@ -8,6 +8,7 @@ import {
 } from "@super/nova"
 
 import { ensureUserOrganization } from "@/modules/integrations/lib/org"
+import { generateThreadTitle } from "@/modules/nova/sessions/title"
 import {
   localAttachmentsFromMetadata,
   toLocalAttachmentMeta,
@@ -45,6 +46,7 @@ function serializeSession(session: {
   agentId?: string | null
   id: string
   objective: string
+  title?: string | null
   mode: string
   status: string
   activeRunId: string | null
@@ -74,6 +76,7 @@ function serializeSession(session: {
     creator: session.initiatorMembership?.user ?? null,
     origin: session.automationRun ? "automation" : session.surfaces[0]?.provider as AgentSessionSummary["origin"],
     objective: session.objective,
+    title: session.title ?? null,
     mode: session.mode,
     status: session.status as AgentSessionSummary["status"],
     activeRunId: session.activeRunId,
@@ -599,4 +602,49 @@ export async function syncAgentSession(input: {
     nextSequence,
     hasMore: nextSequence < availableLatest,
   }
+}
+
+export async function renameAgentSession(userId: string, sessionId: string, title: string) {
+  const organizationId = await ensureUserOrganization(userId)
+  await membershipForUser(userId, organizationId)
+  const trimmed = title.trim().slice(0, 200)
+  if (!trimmed) throw new Error("Thread title is required")
+  const session = await prisma.agentSession.findFirst({
+    where: { id: sessionId, organizationId },
+    select: { id: true },
+  })
+  if (!session) return null
+  await prisma.agentSession.update({ where: { id: sessionId }, data: { title: trimmed } })
+  return getAgentSession(userId, sessionId)
+}
+
+export async function deleteAgentSession(userId: string, sessionId: string) {
+  const organizationId = await ensureUserOrganization(userId)
+  await membershipForUser(userId, organizationId)
+  const session = await prisma.agentSession.findFirst({
+    where: { id: sessionId, organizationId },
+    select: { id: true, activeRunId: true },
+  })
+  if (!session) return "missing" as const
+  if (session.activeRunId) return "running" as const
+  await prisma.agentSession.delete({ where: { id: sessionId } })
+  return "deleted" as const
+}
+
+export async function regenerateAgentSessionTitle(userId: string, sessionId: string) {
+  const organizationId = await ensureUserOrganization(userId)
+  await membershipForUser(userId, organizationId)
+  const session = await prisma.agentSession.findFirst({
+    where: { id: sessionId, organizationId },
+    select: { id: true, objective: true, title: true },
+  })
+  if (!session) return null
+  const firstUserMessage = await prisma.agentSessionMessage.findFirst({
+    where: { agentSessionId: sessionId, role: "user" },
+    orderBy: { sequence: "asc" },
+    select: { content: true },
+  })
+  const title = await generateThreadTitle(firstUserMessage?.content ?? session.title ?? session.objective)
+  await prisma.agentSession.update({ where: { id: sessionId }, data: { title } })
+  return { title, session: await getAgentSession(userId, sessionId) }
 }

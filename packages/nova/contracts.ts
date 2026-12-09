@@ -152,6 +152,7 @@ export const agentSessionSummarySchema = z.object({
   participants: z.array(z.object({ id: z.string(), name: z.string(), image: z.string().nullable().optional() })).optional(),
   origin: z.enum(["web", "desktop", "slack", "linear", "github", "automation"]).optional(),
   objective: z.string(),
+  title: z.string().nullable().optional(),
   mode: z.string(),
   status: agentSessionStatusSchema,
   activeRunId: z.string().nullable(),
