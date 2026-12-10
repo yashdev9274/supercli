@@ -2,6 +2,8 @@ import Supermemory from "supermemory"
 
 import prisma from "@super/db"
 
+import type { AgentMemoryHealth } from "./health"
+
 const namespaceFor = (userId: string, agentId: string) => `user:${userId}:agent:${agentId}`
 
 function client() {
@@ -129,3 +131,15 @@ export async function rememberAgentMemory(input: {
 }
 
 export { namespaceFor }
+
+/** Counts local indexing receipts; this does not assert remote service availability. */
+export async function agentMemoryHealth(userId: string, agentId: string): Promise<AgentMemoryHealth> {
+  await ownedAgent(userId, agentId)
+  const counts = await prisma.novaAgentMemoryLink.groupBy({
+    by: ["status"],
+    where: { ownerUserId: userId, agentId, status: { in: ["queued", "indexed", "failed"] } },
+    _count: { _all: true },
+  })
+  const count = (status: string) => counts.find((row) => row.status === status)?._count._all ?? 0
+  return { configured: Boolean(process.env.SUPERMEMORY_API_KEY?.trim()), storage: "hosted", queued: count("queued"), indexed: count("indexed"), failed: count("failed") }
+}

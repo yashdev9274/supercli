@@ -8,18 +8,25 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { createAgent, createSession, deleteAgent, deleteAgentMemory, getAgent, listAgents, listSessions, searchAgentMemory, updateAgent } from "@/modules/nova-web/api"
+import { agentReadiness, type AgentReadiness } from "../agent-readiness"
+import { AgentMemoryHealthCard } from "./agent-memory-health"
 import { useCodexCatalog } from "@/modules/nova-web/codex-catalog"
 import { codexModelEntries } from "@/modules/nova-web/model-settings"
 import { CLOUD_MODELS, modelChipLabel, NOVA_EFFORTS, CODEX_EFFORT_LABELS, type HarnessProvider, type NovaEffort, type NovaModelEntry } from "@/modules/nova-web/models"
 import { PROVIDER_INTEGRATION_BY_ID } from "@/modules/nova-web/provider-integrations"
 import { modelLogo, PROVIDER_LOGOS } from "@/modules/nova-web/model-logos"
 import { useProviderConnectionStates } from "@/modules/nova-web/components/provider-connections"
+import { usePaidFeatureGate } from "@/modules/nova-web/plan-gate"
 import { sessionTitle, type AgentSessionSummary, type NovaAgent } from "@/modules/nova-web/types"
 
 const button = "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-white/[0.08] bg-[#151517] px-3 text-xs text-neutral-300 transition-colors hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"
 const field = "w-full rounded-lg border border-white/[0.08] bg-[#151517] px-3.5 py-3 text-[13px] leading-[1.3] text-neutral-200 outline-none placeholder:text-neutral-500 focus:border-neutral-500"
 
 export function AgentsView({ path, onNavigate }: { path: string; onNavigate: (href: string) => void }) {
+  const connections = useProviderConnectionStates()
+  const codex = useCodexCatalog()
+  const { ensurePaid, planModal } = usePaidFeatureGate()
+  const readinessFor = (agent: NovaAgent) => agentReadiness(agent, connections, codex)
   const routeParts = path.replace("/nova-app-internal", "").split("/").filter(Boolean)
   const segment = routeParts[1] ?? null
   const creating = segment === "new"
@@ -42,6 +49,9 @@ export function AgentsView({ path, onNavigate }: { path: string; onNavigate: (hr
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
+    setError(null)
+    setSelectedAgent(null)
+    setChats([])
     void Promise.all([
       listAgents(),
       selectedAgentId ? getAgent(selectedAgentId) : Promise.resolve(null),
@@ -61,19 +71,27 @@ export function AgentsView({ path, onNavigate }: { path: string; onNavigate: (hr
   useEffect(() => {
     if (!selectedAgentId || !memoryRoute || !memoryQuery.trim()) {
       setMemoryMatches([])
+      setMemoryLoading(false)
       return
     }
     const controller = new AbortController()
     setMemoryLoading(true)
-    void searchAgentMemory(selectedAgentId, memoryQuery)
+    const timer = setTimeout(() => {
+    void searchAgentMemory(selectedAgentId, memoryQuery, controller.signal)
       .then((data) => { if (!controller.signal.aborted) setMemoryMatches(data.memories) })
       .catch((failure) => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not search memory") })
       .finally(() => { if (!controller.signal.aborted) setMemoryLoading(false) })
-    return () => controller.abort()
+    }, 250)
+    return () => { clearTimeout(timer); controller.abort() }
   }, [memoryQuery, memoryRoute, selectedAgentId])
+
+  async function startCreateAgent() {
+    if (await ensurePaid()) onNavigate("/agents/new")
+  }
 
   async function save() {
     if (!draft.name.trim() || (!draft.instructions.trim() && !draft.description.trim()) || busy) return
+    if (!(await ensurePaid())) return
     setBusy(true)
     setError(null)
     try {
@@ -82,7 +100,7 @@ export function AgentsView({ path, onNavigate }: { path: string; onNavigate: (hr
       setDraft({ name: "", description: "", instructions: "", provider: "supercode", model: CLOUD_MODELS[0]?.id ?? "", effort: "high", avatarType: "clover", avatarColor: "#3b93ed" })
       setAvatarType("clover")
       setAvatarColor("#3b93ed")
-      await openAgentChat(data.agent)
+      onNavigate(`/agents/${data.agent.id}`)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not create agent")
     } finally {
@@ -92,27 +110,6 @@ export function AgentsView({ path, onNavigate }: { path: string; onNavigate: (hr
 
   async function openAgentChat(agent: NovaAgent) {
     const data = await createSession(`Chat with ${agent.name}`, { agentId: agent.id, mode: "agent" })
-    const kickoff = [
-      "Start working now using your configured role and instructions.",
-      agent.description ? `Your role is: ${agent.description}` : "",
-      "Begin with the first useful response you can provide, and ask for input only when it is required to continue.",
-    ].filter(Boolean).join("\n\n")
-
-    // Let the chat page own the first turn. This keeps the live stream attached
-    // to the mounted chat instead of starting it from the agents page that is
-    // immediately unmounted by navigation.
-    try {
-      sessionStorage.setItem("nova:pending-turn", JSON.stringify({
-        sessionId: data.session.id,
-        content: kickoff,
-        model: agent.model,
-        provider: agent.provider,
-        effort: agent.effort,
-        mode: "agent",
-      }))
-    } catch {
-      // The chat can still be opened; the user can send a normal message.
-    }
     onNavigate(`/agents/${agent.id}/chats/${data.session.id}`)
   }
 
@@ -141,7 +138,7 @@ export function AgentsView({ path, onNavigate }: { path: string; onNavigate: (hr
         <button type="button" onClick={() => onNavigate("/agents")} className={cn("text-xs hover:text-white", creating || selectedAgentId ? "text-neutral-500" : "text-neutral-200")}>Agents</button>
         {creating ? <><span className="text-neutral-500">/</span><span className="text-xs">New agent</span></> : selectedAgent ? <><span className="text-neutral-500">/</span><span className="truncate text-xs">{selectedAgent.name}</span></> : null}
         <div className="ml-auto">
-          {creating ? <div className="flex items-center gap-2"><button type="button" className="text-xs text-neutral-400 hover:text-white" onClick={() => onNavigate("/agents")}>Cancel</button><button type="button" className={button} disabled={busy || !draft.name.trim() || (!draft.instructions.trim() && !draft.description.trim())} onClick={() => void save()}>{busy ? <Loader2 className="size-3 animate-spin" /> : null}Create agent</button></div> : <button type="button" aria-label="Create agent" className="rounded p-1 text-neutral-500 hover:text-white" onClick={() => onNavigate("/agents/new")}><Plus className="size-3.5" /></button>}
+          {creating ? <div className="flex items-center gap-2"><button type="button" className="text-xs text-neutral-400 hover:text-white" onClick={() => onNavigate("/agents")}>Cancel</button><button type="button" className={button} disabled={busy || !draft.name.trim() || (!draft.instructions.trim() && !draft.description.trim())} onClick={() => void save()}>{busy ? <Loader2 className="size-3 animate-spin" /> : null}Create agent</button></div> : <button type="button" aria-label="Create agent" className="rounded p-1 text-neutral-500 hover:text-white" onClick={() => void startCreateAgent()}><Plus className="size-3.5" /></button>}
         </div>
       </header>
 
@@ -172,29 +169,31 @@ export function AgentsView({ path, onNavigate }: { path: string; onNavigate: (hr
       ) : selectedAgent && memoryRoute ? (
         <AgentMemoryView agent={selectedAgent} query={memoryQuery} matches={memoryMatches} loading={memoryLoading} onQueryChange={setMemoryQuery} onBack={() => onNavigate(`/agents/${selectedAgent.id}`)} onDelete={async (id) => { await deleteAgentMemory(selectedAgent.id, id); setMemoryMatches((current) => current.filter((item) => item.id !== id)) }} />
       ) : selectedAgent ? (
-        <AgentDetail agent={selectedAgent} chats={chats} busy={busy} onNewChat={() => void openNewChat()} onOpenChat={(id) => onNavigate(`/agents/${selectedAgent.id}/chats/${id}`)} onOpenMemory={() => onNavigate(`/agents/${selectedAgent.id}/memory`)} onAgentChange={setSelectedAgent} onDeleted={() => onNavigate("/agents")} />
+        <AgentDetail key={selectedAgent.id} agent={selectedAgent} readiness={readinessFor(selectedAgent)} onRepair={() => onNavigate("/settings?section=models")} chats={chats} busy={busy} onNewChat={() => void openNewChat()} onOpenChat={(id) => onNavigate(`/agents/${selectedAgent.id}/chats/${id}`)} onOpenMemory={() => onNavigate(`/agents/${selectedAgent.id}/memory`)} onAgentChange={setSelectedAgent} onDeleted={() => onNavigate("/agents")} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 pt-10 sm:px-10 sm:pt-14">
           <div className="mx-auto max-w-[840px]">
-            <div className="flex items-center justify-between gap-3"><div><h1 className="text-[22px] font-medium tracking-[-0.025em]">Agents</h1><p className="mt-1 text-sm text-neutral-500">Private coding agents owned by your Nova account.</p></div><button type="button" className={button} onClick={() => onNavigate("/agents/new")}><Plus className="size-3.5" />New agent</button></div>
+            <div className="flex items-center justify-between gap-3"><div><h1 className="text-[22px] font-medium tracking-[-0.025em]">Agents</h1><p className="mt-1 text-sm text-neutral-500">Personal agents with their own instructions and task history.</p></div><button type="button" className={button} onClick={() => void startCreateAgent()}><Plus className="size-3.5" />New agent</button></div>
             <div className="mt-6 flex h-9 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#151517] px-3 text-neutral-500"><Search className="size-3.5" /><input aria-label="Search agents" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search agents" className="min-w-0 flex-1 bg-transparent text-xs text-neutral-200 outline-none placeholder:text-neutral-500" /></div>
-            {loading ? (selectedAgentId ? <AgentDetailSkeleton /> : <AgentsGridSkeleton />) : filtered.length ? <div className="mt-4 grid gap-2 sm:grid-cols-2">{filtered.map((agent) => <AgentCard key={agent.id} agent={agent} onOpen={() => onNavigate(`/agents/${agent.id}`)} />)}</div> : <div className="mt-4 rounded-xl border border-dashed border-white/[0.08] px-6 py-16 text-center"><Bot className="mx-auto size-6 text-neutral-500" /><p className="mt-3 text-sm text-neutral-300">{query ? "No agents match your search" : "Create your first agent"}</p><p className="mt-1 text-xs text-neutral-500">Each agent has its own instructions and task history.</p>{!query ? <button type="button" className={cn(button, "mt-5")} onClick={() => onNavigate("/agents/new")}><Plus className="size-3.5" />New agent</button> : null}</div>}
+            {loading ? (selectedAgentId ? <AgentDetailSkeleton /> : <AgentsGridSkeleton />) : filtered.length ? <div className="mt-4 grid gap-2 sm:grid-cols-2">{filtered.map((agent) => <AgentCard key={agent.id} agent={agent} readiness={readinessFor(agent)} onOpen={() => onNavigate(`/agents/${agent.id}`)} />)}</div> : <div className="mt-4 rounded-xl border border-dashed border-white/[0.08] px-6 py-16 text-center"><Bot className="mx-auto size-6 text-neutral-500" /><p className="mt-3 text-sm text-neutral-300">{query ? "No agents match your search" : "Create your first agent"}</p><p className="mt-1 text-xs text-neutral-500">Each agent has its own instructions and task history.</p>{!query ? <button type="button" className={cn(button, "mt-5")} onClick={() => void startCreateAgent()}><Plus className="size-3.5" />New agent</button> : null}</div>}
           </div>
         </div>
       )}
+      {planModal}
     </div>
   )
 }
 
-function AgentDetail({ agent, chats, busy, onNewChat, onOpenChat, onOpenMemory, onAgentChange, onDeleted }: { agent: NovaAgent; chats: AgentSessionSummary[]; busy: boolean; onNewChat: () => void; onOpenChat: (id: string) => void; onOpenMemory: () => void; onAgentChange: (agent: NovaAgent) => void; onDeleted: () => void }) {
+function AgentDetail({ agent, readiness, onRepair, chats, busy, onNewChat, onOpenChat, onOpenMemory, onAgentChange, onDeleted }: { agent: NovaAgent; readiness: AgentReadiness; onRepair: () => void; chats: AgentSessionSummary[]; busy: boolean; onNewChat: () => void; onOpenChat: (id: string) => void; onOpenMemory: () => void; onAgentChange: (agent: NovaAgent) => void; onDeleted: () => void }) {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [draft, setDraft] = useState({ name: agent.name, description: agent.description, instructions: agent.instructions })
+  const [draft, setDraft] = useState({ name: agent.name, description: agent.description, instructions: agent.instructions, provider: agent.provider, model: agent.model, effort: agent.effort as NovaEffort })
   const [showDelete, setShowDelete] = useState(false)
-  const saveAgent = async () => { setSaving(true); try { const result = await updateAgent(agent.id, draft); onAgentChange(result.agent); setEditing(false) } finally { setSaving(false) } }
-  const archiveAgent = async () => { setSaving(true); try { const result = await updateAgent(agent.id, { status: "archived" }); onAgentChange(result.agent) } finally { setSaving(false) } }
-  const removeAgent = async () => { setSaving(true); try { await deleteAgent(agent.id); onDeleted() } finally { setSaving(false) } }
-  return <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 pt-10 sm:px-10 sm:pt-14"><div className="mx-auto max-w-[840px]"><div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-neutral-300"><Bot className="size-5" /></span><div><h1 className="text-[22px] font-medium tracking-[-0.025em]">{agent.name}</h1><p className="mt-1 text-sm text-neutral-500">{agent.description || "Private Nova coding agent"}</p></div></div><div className="mt-4 flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || saving} onClick={onNewChat}>New chat</button><button type="button" className={button} onClick={() => setEditing((value) => !value)}>{editing ? "Cancel" : "Edit agent"}</button><button type="button" className={cn(button, "text-amber-300")} disabled={saving} onClick={() => void archiveAgent()}>Archive</button><button type="button" className={cn(button, "text-red-300")} disabled={saving} onClick={() => setShowDelete(true)}>Delete</button></div>{editing ? <div className="mt-5 space-y-3 rounded-xl border border-white/[0.08] bg-[#151517] p-4"><input aria-label="Edit agent name" className={field} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /><input aria-label="Edit agent description" className={field} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /><textarea aria-label="Edit agent instructions" className={cn(field, "min-h-32 resize-y")} value={draft.instructions} onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} /><button type="button" className={button} disabled={saving || !draft.name.trim() || !draft.instructions.trim()} onClick={() => void saveAgent()}>{saving ? <Loader2 className="size-3 animate-spin" /> : null}Save changes</button></div> : null}{showDelete ? <div className="mt-3 rounded-lg border border-red-400/20 bg-red-400/5 p-3 text-xs text-red-200">Delete this agent permanently? <button type="button" className="ml-2 underline" disabled={saving} onClick={() => void removeAgent()}>Delete permanently</button><button type="button" className="ml-2 underline" onClick={() => setShowDelete(false)}>Cancel</button></div> : null}<button type="button" onClick={onOpenMemory} className={cn(button, "mt-5")}>Manage memory</button><div className="mt-8 flex items-center justify-between"><h2 className="text-sm font-medium text-neutral-300">Agent chats</h2><span className="text-xs text-neutral-500">{chats.length}</span></div>{chats.length ? <div className="mt-3 space-y-2">{chats.map((chat) => <button key={chat.id} type="button" onClick={() => onOpenChat(chat.id)} className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#151517] px-3 py-3 text-left hover:border-white/20"><span className="min-w-0 truncate text-xs text-neutral-300">{sessionTitle(chat)}</span><span className="ml-3 shrink-0 text-[11px] text-neutral-500">{new Date(chat.updatedAt).toLocaleDateString()}</span></button>)}</div> : <div className="mt-3 rounded-xl border border-dashed border-white/[0.08] px-6 py-10 text-center"><p className="text-xs text-neutral-500">No chats yet. Open a new chat to get started.</p></div>}</div></div>
+  const [actionError, setActionError] = useState<string | null>(null)
+  const saveAgent = async () => { setSaving(true); try { const result = await updateAgent(agent.id, draft); onAgentChange(result.agent); setEditing(false); setActionError(null) } catch { setActionError("Could not save this agent. Please retry.") } finally { setSaving(false) } }
+  const archiveAgent = async () => { setSaving(true); try { const result = await updateAgent(agent.id, { status: "archived" }); onAgentChange(result.agent); setActionError(null) } catch { setActionError("Could not archive this agent. Please retry.") } finally { setSaving(false) } }
+  const removeAgent = async () => { setSaving(true); try { await deleteAgent(agent.id); onDeleted() } catch { setActionError("Could not delete this agent. Please retry.") } finally { setSaving(false) } }
+  return <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 pt-10 sm:px-10 sm:pt-14"><div className="mx-auto max-w-[840px]"><div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-neutral-300"><Bot className="size-5" /></span><div><h1 className="text-[22px] font-medium tracking-[-0.025em]">{agent.name}</h1><p className="mt-1 text-sm text-neutral-500">{agent.description || "Personal Nova agent"}</p></div></div><p role="status" className="mt-4 text-xs text-neutral-400">{readiness.label} · {readiness.detail}</p>{readiness.available === false ? <button type="button" className={cn(button, "mt-3")} onClick={onRepair}>Open Models settings</button> : null}<div className="mt-4 flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || saving || readiness.available === false} onClick={onNewChat}>New chat</button><button type="button" className={button} onClick={() => setEditing((value) => !value)}>{editing ? "Cancel" : "Edit agent"}</button><button type="button" className={cn(button, "text-amber-300")} disabled={saving} onClick={() => void archiveAgent()}>Archive</button><button type="button" className={cn(button, "text-red-300")} disabled={saving} onClick={() => setShowDelete(true)}>Delete</button></div>{actionError ? <p role="alert" className="mt-3 text-xs text-red-300">{actionError}</p> : null}{editing ? <div className="mt-5 space-y-3 rounded-xl border border-white/[0.08] bg-[#151517] p-4"><input aria-label="Edit agent name" className={field} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /><input aria-label="Edit agent description" className={field} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /><textarea aria-label="Edit agent instructions" className={cn(field, "min-h-32 resize-y")} value={draft.instructions} onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} /><AgentModelPicker provider={draft.provider as HarnessProvider} model={draft.model} effort={draft.effort} onEffortChange={(effort) => setDraft({ ...draft, effort })} onChange={(selection) => setDraft({ ...draft, provider: selection.provider, model: selection.model })} /><button type="button" className={button} disabled={saving || !draft.name.trim() || !draft.instructions.trim()} onClick={() => void saveAgent()}>{saving ? <Loader2 className="size-3 animate-spin" /> : null}Save changes</button></div> : null}{showDelete ? <div className="mt-3 rounded-lg border border-red-400/20 bg-red-400/5 p-3 text-xs text-red-200">Delete this agent permanently? <button type="button" className="ml-2 underline" disabled={saving} onClick={() => void removeAgent()}>Delete permanently</button><button type="button" className="ml-2 underline" onClick={() => setShowDelete(false)}>Cancel</button></div> : null}<button type="button" onClick={onOpenMemory} className={cn(button, "mt-5")}>Manage memory</button><div className="mt-8 flex items-center justify-between"><h2 className="text-sm font-medium text-neutral-300">Agent chats</h2><span className="text-xs text-neutral-500">{chats.length}</span></div>{chats.length ? <div className="mt-3 space-y-2">{chats.map((chat) => <button key={chat.id} type="button" onClick={() => onOpenChat(chat.id)} className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#151517] px-3 py-3 text-left hover:border-white/20"><span className="min-w-0 truncate text-xs text-neutral-300">{sessionTitle(chat)}</span><span className="ml-3 shrink-0 text-[11px] text-neutral-500">{new Date(chat.updatedAt).toLocaleDateString()}</span></button>)}</div> : <div className="mt-3 rounded-xl border border-dashed border-white/[0.08] px-6 py-10 text-center"><p className="text-xs text-neutral-500">No chats yet. Open a new chat to get started.</p></div>}</div></div>
 }
 function AgentsGridSkeleton() {
   return (
@@ -223,8 +222,8 @@ function AgentDetailSkeleton() {
   )
 }
 
-function AgentCard({ agent, onOpen }: { agent: NovaAgent; onOpen: () => void }) {
-  return <button type="button" onClick={onOpen} className="group rounded-xl border border-white/[0.08] bg-[#151517] p-4 text-left transition hover:border-white/20 hover:bg-white/[0.045] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"><div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.04]"><BotAvatar type={(agent.avatarType as BotAvatarType) || avatarForAgent(agent)} color={agent.avatarColor || colorForAgent(agent)} size={34} state="default" seed={agent.id.length / 10} interactive={false} /></span><div className="min-w-0 flex-1"><p className="truncate font-medium text-neutral-200 group-hover:text-white">{agent.name}</p><p className="mt-1 text-[11px] text-emerald-300">{agent.status === "active" ? "Ready" : agent.status}</p></div></div>{agent.description ? <p className="mt-4 line-clamp-2 text-xs leading-5 text-neutral-500">{agent.description}</p> : null}<p className="mt-3 truncate text-[11px] text-neutral-500">{modelChipLabel(agent.provider, agent.model)}</p></button>
+export function AgentCard({ agent, readiness, onOpen }: { agent: NovaAgent; readiness: AgentReadiness; onOpen: () => void }) {
+  return <button type="button" onClick={onOpen} className="group rounded-xl border border-white/[0.08] bg-[#151517] p-4 text-left transition hover:border-white/20 hover:bg-white/[0.045] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"><div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.04]"><BotAvatar type={(agent.avatarType as BotAvatarType) || avatarForAgent(agent)} color={agent.avatarColor || colorForAgent(agent)} size={34} state="default" seed={agent.id.length / 10} interactive={false} /></span><div className="min-w-0 flex-1"><p className="truncate font-medium text-neutral-200 group-hover:text-white">{agent.name}</p><p title={readiness.detail} className={cn("mt-1 text-[11px]", readiness.available === false ? "text-amber-300" : "text-neutral-400")}>{readiness.label}</p></div></div>{agent.description ? <p className="mt-4 line-clamp-2 text-xs leading-5 text-neutral-500">{agent.description}</p> : null}<p className="mt-3 truncate text-[11px] text-neutral-500">{modelChipLabel(agent.provider, agent.model)}</p></button>
 }
 
 
@@ -310,5 +309,6 @@ function AgentMemoryView({ agent, query, matches, loading, onQueryChange, onBack
   onDelete: (id: string) => Promise<void>
 }) {
   const [deleting, setDeleting] = useState<string | null>(null)
-  return <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 pt-10 sm:px-10 sm:pt-14"><div className="mx-auto max-w-[840px]"><div className="flex items-center gap-3"><button type="button" className="text-xs text-neutral-500 hover:text-white" onClick={onBack}>← {agent.name}</button><span className="text-neutral-700">/</span><span className="text-xs text-neutral-300">Memory</span></div><div className="mt-7 flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-neutral-300"><Brain className="size-5" /></span><div><h1 className="text-[22px] font-medium tracking-[-0.025em]">Agent memory</h1><p className="mt-1 text-sm text-neutral-500">Search and remove durable context stored for {agent.name}.</p></div></div><div className="mt-7 flex h-10 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#151517] px-3 text-neutral-500"><Search className="size-3.5" /><input aria-label="Search agent memory" autoFocus value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Search remembered context" className="min-w-0 flex-1 bg-transparent text-xs text-neutral-200 outline-none placeholder:text-neutral-500" /></div>{!query.trim() ? <div className="mt-4 rounded-xl border border-dashed border-white/[0.08] px-6 py-14 text-center text-xs text-neutral-500">Enter a search to inspect this agent memory.</div> : loading ? <div className="mt-4 space-y-2" aria-busy="true" aria-label="Searching memory">{[0, 1, 2].map((item) => <div key={item} className="rounded-xl border border-white/[0.08] bg-[#151517] p-4"><Skeleton className="h-3 w-full" /><Skeleton className="mt-2 h-3 w-4/5" /><Skeleton className="mt-3 h-2.5 w-32" /></div>)}</div> : matches.length ? <div className="mt-4 space-y-2">{matches.map((match) => <div key={match.id} className="rounded-xl border border-white/[0.08] bg-[#151517] p-4"><div className="flex items-start gap-3"><p className="min-w-0 flex-1 whitespace-pre-wrap text-xs leading-5 text-neutral-300">{match.content}</p><button type="button" aria-label="Delete memory" className="shrink-0 rounded p-1 text-neutral-500 hover:text-red-300 disabled:opacity-40" disabled={deleting === match.id} onClick={() => { setDeleting(match.id); void onDelete(match.id).finally(() => setDeleting(null)) }}><Trash2 className="size-3.5" /></button></div><div className="mt-3 text-[10px] uppercase tracking-[0.12em] text-neutral-500">{typeof match.metadata.memoryType === "string" ? match.metadata.memoryType : "memory"} · relevance {Math.round(match.similarity * 100)}%</div></div>)}</div> : <div className="mt-4 rounded-xl border border-dashed border-white/[0.08] px-6 py-14 text-center text-xs text-neutral-500">No matching memories.</div>}</div></div>
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  return <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 pt-10 sm:px-10 sm:pt-14"><div className="mx-auto max-w-[840px]"><div className="flex items-center gap-3"><button type="button" className="text-xs text-neutral-500 hover:text-white" onClick={onBack}>← {agent.name}</button><span className="text-neutral-700">/</span><span className="text-xs text-neutral-300">Memory</span></div><div className="mt-7 flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-neutral-300"><Brain className="size-5" /></span><div><h1 className="text-[22px] font-medium tracking-[-0.025em]">Agent memory</h1><p className="mt-1 text-sm text-neutral-500">Search and remove durable context stored for {agent.name}.</p></div></div><AgentMemoryHealthCard agentId={agent.id} />{deleteError ? <p role="alert" className="mt-3 text-xs text-red-300">{deleteError}</p> : null}<div className="mt-7 flex h-10 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#151517] px-3 text-neutral-500"><Search className="size-3.5" /><input aria-label="Search agent memory" autoFocus value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Search remembered context" className="min-w-0 flex-1 bg-transparent text-xs text-neutral-200 outline-none placeholder:text-neutral-500" /></div>{!query.trim() ? <div className="mt-4 rounded-xl border border-dashed border-white/[0.08] px-6 py-14 text-center text-xs text-neutral-500">Enter a search to inspect this agent memory.</div> : loading ? <div className="mt-4 space-y-2" aria-busy="true" aria-label="Searching memory">{[0, 1, 2].map((item) => <div key={item} className="rounded-xl border border-white/[0.08] bg-[#151517] p-4"><Skeleton className="h-3 w-full" /><Skeleton className="mt-2 h-3 w-4/5" /><Skeleton className="mt-3 h-2.5 w-32" /></div>)}</div> : matches.length ? <div className="mt-4 space-y-2">{matches.map((match) => <div key={match.id} className="rounded-xl border border-white/[0.08] bg-[#151517] p-4"><div className="flex items-start gap-3"><p className="min-w-0 flex-1 whitespace-pre-wrap text-xs leading-5 text-neutral-300">{match.content}</p><button type="button" aria-label="Delete memory" className="shrink-0 rounded p-1 text-neutral-500 hover:text-red-300 disabled:opacity-40" disabled={deleting === match.id} onClick={() => { setDeleting(match.id); setDeleteError(null); void onDelete(match.id).catch(() => setDeleteError("Could not delete this memory. Retry when the memory service is available.")).finally(() => setDeleting(null)) }}><Trash2 className="size-3.5" /></button></div><div className="mt-3 text-[10px] uppercase tracking-[0.12em] text-neutral-500">{typeof match.metadata.memoryType === "string" ? match.metadata.memoryType : "memory"} · relevance {Math.round(match.similarity * 100)}%</div></div>)}</div> : <div className="mt-4 rounded-xl border border-dashed border-white/[0.08] px-6 py-14 text-center text-xs text-neutral-500">No matching memories.</div>}</div></div>
 }

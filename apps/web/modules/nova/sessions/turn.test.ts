@@ -41,7 +41,7 @@ const toolInvocation = {
 }
 const prisma = {
   agentSession: {
-    findUniqueOrThrow: async () => ({ objective: "Read Linear workspace", nextSequence: sequence }),
+    findUniqueOrThrow: async () => ({ objective: "Read Linear workspace", nextSequence: sequence, agent: { name: "Evidence Reviewer", description: "Reviews research", instructions: "Cite evidence. Keep reports short." } }),
     findFirst: async () => ({ localWorkspaceBinding: null, activeRunId: null, parentSessionId: null, policySnapshot: null }),
     update: async () => ({ nextSequence: ++sequence }),
     updateMany: async () => ({ count: 1 }),
@@ -90,6 +90,8 @@ const server = Bun.serve({
     }
     if (path === "/api/ai/chat") {
       rounds++
+      expect(body.messages[0].content).toContain("Evidence Reviewer")
+      expect(body.messages[0].content).toContain("Cite evidence. Keep reports short.")
       expect(body.tools.some((tool: { function: { name: string } }) => tool.function.name === "LINEAR_GET_WORKSPACE")).toBe(true)
       if (rounds === 1) {
         return new Response(JSON.stringify({ type: "tool-call", toolName: "LINEAR_GET_WORKSPACE", toolCallId: "call_1", args: {} }) + "\n" + JSON.stringify({ type: "finish", reason: "tool_calls" }) + "\n")

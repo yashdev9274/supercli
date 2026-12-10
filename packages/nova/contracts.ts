@@ -52,10 +52,18 @@ export const userDelegatedConnectionSchema = z.object({
   expiresAt: z.string().datetime().nullable(),
 })
 
+export const connectorComposioAccountSchema = z.object({
+  configured: z.boolean(),
+  connected: z.boolean(),
+  connectedAccountId: z.string().nullable(),
+  accountName: z.string().nullable(),
+})
+
 export const connectorStatusSchema = z.object({
   provider: novaProviderSchema.exclude(["desktop", "web"]),
   botInstallation: botInstallationSchema.nullable(),
   delegatedConnection: userDelegatedConnectionSchema.nullable(),
+  composio: connectorComposioAccountSchema.nullable(),
   ready: z.boolean(),
   statusMessage: z.string().nullable(),
   authorizeUrl: z.string().url().nullable(),
@@ -415,6 +423,7 @@ export const desktopExecutionLeaseSchema = z.object({
 })
 
 export type NovaProvider = z.infer<typeof novaProviderSchema>
+export type ConnectorComposioAccount = z.infer<typeof connectorComposioAccountSchema>
 export type ConnectorStatus = z.infer<typeof connectorStatusSchema>
 export type AgentRunStatus = z.infer<typeof agentRunStatusSchema>
 export type ExecutionTarget = z.infer<typeof executionTargetSchema>

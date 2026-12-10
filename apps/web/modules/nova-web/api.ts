@@ -61,8 +61,8 @@ export type AgentMemoryMatch = {
   similarity: number
 }
 
-export function searchAgentMemory(agentId: string, query: string) {
-  return requestJson<{ memories: AgentMemoryMatch[] }>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory?q=${encodeURIComponent(query)}`)
+export function searchAgentMemory(agentId: string, query: string, signal?: AbortSignal) {
+  return requestJson<{ memories: AgentMemoryMatch[] }>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory?q=${encodeURIComponent(query)}`, { signal, cache: "no-store" })
 }
 
 export function deleteAgentMemory(agentId: string, memoryId: string) {
@@ -393,4 +393,8 @@ export async function* streamTurn(
 
   const tail = buffer.trim()
   if (tail) yield JSON.parse(tail) as TurnEvent
+}
+
+export function getAgentMemoryHealth(agentId: string, signal?: AbortSignal) {
+  return requestJson<{ health: import("../nova/agent-memory/health").AgentMemoryHealth }>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory/status`, { cache: "no-store", signal })
 }
