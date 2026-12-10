@@ -41,6 +41,7 @@ The AI has access to file reading, searching, web fetching, and code execution t
 | `OPENROUTER_API_KEY` | OpenRouter API key | — |
 | `MINIMAX_API_KEY` | MiniMax API key | — |
 | `NVIDIA_API_KEY` | NVIDIA NIM API key | — |
+| `NODECODE_API_KEY` | Nodecode API key ([docs](https://nodecode.ai/docs/cyber)) | - |
 
 ### Neon AI Gateway
 

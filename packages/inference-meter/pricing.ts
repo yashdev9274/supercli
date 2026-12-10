@@ -86,6 +86,7 @@ export function getProviderDisplayNameFromRaw(raw: string): string {
     minimax: "MiniMax",
     mergedev: "Merge Dev",
     orcarouter: "OrcaRouter",
+    nodecode: "Nodecode",
   }
   return map[raw] ?? raw
 }
@@ -98,6 +99,7 @@ export const PROVIDER_COLORS: Record<string, string> = {
   minimax: "#06b6d4",
   mergedev: "#f59e0b",
   orcarouter: "#2563eb",
+  nodecode: "#10b981",
   other: "#6b7280",
 }
 

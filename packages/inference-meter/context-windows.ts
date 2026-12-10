@@ -28,6 +28,7 @@ const CONTEXT_WINDOWS: Record<string, number> = {
   "deepseek/deepseek-reasoner": 128_000,
   "grok/grok-4-fast-reasoning": 131_072,
   "orcarouter/auto": 128_000,
+  "nodecode-cyber-v1": 1_048_576,
 }
 
 const FALLBACK_CONTEXT_WINDOW = 128_000

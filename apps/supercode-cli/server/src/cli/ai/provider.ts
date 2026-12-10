@@ -6,11 +6,13 @@ import { NvidiaService } from "./nvidia-service.ts"
 import { ConcentrateService } from "./concentrate-service.ts"
 import { MergeDevService } from "./mergedev-service.ts"
 import { OrcaRouterService } from "./orcarouter-service.ts"
+import { NodecodeService } from "./nodecode-service.ts"
 import { NeonService } from "./neon-service.ts"
+import { DEFAULT_NODECODE_MODEL, NODECODE_DOCS_URL, getNodecodeApiKey } from "../../config/nodecode.config.ts"
 import { ServerProxyService } from "./server-proxy-service.ts"
 
 
-export type ModelProvider = "supercode" | "google" | "minimax" | "openrouter" | "nvidia" | "concentrateai" | "mergedev" | "orcarouter" | "neon"
+export type ModelProvider = "supercode" | "google" | "minimax" | "openrouter" | "nvidia" | "concentrateai" | "mergedev" | "orcarouter" | "nodecode" | "neon"
 
 export type ConnectionType = "direct" | "proxy"
 
@@ -47,6 +49,7 @@ export const providerMeta: Record<ModelProvider, { env: string; label: string; d
   concentrateai: { env: "CONCENTRATE_BYOK_PROD_KEY / CONCENTRATE_BYOK_DEV_KEY", label: "ConcentrateAI", defaultModel: "deepseek-v4-flash", link: "https://concentrate.ai" },
   mergedev: { env: "MERGE_DEV_BYOK_PROD_KEY / MERGE_DEV_BYOK_DEV_KEY", label: "Merge Dev Gateway", defaultModel: "anthropic/claude-opus-4-8", link: "https://app.merge.dev" },
   orcarouter: { env: "ORCAROUTER_BYOK_PROD_KEY / ORCAROUTER_BYOK_DEV_KEY", label: "OrcaRouter", defaultModel: "openai/gpt-4o-mini", link: "https://orcarouter.ai" },
+  nodecode: { env: "NODECODE_API_KEY", label: "Nodecode", defaultModel: DEFAULT_NODECODE_MODEL, link: NODECODE_DOCS_URL },
 }
 
 const providerConfigs: Record<ModelProvider, () => string> = {
@@ -59,6 +62,7 @@ const providerConfigs: Record<ModelProvider, () => string> = {
   concentrateai: () => process.env.CONCENTRATE_BYOK_PROD_KEY || process.env.CONCENTRATE_BYOK_DEV_KEY || "",
   mergedev: () => process.env.MERGE_DEV_BYOK_PROD_KEY || process.env.MERGE_DEV_BYOK_DEV_KEY || "",
   orcarouter: () => process.env.ORCAROUTER_BYOK_PROD_KEY || process.env.ORCAROUTER_BYOK_DEV_KEY || "",
+  nodecode: () => getNodecodeApiKey(),
 }
 
 export function createProvider(provider: ModelProvider, model?: string): AIProvider {
@@ -192,6 +196,17 @@ export function createProvider(provider: ModelProvider, model?: string): AIProvi
         model: svc.model,
         sendMessage: (messages, onChunk, tools, onToolCall, signal, onReasoning, onToolResult, onStepFinish) =>
           svc.sendMessage(messages, onChunk, tools, onToolCall, signal, onReasoning, onToolResult, onStepFinish),
+      }
+    }
+    case "nodecode": {
+      const svc = new NodecodeService(model)
+      return {
+        name: "nodecode",
+        modelName: svc.modelName,
+        connectionType: "direct",
+        model: svc.model,
+        sendMessage: svc.sendMessage,
+        generateObject: (schema, prompt) => svc.generateObject(schema, prompt),
       }
     }
     default: {
