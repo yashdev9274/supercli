@@ -15,6 +15,7 @@ Currently supported providers:
 - NVIDIA NIM
 - OpenAI
 - Anthropic
+- Nodecode
 
 ## Provider Configuration
 
@@ -148,6 +149,19 @@ OPENAI_API_KEY=your-key
 # Anthropic
 ANTHROPIC_API_KEY=your-key
 ```
+
+## Nodecode
+
+Nodecode provides OpenAI-compatible inference for Cyber v1 with a 1M-token context window and zero data retention (BYOK direct mode).
+
+| Model | Description |
+|-------|-------------|
+| nodecode-cyber-v1 | 1M context reasoning, coding, and security model |
+
+**Setup:**
+1. Create an API key (`sk-nc-...`) via [nodecode.ai/docs/cyber](https://nodecode.ai/docs/cyber)
+2. Run `/connect` and select **Nodecode**, or export `NODECODE_API_KEY` in your shell
+3. Select `nodecode-cyber-v1` via `/model`
 
 ## Switching Providers Mid-Session
 

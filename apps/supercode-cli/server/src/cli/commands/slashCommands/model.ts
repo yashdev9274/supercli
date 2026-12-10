@@ -53,6 +53,7 @@ const SECTION_MINIMAX = "__section_minimax__"
 const SECTION_NVIDIA = "__section_nvidia__"
 const SECTION_OPENROUTER = "__section_openrouter__"
 const SECTION_ORCAROUTER = "__section_orcarouter__"
+const SECTION_NODECODE = "__section_nodecode__"
 const SECTION_NEON = "__section_neon__"
 
 export const ALL_SECTIONS = new Set([
@@ -60,7 +61,7 @@ export const ALL_SECTIONS = new Set([
   SECTION_CONCENTRATEAI, SECTION_MERGEDEV,
   SECTION_GOOGLE, SECTION_MINIMAX,
   SECTION_NVIDIA, SECTION_OPENROUTER,
-  SECTION_ORCAROUTER, SECTION_NEON,
+  SECTION_ORCAROUTER, SECTION_NODECODE, SECTION_NEON,
 ])
 
 const SECTION_LABELS: Record<string, string> = {
@@ -73,6 +74,7 @@ const SECTION_LABELS: Record<string, string> = {
   [SECTION_NVIDIA]: "NVIDIA NIM",
   [SECTION_OPENROUTER]: "OpenRouter",
   [SECTION_ORCAROUTER]: "OrcaRouter",
+  [SECTION_NODECODE]: "Nodecode",
   [SECTION_NEON]: "Neon AI Gateway",
 }
 
@@ -248,6 +250,9 @@ export const BYOK_MODELS: ModelEntry[] = [
   { value: "kimi/kimi-k2.6", label: "Kimi K2.6", provider: "orcarouter", cost: "", desc: "Long context" },
   { value: "minimax/minimax-m3", label: "MiniMax M3", provider: "orcarouter", cost: "", desc: "Fast & smart" },
   { value: "orcarouter/auto", label: "OrcaRouter Auto", provider: "orcarouter", cost: "", desc: "Auto-pick cheapest" },
+  // Nodecode (BYOK)
+  { value: SECTION_NODECODE, label: "Nodecode", provider: "nodecode", cost: "", desc: "" },
+  { value: "nodecode-cyber-v1", label: "Nodecode Cyber v1", provider: "nodecode", cost: "", desc: "1M context, security & coding, ZDR" },
 ]
 
 // Set of premium cloud models that require Pro or higher tier (frontier models)
@@ -757,6 +762,6 @@ export function formatModelChange(p: ModelProvider, m?: string): string {
     p === "concentrateai" ? "ConcentrateAI" :
     p === "google" ? "Gemini" :
     p === "nvidia" ? "NVIDIA" : p === "minimax" ? "MiniMax" :
-    p === "mergedev" ? "Merge Dev" : p === "orcarouter" ? "OrcaRouter" : "OpenRouter"
+    p === "mergedev" ? "Merge Dev" : p === "orcarouter" ? "OrcaRouter" : p === "nodecode" ? "Nodecode" : "OpenRouter"
   return `${label}${m ? ` · ${m}` : ""}`
 }
