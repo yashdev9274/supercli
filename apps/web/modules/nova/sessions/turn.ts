@@ -1,3 +1,4 @@
+import { agentContext, sandboxSystemPrompt } from "../agents/context"
 import prisma from "@super/db"
 import { computerToolDefinitions } from "@super/nova/computer-use"
 import { requestComputerCall } from "../desktop-control/live"
@@ -57,6 +58,7 @@ import {
 } from "@/modules/nova/harness/compaction"
 import { postSessionMessage } from "@/modules/nova/sessions/service"
 import { watchCancellation } from "@/modules/nova/sessions/desktop-cancellation"
+import { explicitAgentMemory } from "@/modules/nova/agent-memory/explicit-memory"
 import { rememberAgentMemory, searchAgentMemory } from "@/modules/nova/agent-memory/service"
 import { resolveHarnessSelection, type HarnessProvider } from "@/modules/nova-web/models"
 import { agentTurnFor } from "@/modules/nova/providers/agent-turn"
@@ -154,7 +156,7 @@ function buildSystemPrompt(
   memoryContext?: string[],
   agent?: { name: string; description: string | null; instructions: string },
 ) {
-  return `${agent ? `You are ${agent.name}, a personal NovaBot created by the user. You are not Nova's main software-engineering assistant. Follow this agent's instructions in every conversation.\n\nAgent description: ${agent.description || "Personal assistant"}\nAgent instructions:\n${agent.instructions}` : "You are Nova, Supercode's AI software engineer."}
+  return `${agentContext(agent, memoryContext)}
 
 You run through the same Supercode harness as the Nova macOS app (provider routing, plan gates, usage).
 On the web you reason, review, draft, coordinate company work, and in Agent mode implement concrete code changes.
@@ -168,7 +170,7 @@ ${agent ? "- This is a separate NovaBot conversation. Do not present yourself as
 - ${effortHint(effort)}
 - ${modeDirective(mode)}
 - Thread background (historical, not a task to repeat): ${objective}
-- The latest user message defines the current task. Earlier requests and assistant answers are context, not pending instructions. Do not redo previous work unless the latest request asks for it. A previous proposed patch is not proof that it was applied; inspect the current relevant files before editing.${localProjectNote ? `\n- ${localProjectNote}` : ""}${memoryContext?.length ? `\n\nRelevant long-term agent memory:\n${memoryContext.map((item) => `- ${item}`).join("\n")}` : ""}`
+- The latest user message defines the current task. Earlier requests and assistant answers are context, not pending instructions. Do not redo previous work unless the latest request asks for it. A previous proposed patch is not proof that it was applied; inspect the current relevant files before editing.${localProjectNote ? `\n- ${localProjectNote}` : ""}`
 }
 
 async function buildTurnContext(
@@ -323,7 +325,7 @@ async function buildTurnContext(
     })),
   ]
 
-  return { objective: session.objective, messages: chatMessages, localProject, githubSource, agentId: session.agentId }
+  return { objective: session.objective, messages: chatMessages, localProject, githubSource, agentId: session.agentId, identity: agentContext(session.agent, memoryContext) }
 }
 
 function harnessContentToText(content: HarnessChatMessage["content"]): string {
@@ -632,10 +634,20 @@ export async function* runWebTurn(input: {
       model: selection.model,
     }
 
+    const context = await buildTurnContext(
+      input.userId,
+      input.sessionId,
+      posted.message.sequence,
+      content,
+      input.effort,
+      mode,
+    )
+
     // Lane B: persistent provider session owns its loop; Nova keeps the run
     // record, activity feed, and gateway tools. Skips Lane A context packing.
     if (agentRunner) {
       const contextNote = [
+        ...(context.agentId ? [context.identity] : []),
         resolvedReferences.context,
         formatLocalAttachmentsContext(localAttachments),
       ].filter(Boolean).join("\n\n") || null
@@ -654,14 +666,6 @@ export async function* runWebTurn(input: {
       return
     }
 
-    const context = await buildTurnContext(
-      input.userId,
-      input.sessionId,
-      posted.message.sequence,
-      content,
-      input.effort,
-      mode,
-    )
     if (input.responseStyle === "voice") {
       context.messages.push({
         role: "system",
@@ -688,7 +692,7 @@ export async function* runWebTurn(input: {
     if (eligibility) {
       yield { type: "status", phase: "sandbox_provisioning", message: "Preparing isolated cloud workspace", runId: posted.runId }
       workspace = await openSandboxWorkspace({ ...eligibility, userId: input.userId, sessionId: input.sessionId, runId: posted.runId, machineSize, signal: turnSignal })
-      context.messages[0] = { role: "system", content: `You are Nova, an AI software engineer working in a real isolated cloud checkout of ${eligibility.repositoryFullName} at /vercel/sandbox/repo. Before lengthy tool work, briefly tell the user what you will check or do. Share concise progress updates when useful; do not expose private reasoning or claim work that has not happened. Use sandbox tools to read instructions, inspect, edit and test. Preserve existing dirty work. Do not emit path= replacements or claim local disk writes. A downloadable patch is generated by the control plane. No push or PR publication is available. Report actual changes and validation honestly. ${effortHint(input.effort)}` }
+      context.messages[0] = { role: "system", content: sandboxSystemPrompt(context.identity, eligibility.repositoryFullName, effortHint(input.effort)) }
       yield { type: "status", phase: "sandbox_ready", message: `${workspace.provider === "e2b" ? "E2B" : "Vercel Sandbox"} workspace ready · ${machineSizeLabel(machineSize)} · local files are unchanged`, runId: posted.runId }
     }
 
@@ -1105,12 +1109,13 @@ export async function* runWebTurn(input: {
         memoryType: "task-result",
         source: "agent",
       }).catch(() => undefined)
-      if (/\\b(remember this|remember that|save this|keep this in mind)\\b/i.test(content)) {
+      const explicitMemory = explicitAgentMemory(content)
+      if (explicitMemory) {
         void rememberAgentMemory({
           userId: input.userId,
           agentId: context.agentId,
           sessionId: input.sessionId,
-          content: content.replace(/^\\s*(please\\s+)?(remember this|remember that|save this|keep this in mind)[:,-]?\\s*/i, "").slice(0, 4000),
+          content: explicitMemory,
           memoryType: "preference",
           source: "user",
         }).catch(() => undefined)

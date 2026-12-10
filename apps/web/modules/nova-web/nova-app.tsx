@@ -965,7 +965,7 @@ function NovaWorkspace({
       const sequence = Math.max(0, ...timeline.map((entry) => entry.sequence)) + 1
       const message = (role: "user" | "assistant", text: string, offset: number) => ({ id: crypto.randomUUID(), sessionId, surfaceId: null, sequence: sequence + offset, role, content: text, senderType: null, senderId: null, createdAt: new Date().toISOString(), kind: "message" as const })
       const userMessage = message("user", content, 0)
-      appendLocalAgentMessage(user.id, userMessage)
+      if (!appendLocalAgentMessage(user.id, userMessage)) setError("Local history could not be saved on this device. Keep this chat open to retain the current conversation.")
       setTimeline((current) => [...current, userMessage])
       let answer = ""
       try {
@@ -979,7 +979,7 @@ function NovaWorkspace({
       finally {
         if (answer) {
           const reply = message("assistant", answer, 1)
-          appendLocalAgentMessage(user.id, reply)
+          if (!appendLocalAgentMessage(user.id, reply)) setError("Local history could not be saved on this device. Keep this chat open to retain the current conversation.")
           setTimeline((current) => [...current, reply])
         }
         eveObserverRef.current = null

@@ -6,6 +6,7 @@ import {
 } from "@super/nova"
 
 import { ensureUserOrganization } from "@/modules/integrations/lib/org"
+import { isComposioConfigured } from "@/modules/integrations/lib/composio"
 import { connectorDefinition } from "./config"
 import { createConnectorState } from "./state"
 
@@ -22,7 +23,7 @@ export async function listConnectorStatuses(
   returnTo: "desktop" | "web" = "desktop",
 ): Promise<ConnectorStatus[]> {
   const organizationId = await ensureUserOrganization(userId)
-  const [installations, delegated] = await Promise.all([
+  const [installations, delegated, integrations] = await Promise.all([
     prisma.externalInstallation.findMany({
       where: { organizationId, provider: { in: ["slack", "linear", "github"] } },
     }),
@@ -33,12 +34,32 @@ export async function listConnectorStatuses(
         provider: { in: ["slack", "linear", "github"] },
       },
     }),
+    prisma.integration.findMany({
+      where: { organizationId, provider: { in: ["slack", "linear", "github"] } },
+    }),
   ])
 
   return (["slack", "linear", "github"] as const).map((provider) => {
     const definition = connectorDefinition(provider)!
     const installation = installations.find((item) => item.provider === provider) ?? null
     const userConnection = delegated.find((item) => item.provider === provider) ?? null
+    const integration = integrations.find((item) => item.provider === provider) ?? null
+    const composioAccount = integration?.isActive && integration.composioConnectedAccountId
+      ? {
+          configured: true,
+          connected: true,
+          connectedAccountId: integration.composioConnectedAccountId,
+          accountName:
+            integration.slackTeamName
+            ?? integration.linearTeamName
+            ?? null,
+        }
+      : {
+          configured: isComposioConfigured(),
+          connected: false,
+          connectedAccountId: null,
+          accountName: null,
+        }
     const grantedScopes = stringArray(installation?.grantedScopes)
     const missingScopes = definition.requiredConversationScopes.filter(
       (scope) => !grantedScopes.includes(scope),
@@ -90,6 +111,7 @@ export async function listConnectorStatuses(
             expiresAt: userConnection.expiresAt?.toISOString() ?? null,
           }
         : null,
+      composio: composioAccount,
       ready,
       statusMessage: ready
         ? `${definition.displayName} can receive messages and reply as Nova.`
