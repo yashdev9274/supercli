@@ -139,8 +139,8 @@ test("proxy fallback forwards the objective only when there is one", async () =>
 test("objective is declared on keenable_search only, not on the other search tools", async () => {
   const { webSearchTool } = await import("../../agents/tools/web_search")
   const { exaSearchTool } = await import("../../agents/tools/exa_search")
-  const keys = (tool: { inputSchema: unknown }) => JSON.stringify(tool.inputSchema)
-  expect(Object.keys((keenableSearchTool.inputSchema as { shape: object }).shape)).toContain("objective")
+  const keys = (tool: { inputSchema: unknown }) => Object.keys((tool.inputSchema as { shape: object }).shape)
+  expect(keys(keenableSearchTool)).toContain("objective")
   expect(keys(webSearchTool)).not.toContain("objective")
   expect(keys(exaSearchTool)).not.toContain("objective")
 })
