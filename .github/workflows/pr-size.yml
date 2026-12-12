@@ -25,7 +25,7 @@ jobs:
     steps:
       - id: config
         name: Build PR size label config
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           result-encoding: string
           script: |
@@ -60,7 +60,7 @@ jobs:
             core.setOutput("labels_json", JSON.stringify(managedLabels));
 
       - name: Ensure PR size labels exist
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PR_SIZE_LABELS_JSON: ${{ steps.config.outputs.labels_json }}
         with:
@@ -109,7 +109,7 @@ jobs:
             }
 
       - name: Sync PR size labels
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PR_SIZE_LABELS_JSON: ${{ steps.config.outputs.labels_json }}
         with:
