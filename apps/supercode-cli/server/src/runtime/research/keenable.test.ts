@@ -88,3 +88,59 @@ test("proxy fallback rejects a 200 body without a results array", async () => {
   const result = await keenableFetch({ query: "q", maxResults: 5 })
   expect(result.ok).toBe(false)
 })
+
+function captureBodies() {
+  const bodies: string[] = []
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    bodies.push(String(init?.body))
+    return Response.json({ query: "q", results: [] })
+  }) as unknown as typeof fetch
+  return bodies
+}
+
+test("objective is sent only when it is not blank, trimmed and capped at 1000 characters", async () => {
+  process.env.KEENABLE_SEARCH = "true"
+  const bodies = captureBodies()
+
+  await keenableSearchTool.execute({ query: "q" })
+  await keenableSearchTool.execute({ query: "q", maxResults: 5, objective: "  \n " })
+  await keenableSearchTool.execute({ query: "q", maxResults: 5, objective: "  Checking a dosage claim for a review.  " })
+  await keenableSearchTool.execute({ query: "q", maxResults: 5, objective: "z".repeat(1500) })
+  await keenableSearchTool.execute({ query: "q", maxResults: 5, objective: "字".repeat(1500) })
+
+  expect(bodies[0]).toBe('{"query":"q","max_results":5}')
+  expect(bodies[1]).toBe(bodies[0])
+  expect(JSON.parse(bodies[2])).toEqual({
+    query: "q",
+    max_results: 5,
+    objective: "Checking a dosage claim for a review.",
+  })
+  expect(JSON.parse(bodies[3]).objective).toBe("z".repeat(1000))
+  expect(Array.from(JSON.parse(bodies[4]).objective)).toHaveLength(1000)
+})
+
+test("proxy fallback forwards the objective only when there is one", async () => {
+  process.env.KEENABLE_API_KEY = "keen_bad"
+  const calls: unknown[] = []
+  mock.module("../stream/proxy-tools", () => ({
+    proxyToolCall: async (_path: string, body: unknown) => {
+      calls.push(body)
+      return { ok: true, data: { results: [] } }
+    },
+  }))
+  globalThis.fetch = (async () => new Response("{}", { status: 401 })) as unknown as typeof fetch
+
+  await keenableFetch({ query: "q", maxResults: 5 })
+  await keenableFetch({ query: "q", maxResults: 5, objective: " Why this search. " })
+
+  expect(calls).toEqual([{ query: "q", maxResults: 5 }, { query: "q", maxResults: 5, objective: "Why this search." }])
+})
+
+test("objective is declared on keenable_search only, not on the other search tools", async () => {
+  const { webSearchTool } = await import("../../agents/tools/web_search")
+  const { exaSearchTool } = await import("../../agents/tools/exa_search")
+  const keys = (tool: { inputSchema: unknown }) => JSON.stringify(tool.inputSchema)
+  expect(Object.keys((keenableSearchTool.inputSchema as { shape: object }).shape)).toContain("objective")
+  expect(keys(webSearchTool)).not.toContain("objective")
+  expect(keys(exaSearchTool)).not.toContain("objective")
+})
