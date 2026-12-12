@@ -1,3 +1,4 @@
+import { restrictedCapabilities } from "../agents/capabilities"
 import prisma from "@super/db"
 import { z } from "zod"
 import { executionHost } from "../agents/host-contract"
@@ -12,22 +13,24 @@ export const localTurnResult = z.object({ runId: z.string().min(1).max(128), tok
 async function ownedSession(userId: string, sessionId: string) {
   const session = await prisma.agentSession.findFirst({ where: {
     id: sessionId, initiatorMembership: { userId, status: "active" }, organization: { memberships: { some: { userId, status: "active" } } },
-  }, select: { id: true, agent: { select: { executionHost: true } }, localWorkspaceBinding: true } })
+  }, select: { id: true, agent: { select: { executionHost: true, capabilities: true } }, localWorkspaceBinding: true } })
   if (!session) throw new Error("Conversation not found")
   return session
 }
 
 export async function localTurnStatus(userId: string, sessionId: string, runId: string) {
-  await ownedSession(userId, sessionId)
+  const session = await ownedSession(userId, sessionId)
+  const policyRevoked = Boolean(session.agent && restrictedCapabilities(session.agent.capabilities))
   const run = await prisma.agentRun.findFirst({ where: { id: runId, agentSessionId: sessionId }, select: { status: true, cancellationAt: true } })
   if (!run) throw new Error("Local delivery not found")
-  return { stop: Boolean(run.cancellationAt) || run.status !== "executing", status: run.status }
+  return { stop: policyRevoked || Boolean(run.cancellationAt) || run.status !== "executing", status: run.status }
 }
 
 export async function startLocalTurn(userId: string, sessionId: string, raw: unknown) {
   const input = localTurnInput.parse(raw)
   const session = await ownedSession(userId, sessionId)
   if (executionHost(session.agent?.executionHost).kind === "desktop") throw new Error("This agent requires its selected computer controls, not local CLI chat")
+  if (session.agent && restrictedCapabilities(session.agent.capabilities)) throw new Error("Local CLI cannot enforce agent permissions. Select a hosted chat model.")
   const binding = session.localWorkspaceBinding
   const workspaceId = binding && typeof binding === "object" && !Array.isArray(binding) && typeof binding.workspaceId === "string" ? binding.workspaceId : null
   if ((input.workspaceId ?? null) !== workspaceId) throw new Error("Reconnect this conversation’s selected workspace before starting local execution")

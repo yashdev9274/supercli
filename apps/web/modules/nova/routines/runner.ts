@@ -1,3 +1,6 @@
+import { agentCapabilityGuard } from "../agents/capability-service"
+import { personalAgentTools } from "../agents/personal-tools"
+import { listAgentFacts } from "../agent-memory/facts"
 import prisma, { type Prisma } from "@super/db"
 import { inngest } from "@/inngest/client"
 import { ensureHarnessToken } from "@/modules/nova/harness/auth"
@@ -64,7 +67,7 @@ export async function executeRoutineRun(runId: string) {
     const { token } = await ensureHarnessToken({ email: routine.ownerUser.email, name: routine.ownerUser.name, background: true })
     session = await prisma.$transaction(async (tx) => {
       await assertRoutineClaim(tx, runId, claimToken)
-      const created = await tx.agentSession.create({ data: { organizationId: routine.organizationId, initiatorMembershipId: (await prisma.organizationMembership.findUniqueOrThrow({ where: { organizationId_userId: { organizationId: routine.organizationId, userId: routine.ownerUserId } }, select: { id: true } })).id, agentId: routine.agentId, objective: input.name, mode: "agent", nextSequence: 2, policySnapshot: json({ routineId: routine.id, separateThread: input.separateThread, execution: { host: "cloud", provider: routine.agent.provider, model: routine.agent.model, effort: routine.agent.effort }, agentProfile: { id: routine.agent.id, updatedAt: routine.agent.updatedAt, instructions: routine.agent.instructions } }) } })
+      const created = await tx.agentSession.create({ data: { organizationId: routine.organizationId, initiatorMembershipId: (await prisma.organizationMembership.findUniqueOrThrow({ where: { organizationId_userId: { organizationId: routine.organizationId, userId: routine.ownerUserId } }, select: { id: true } })).id, agentId: routine.agentId, objective: input.name, mode: "agent", nextSequence: 2, policySnapshot: json({ product: "bot-agent", agentId: routine.agentId, routineId: routine.id, separateThread: input.separateThread, execution: { host: "cloud", provider: routine.agent.provider, model: routine.agent.model, effort: routine.agent.effort }, agentProfile: { id: routine.agent.id, capabilities: routine.agent.capabilities, updatedAt: routine.agent.updatedAt, instructions: routine.agent.instructions } }) } })
       await tx.sessionSurface.create({ data: { agentSessionId: created.id, provider: "web", surfaceKey: `${routine.organizationId}:routine:${created.id}`, externalSurfaceId: created.id } })
       await tx.agentSessionMessage.create({ data: { agentSessionId: created.id, sequence: 1, role: "user", content: `${routine.agent.instructions}\n\nRoutine instructions:\n${input.instructions}`, senderType: "routine", senderId: routine.id } })
       await tx.novaAgentRoutineRun.update({ where: { id: runId }, data: { agentSessionId: created.id } })
@@ -73,7 +76,11 @@ export async function executeRoutineRun(runId: string) {
     let body = ""
     let finished = false
     const inference = await routineInference(routine.ownerUserId, routine.agent, signal, session.id)
-    const memories = await searchAgentMemory({ userId: routine.ownerUserId, agentId: routine.agentId, query: input.instructions, limit: 5 })
+    const guard = agentCapabilityGuard(routine.ownerUserId, routine.agentId)
+    const capabilityPolicy = await guard.load()
+    const personal = personalAgentTools(routine.ownerUserId, routine.agentId, session.id)
+    const essential = capabilityPolicy.memory !== "none" ? await listAgentFacts(routine.ownerUserId, routine.agentId).then((facts) => facts.filter((fact) => fact.essential).map((fact) => fact.content)) : []
+    const memories = capabilityPolicy.memory === "none" ? [] : await searchAgentMemory({ userId: routine.ownerUserId, agentId: routine.agentId, query: input.instructions, limit: 5 })
       .then((matches) => matches.map((match) => match.content))
       .catch((error) => {
         console.warn("[nova/routines] Memory unavailable", { runId, error: error instanceof Error ? error.name : "UnknownError" })
@@ -82,7 +89,7 @@ export async function executeRoutineRun(runId: string) {
     signal.throwIfAborted()
     await prisma.$transaction((tx) => assertRoutineClaim(tx, runId, claimToken))
     inferenceStarted = true
-    for await (const part of streamHarnessAgent({ token, mode: "agent", unattended: true, ...inference, signal, messages: routineMessages(routine.agent, input.instructions, memories, routine.agent.effort) })) { if (part.type === "text") body += part.content; if (part.type === "finish") finished = ["stop", "completed", "end_turn"].includes(part.reason ?? ""); if (body.length > 100_000) throw new Error("Routine output exceeded its budget") }
+    for await (const part of streamHarnessAgent({ capabilityPolicy, assertCapability: guard.assert, extraTools: personal.tools, executeExtraTool: personal.execute, token, mode: "agent", unattended: true, ...inference, signal, messages: routineMessages(routine.agent, input.instructions, [...essential, ...memories], routine.agent.effort) })) { if (part.type === "text") body += part.content; if (part.type === "finish") finished = ["stop", "completed", "end_turn"].includes(part.reason ?? ""); if (body.length > 100_000) throw new Error("Routine output exceeded its budget") }
     signal.throwIfAborted()
     if (!finished || !body.trim()) throw new Error("Routine did not produce a complete result")
     await prisma.$transaction(async (tx) => { await assertRoutineClaim(tx, runId, claimToken); await tx.agentSessionMessage.create({ data: { agentSessionId: session!.id, sequence: 2, role: "assistant", content: body, senderType: "routine", senderId: routine.id } }); await tx.agentSession.update({ where: { id: session!.id }, data: { status: "completed", completedAt: new Date() } }); await tx.novaAgentRoutineRun.update({ where: { id: runId }, data: { status: "completed", claimToken: null, leaseExpiresAt: null, agentSessionId: session!.id, completedAt: new Date() } }); await tx.novaAgentRoutine.update({ where: { id: routine.id }, data: { lastRunAt: new Date() } }) })

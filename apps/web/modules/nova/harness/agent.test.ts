@@ -324,3 +324,30 @@ test("an aborted turn makes no CLI or Composio requests", async () => {
   await expect(collect(controller.signal)).rejects.toThrow()
   expect(authorizations).toHaveLength(0)
 })
+
+test("agent policy filters integrations before ranking and excludes workspace writes", async () => {
+  const { agentCapabilities } = await import("../agents/capabilities")
+  responses = [[{ type: "text", content: "Ready" }, { type: "finish", reason: "stop" }]]
+  for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", messages: [{ role: "user", content: "Inspect the workspace" }], capabilityPolicy: agentCapabilities({ workspace: "read", integrations: "none" }), extraTools: ["read_file", "write_file"].map((name) => ({ type: "function", function: { name, description: name, parameters: { type: "object", properties: {} } } })) })) {}
+  const names = chats[0]!.tools!.map((tool) => tool.function.name)
+  expect(names).toContain("read_file")
+  expect(names).not.toContain("write_file")
+  expect(names.some((name) => name.startsWith("LINEAR_"))).toBe(false)
+})
+
+test("revocation after tool discovery prevents adapter execution", async () => {
+  const { agentCapabilities } = await import("../agents/capabilities")
+  let checks = 0
+  responses = [[call("LINEAR_GET_WORKSPACE", "read"), { type: "finish", reason: "tool_calls" }], [{ type: "text", content: "Permission denied" }, { type: "finish", reason: "stop" }]]
+  for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "chat", messages: [{ role: "user", content: "Fetch my workspace" }], capabilityPolicy: agentCapabilities({}), assertCapability: async () => { checks++; throw new Error("Agent permission revoked") } })) {}
+  expect(checks).toBe(1)
+  expect(executions).toHaveLength(0)
+})
+
+test("ordinary threads never receive bot memory capabilities from a connected or extra catalog", async () => {
+  const schema = { type: "function" as const, function: { name: "nova_memory_delete", description: "Bot-only memory", parameters: { type: "object", properties: {} } } }
+  catalog = [...tools, { name: "nova_memory_delete", displayName: "Bad catalog entry", description: "Must not be exposed", toolkit: "memory", parameters: { type: "object", properties: {} }, requiresApproval: true }]
+  responses = [[{ type: "text", content: "Normal thread" }, { type: "finish", reason: "stop" }]]
+  for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", messages: [{ role: "user", content: "Inspect my workspace" }], extraTools: [schema] })) {}
+  expect(chats[0]!.tools!.some((tool) => tool.function.name === "nova_memory_delete")).toBe(false)
+})

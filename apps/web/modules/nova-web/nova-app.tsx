@@ -1,5 +1,7 @@
 "use client"
 
+import { creationAttempt, clearCreationAttempt } from "./creation-attempt"
+
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { Menu, MessageSquare, PanelRight, X } from "@/modules/nova-web/nova-icons"
@@ -38,6 +40,7 @@ import {
   recoverProposalsFromBody,
   stripProposalTrailer,
 } from "@/modules/nova-web/apply-proposals"
+import { AgentHandoff } from "@/modules/nova-web/components/agent-handoff"
 import { AgentsView } from "@/modules/nova-web/components/agents"
 import { ApprovalsView } from "@/modules/nova-web/components/approvals"
 import { AutomationsView } from "@/modules/nova-web/components/automations"
@@ -286,6 +289,8 @@ function NovaWorkspace({
   const [refresh] = useState(() => createRefreshGate())
   const [sessions, setSessions] = useState(initialSessions)
   const [session, setSession] = useState<SessionDetail | null>(null)
+  const botAgentId = (session?.id === selectedId ? session.agentId : null) ?? (isAgentChat ? selectedAgentId : null)
+  const isBotConversation = Boolean(botAgentId)
   const [agentChatAgent, setAgentChatAgent] = useState<import("@/modules/nova-web/types").NovaAgent | null>(null)
   const [timeline, setTimeline] = useState<TimelineEntry[]>([])
   const [cursor, setCursor] = useState(0)
@@ -296,21 +301,21 @@ function NovaWorkspace({
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
 
   useEffect(() => {
-    if (!isAgentChat || !selectedAgentId) {
+    if (!botAgentId) {
       setAgentChatAgent(null)
       return
     }
     let active = true
-    void getAgent(selectedAgentId).then(({ agent }) => {
+    void getAgent(botAgentId).then(({ agent }) => {
       if (!active) return
       setAgentChatAgent(agent)
       setProvider(agent.provider as HarnessProvider)
       setModel(agent.model)
       setEffort(agent.effort as NovaEffort)
-      setAgentMode("chat")
+      setAgentMode(agent.provider === "local" ? "chat" : "agent")
     }).catch(() => { if (active) setAgentChatAgent(null) })
     return () => { active = false }
-  }, [isAgentChat, selectedAgentId])
+  }, [botAgentId])
 
   useEffect(() => {
     try {
@@ -335,7 +340,7 @@ function NovaWorkspace({
   const [references, setReferences] = useState<NovaReference[]>([])
   const [localFiles, setLocalFiles] = useState<LocalAttachment[]>([])
   const [localProject, setLocalProject] = useState<LocalProjectDto | null>(null)
-  const gitWorkspace = useGitWorkspace(user.id, selectedId, localProject?.id ?? null, !embedded && !isAgentChat, session?.githubSource)
+  const gitWorkspace = useGitWorkspace(user.id, selectedId, localProject?.id ?? null, !embedded && !isBotConversation, session?.githubSource)
   const { ensure: ensureGitWorkspace, client: gitClient, requestPublish } = gitWorkspace
   const [model, setModel] = useState(DEFAULT_NOVA_MODEL)
   const [provider, setProvider] = useState<HarnessProvider>(DEFAULT_NOVA_PROVIDER)
@@ -403,7 +408,7 @@ function NovaWorkspace({
   )
 
   useEffect(() => {
-    if (isAgentChat) return
+    if (isBotConversation) return
     let cancelled = false
     void Promise.resolve().then(() => {
       if (cancelled || readPendingTurn()) return
@@ -421,7 +426,7 @@ function NovaWorkspace({
       }
     })
     return () => { cancelled = true }
-  }, [isAgentChat, user.id])
+  }, [isBotConversation, user.id])
 
   const openSettingsSection = useCallback((next: SettingsSectionId) => {
     const href = next === "general" ? "/settings" : `/settings?section=${next}`
@@ -887,12 +892,10 @@ function NovaWorkspace({
         const githubBranch = !embedded && !gitWorkspace.choice && localProject?.repositoryFullName
           ? gitWorkspace.githubBranch ?? (await listGithubProjectBranches(localProject.id)).defaultBranch
           : undefined
-        const response = await createSession(objective, {
-          localProjectId: projectId,
-          mode: agentMode || DEFAULT_NOVA_AGENT_MODE,
-          parentSessionId,
-          githubBranch,
-        })
+        const creation = { localProjectId: projectId, mode: agentMode || DEFAULT_NOVA_AGENT_MODE, parentSessionId, githubBranch }
+        const scope = `thread:${parentSessionId ?? "root"}`
+        const response = await createSession(objective, { ...creation, clientRequestId: creationAttempt(user.id, scope, { objective, ...creation }) })
+        clearCreationAttempt(user.id, scope)
         setSessions((current) => [
           response.session,
           ...current.filter((item) => item.id !== response.session.id),
@@ -1054,7 +1057,7 @@ function NovaWorkspace({
         throw new Error("Open Nova desktop and sign in with this account, then enable your computer in Computer use settings. No pairing code is required.")
       }
       const computerUse = Boolean((computerCommand || opts?.resumeRunId) && computerStatus?.enabled)
-      const localGitWorkspace = !canary && !computerUse && !embedded && !isAgentChat && !session?.githubSource
+      const localGitWorkspace = !canary && !computerUse && !embedded && !isBotConversation && !session?.githubSource
         ? await ensureGitWorkspace(sessionId)
         : null
       if (localGitWorkspace) {
@@ -1067,7 +1070,7 @@ function NovaWorkspace({
         })
       }
       // Ensure the session is bound to the active project before the turn runs.
-      const activeProjectId = isAgentChat ? null : localProject?.id ?? null
+      const activeProjectId = isBotConversation ? null : localProject?.id ?? null
       if (!canary && !computerUse && !embedded && activeProjectId && !activeProjectId.startsWith("local-")) {
         try {
           await bindSessionLocalProject(sessionId, activeProjectId)
@@ -1083,7 +1086,7 @@ function NovaWorkspace({
         workingStepsRef.current = next
         return next
       })
-      if (!canary && !computerUse && !embedded && !isAgentChat && !localGitWorkspace && localProject && !localProject.repositoryFullName && !session?.githubSource) {
+      if (!canary && !computerUse && !embedded && !isBotConversation && !localGitWorkspace && localProject && !localProject.repositoryFullName && !session?.githubSource) {
         const restored = await restoreLocalWorkspace(localProject.id)
         if (!restored) throw new Error(`Cannot read the local folder “${localProject.displayName}”. Reopen it from the project picker and allow folder access, then retry.`)
         workspaceReaderTask = serveWorkspaceReads({
@@ -1100,17 +1103,17 @@ function NovaWorkspace({
         })
       }
       // Only user-picked attachments belong to the message. Workspace sources are read on demand.
-      const packedAttachments = canary || isAgentChat ? [] : opts?.localAttachments ?? []
+      const packedAttachments = canary ? [] : opts?.localAttachments ?? []
 
       const clientMessageId = crypto.randomUUID()
       // Auto-pick chat vs agent vs plan from the message (connected apps / file work → agent).
       const resolved = resolveNovaTurnMode({
         message: content,
-        explicitMode: isAgentChat ? "chat" : opts?.mode ?? agentMode,
-        lockExplicit: isAgentChat || modeChosenRef.current || Boolean(opts?.mode),
+        explicitMode: opts?.mode ?? agentMode,
+        lockExplicit: isBotConversation || modeChosenRef.current || Boolean(opts?.mode),
         hasProject: Boolean(activeProjectId),
         hasAttachments: (opts?.localAttachments?.length ?? 0) > 0 || packedAttachments.length > 0,
-        hasConnectedApps: !isAgentChat,
+        hasConnectedApps: isBotConversation ? agentChatAgent?.capabilities?.integrations !== "none" : true,
       })
       const turnMode = computerCommand ? "agent" : canary ? "chat" : resolved.mode
       if ((computerCommand || resolved.auto) && turnMode !== agentMode) {
@@ -1290,7 +1293,7 @@ function NovaWorkspace({
       // Keep workingSteps + workingSince so ThreadView can show the completed process
       // until the next turn starts (which clears them above).
     }
-  }, [embedded, agentMode, effort, isAgentChat, loadSharedState, localProject?.id, localProject?.repositoryFullName, session?.githubSource, machineSize, model, provider, pullSync, setSyncCursor, ensureGitWorkspace, gitClient, requestPublish, timeline, user.id, openSettingsSection])
+  }, [embedded, agentMode, effort, isBotConversation, agentChatAgent?.capabilities?.integrations, loadSharedState, localProject?.id, localProject?.repositoryFullName, session?.githubSource, machineSize, model, provider, pullSync, setSyncCursor, ensureGitWorkspace, gitClient, requestPublish, timeline, user.id, openSettingsSection])
 
   // Keep "Thinking for Xs" labels live while reasoning is in flight.
   useEffect(() => {
@@ -1385,7 +1388,7 @@ function NovaWorkspace({
       // only journal-lane runs need an explicit resume turn.
       .then(() => data.lane === "agent-session"
         ? loadSharedState()
-        : runTurn(selectedId, "", { resumeRunId: runId, mode: isAgentChat ? "chat" : agentMode }).then(() => loadSharedState()))
+        : runTurn(selectedId, "", { resumeRunId: runId, mode: agentMode }).then(() => loadSharedState()))
       .catch((decisionError) => {
         setError(decisionError instanceof Error ? decisionError.message : "Could not continue Nova")
       })
@@ -1406,7 +1409,7 @@ function NovaWorkspace({
     })
       .then(() => data.lane === "agent-session"
         ? loadSharedState()
-        : runTurn(selectedId, "", { resumeRunId: runId, mode: isAgentChat ? "chat" : agentMode }).then(() => loadSharedState()))
+        : runTurn(selectedId, "", { resumeRunId: runId, mode: agentMode }).then(() => loadSharedState()))
       .catch((decisionError) => {
         setError(decisionError instanceof Error ? decisionError.message : "Could not record decision")
       })
@@ -1465,7 +1468,7 @@ function NovaWorkspace({
           onNavigate={navigate}
         />
       ) : view === "agents" ? (
-        <AgentsView key={pathname + search} path={pathname} onNavigate={navigate} />
+        <AgentsView userId={user.id} key={pathname + search} path={pathname} onNavigate={navigate} />
       ) : view === "automations" ? (
         <AutomationsView key={pathname + search} path={pathname} onNavigate={navigate} />
       ) : view === "approvals" ? (
@@ -1487,7 +1490,7 @@ function NovaWorkspace({
       ) : selectedId && session ? (
         <ThreadView
           session={session}
-          projectLocked={embedded || projectLocked || isAgentChat || Boolean(gitWorkspace.workspace) || Boolean(session.githubSource)}
+          projectLocked={embedded || projectLocked || isBotConversation || Boolean(gitWorkspace.workspace) || Boolean(session.githubSource)}
           timeline={timeline}
           approvals={approvals}
           draft={draft}
@@ -1551,7 +1554,7 @@ function NovaWorkspace({
               })
             }
           }}
-          loading={isPending || (isAgentChat && !agentChatAgent)}
+          loading={isPending || (isBotConversation && !agentChatAgent)}
           decidingApprovalId={decidingApprovalId}
           detailsOpen={detailsOpen}
           model={model}
@@ -1573,9 +1576,10 @@ function NovaWorkspace({
            onInteractionDecision={onInteractionDecision}
            decidingInteractionId={decidingInteractionId}
            onResumeInterrupted={selectedId ? () => {
-             void runTurn(selectedId, "Continue where you left off.", { mode: isAgentChat ? "chat" : agentMode })
+             void runTurn(selectedId, "Continue where you left off.", { mode: agentMode })
            } : undefined}
-          chatOnly={isAgentChat}
+          botAgent={isBotConversation}
+          handoffControl={!embedded && !session.agentId ? <AgentHandoff sourceSessionId={session.id} userId={user.id} onCreated={(created) => { setSessions((current) => [created, ...current.filter((item) => item.id !== created.id)]); navigate(`/agents/${created.agentId}/chats/${created.id}`) }} /> : undefined}
           agentName={agentChatAgent?.name ?? "Agent"}
           threadPreferences={threadPrefs}
           onThreadPreferencesChange={updateThreadPrefs}

@@ -1,3 +1,4 @@
+import { creationRequest, deletedCreation } from "../agents/creation-request"
 import { SessionBusyError } from "./continuity"
 import prisma, { type Prisma } from "@super/db"
 import { resolveGithubSource } from "@/modules/nova/local-projects/github"
@@ -192,6 +193,8 @@ export async function createAgentSession(input: {
   localProjectId?: string | null
   githubBranch?: string
   agentId?: string | null
+  clientRequestId?: string
+  handoff?: { sourceSessionId: string; reviewed: true }
 }): Promise<AgentSessionSummary> {
   const organizationId = await ensureUserOrganization(input.userId)
   const membership = await membershipForUser(input.userId, organizationId)
@@ -209,13 +212,31 @@ export async function createAgentSession(input: {
   }
 
   return prisma.$transaction(async (tx) => {
+    const { userId, clientRequestId, ...payload } = input
+    const request = await creationRequest(tx, { userId, operation: "session", requestId: clientRequestId, payload: { ...payload, objective, mode: input.mode?.trim() || "agent", surface: surfaceProvider } })
+    if (request.resourceId) {
+      const existing = await tx.agentSession.findFirst({ where: { id: request.resourceId, organizationId, initiatorMembershipId: membership.id, OR: [{ agentId: null }, { agent: { ownerUserId: userId } }] }, include: { surfaces: true } })
+      if (!existing) throw deletedCreation()
+      return serializeSession(existing)
+    }
+
     const parent = input.parentSessionId
-      ? await tx.agentSession.findFirst({ where: { id: input.parentSessionId, organizationId }, select: { id: true, parentSessionId: true, localProjectId: true, agentId: true, localWorkspaceBinding: true, policySnapshot: true } })
+      ? await tx.agentSession.findFirst({ where: { id: input.parentSessionId, organizationId }, select: { id: true, initiatorMembershipId: true, parentSessionId: true, localProjectId: true, agentId: true, localWorkspaceBinding: true, policySnapshot: true } })
       : null
     if (input.parentSessionId && !parent) throw new Error("Parent thread not found")
     if (parent?.parentSessionId) throw new Error("Create side threads from the main thread")
     if (parent?.localWorkspaceBinding) throw new Error("Start a separate worktree thread for parallel local Git work; side conversations are not supported for local worktree threads yet")
-    const requestedAgentId = parent?.agentId ?? input.agentId ?? null
+    if (parent && input.agentId != null && input.agentId !== parent.agentId) throw new Error("Side threads cannot switch agent identity. Use an explicitly reviewed bot handoff.")
+    if (parent?.agentId && parent.initiatorMembershipId !== membership.id) throw new Error("Parent agent conversation not found")
+    if (input.handoff && (!input.agentId || parent || input.localProjectId || input.githubBranch)) throw new Error("A bot handoff requires a new independent agent conversation")
+    let handoff: { sourceSessionId: string; sourceSequence: number; authority: string; destination: string } | undefined
+    if (input.handoff) {
+      if (input.handoff.reviewed !== true) throw new Error("Review the target agent and context before continuing")
+      const source = await tx.agentSession.findFirst({ where: { id: input.handoff.sourceSessionId, organizationId, initiatorMembershipId: membership.id, agentId: null }, select: { id: true, nextSequence: true } })
+      if (!source) throw new Error("Source Nova conversation not found")
+      handoff = { sourceSessionId: source.id, sourceSequence: source.nextSequence - 1, authority: "explicit-user-review", destination: "new-bot-conversation" }
+    }
+    const requestedAgentId = parent ? parent.agentId : input.agentId ?? null
     if (requestedAgentId) {
       const agent = await tx.novaAgent.findFirst({ where: { id: requestedAgentId, organizationId, ownerUserId: input.userId, status: "active" }, select: { id: true } })
       if (!agent) throw new Error("Agent not found")
@@ -249,7 +270,7 @@ export async function createAgentSession(input: {
         parentSessionId: parent?.id ?? null,
         agentId: requestedAgentId,
         localProjectId,
-        ...(githubSource ? { policySnapshot: { githubSource } } : {}),
+        ...((githubSource || handoff) ? { policySnapshot: { ...(githubSource ? { githubSource } : {}), ...(handoff ? { handoff } : {}) } } : {}),
       },
     })
     if (localProjectId) {
@@ -274,8 +295,8 @@ export async function createAgentSession(input: {
         sequence: 1,
         type: "acknowledgement",
         status: "created",
-        title: "Nova session created",
-        body: objective,
+        title: handoff ? "Bot conversation prepared" : "Nova session created",
+        body: handoff ? `Reviewed context for this bot agent:\n\n${objective}\n\nNo work has started. Send your request to begin. This conversation uses the bot agent’s own permissions; source thread tools, files and history were not copied.` : objective,
       },
     })
     await tx.novaAuditEvent.create({
@@ -294,6 +315,7 @@ export async function createAgentSession(input: {
       where: { id: session.id },
       include: { surfaces: true },
     })
+    await request.complete(session.id)
     return serializeSession(complete)
   })
 }

@@ -20,6 +20,8 @@ const routine = () => ({
   name: invalidConfig ? "" : "Brief", instructions: "Research", hour: 9, minute: 0, timezone: "UTC",
 })
 const db = {
+  novaAgent: { findFirst: async () => ({ id: "agent", capabilities: {} }) },
+  novaAgentFact: { findMany: async () => [] },
   agentRun: { findMany: async () => [] },
   novaAgentRoutineRun: {
     findUnique: async () => ({ cancellationAt: cancellationRequested ? new Date() : null }),

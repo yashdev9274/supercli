@@ -6,6 +6,8 @@ import { z } from "zod"
 import { createAgentSession, listAgentSessions } from "@/modules/nova/sessions/service"
 
 const createSessionSchema = z.object({
+  clientRequestId: z.string().uuid().optional(),
+  handoff: z.object({ sourceSessionId: z.string().min(1).max(64), reviewed: z.literal(true) }).strict().optional(),
   objective: z.string().trim().min(1).max(20_000),
   mode: z.string().trim().min(1).max(64).optional(),
   surface: z.enum(["web", "desktop"]).optional(),
@@ -45,6 +47,8 @@ export async function POST(request: NextRequest) {
     }
     const session = await createAgentSession({
       userId,
+      clientRequestId: parsed.data.clientRequestId,
+      handoff: parsed.data.handoff,
       objective: parsed.data.objective,
       mode: parsed.data.mode,
       surface: parsed.data.surface ?? "web",
@@ -55,9 +59,7 @@ export async function POST(request: NextRequest) {
     })
     return NextResponse.json({ session }, { status: 201 })
   } catch (error) {
-    return NextResponse.json(
-      { error: "Could not create session. Check project, branch and GitHub access." },
-      { status: 400 },
-    )
+    const status = error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 400
+    return NextResponse.json({ error: status === 409 || status === 410 ? (error as Error).message : "Could not create session. Check project, branch, agent ownership and handoff access." }, { status })
   }
 }

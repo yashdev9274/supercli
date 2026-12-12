@@ -28,3 +28,10 @@ test("Codex distinguishes stale lookup failures from connection/model availabili
   expect(agentReadiness(profile, connections, { ...codex, connected: true }).label).toBe("Select model")
   expect(agentReadiness(profile, connections, { ...codex, connected: true, models: [{ id: "selected" }] }).available).toBe(true)
 })
+
+test("unsupported bot permission and host combinations require repair before submission", () => {
+  expect(agentReadiness({ ...agent, provider: "claude-code-agent", capabilities: { workspace: "read" } }, connections, codex).label).toBe("Update agent settings")
+  expect(agentReadiness({ ...agent, provider: "local", capabilities: { memory: "none" } }, connections, codex).available).toBe(false)
+  expect(agentReadiness({ ...agent, provider: "supercode", capabilities: { computer: "none" }, executionHost: { kind: "desktop", deviceId: "computer" } }, connections, codex).detail).toContain("Computer access is disabled")
+  expect(agentReadiness({ ...agent, provider: "supercode", capabilities: { workspace: "read" } }, connections, codex).label).toBe("Enabled")
+})

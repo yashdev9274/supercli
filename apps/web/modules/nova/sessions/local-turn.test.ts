@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test"
 
+let capabilities: unknown = {}
 let cancelled = false
 let owned = true
 let host: unknown = { kind: "cloud" }
@@ -12,7 +13,7 @@ const activityData: Array<Record<string, unknown>> = []
 let savedPolicy: unknown
 const db = {
   agentSession: {
-    findFirst: async () => owned ? { id: "thread", agent: { executionHost: host }, localWorkspaceBinding: null } : null,
+    findFirst: async () => owned ? { id: "thread", agent: { executionHost: host, capabilities }, localWorkspaceBinding: null } : null,
     update: async () => ({ nextSequence: 3 }),
     updateMany: async () => { activeRunId = null; return { count: 1 } },
   },
@@ -34,7 +35,7 @@ mock.module("./turn", () => ({ buildTurnContext: async () => ({ identity: "You a
 const { startLocalTurn, finishLocalTurn, localTurnStatus } = await import("./local-turn")
 const input = { content: "Continue", clientMessageId: "123e4567-e89b-42d3-a456-426614174000", model: "claude-code", mode: "chat" }
 
-beforeEach(() => { cancelled = false; owned = true; host = { kind: "cloud" }; status = "queued"; claimToken = ""; lease = new Date(Date.now() + 60_000); replayed = false; activeRunId = "run"; activityData.length = 0 })
+beforeEach(() => { capabilities = {}; cancelled = false; owned = true; host = { kind: "cloud" }; status = "queued"; claimToken = ""; lease = new Date(Date.now() + 60_000); replayed = false; activeRunId = "run"; activityData.length = 0 })
 
 test("local execution gets canonical identity/history and a bounded server lease", async () => {
   const delivery = await startLocalTurn("alice", "thread", input)
@@ -92,4 +93,12 @@ test("local observers stop on owner cancellation or lost execution ownership", a
   expect((await localTurnStatus("alice", "thread", "run")).stop).toBe(true)
   owned = false
   await expect(localTurnStatus("bob", "thread", "run")).rejects.toThrow("not found")
+})
+
+test("restricted policies refuse local runtime starts and stop existing observers", async () => {
+  capabilities = { workspace: "read" }
+  await expect(startLocalTurn("alice", "thread", input)).rejects.toThrow("cannot enforce")
+  expect(status).toBe("queued")
+  status = "executing"
+  expect((await localTurnStatus("alice", "thread", "run")).stop).toBe(true)
 })

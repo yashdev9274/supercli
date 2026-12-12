@@ -69,7 +69,7 @@ export function deleteAgentMemory(agentId: string, memoryId: string) {
   return requestJson<void>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory/${encodeURIComponent(memoryId)}`, { method: "DELETE" })
 }
 
-export function updateAgent(id: string, input: Partial<{ executionHost: import("../nova/agents/host-contract").ExecutionHost; name: string; description: string; instructions: string; provider: string; model: string; effort: NovaEffort; avatarType: string; avatarColor: string; status: "active" | "archived" }>) {
+export function updateAgent(id: string, input: Partial<{ capabilities: import("../nova/agents/capabilities").AgentCapabilities; executionHost: import("../nova/agents/host-contract").ExecutionHost; name: string; description: string; instructions: string; provider: string; model: string; effort: NovaEffort; avatarType: string; avatarColor: string; status: "active" | "archived" }>) {
   return requestJson<{ agent: NovaAgent }>(`/api/nova/agents/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -92,6 +92,7 @@ export function deleteAgent(id: string) {
 }
 
 export function createAgent(input: {
+  clientRequestId?: string
   name: string
   description?: string
   instructions: string
@@ -110,13 +111,15 @@ export function createAgent(input: {
 
 export function createSession(
   objective: string,
-  options?: { localProjectId?: string | null; mode?: "agent" | "plan" | "chat"; parentSessionId?: string; agentId?: string; githubBranch?: string },
+  options?: { clientRequestId?: string; handoff?: { sourceSessionId: string; reviewed: true }; localProjectId?: string | null; mode?: "agent" | "plan" | "chat"; parentSessionId?: string; agentId?: string; githubBranch?: string },
 ) {
   return requestJson<{ session: AgentSessionSummary }>("/api/nova/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       objective,
+      clientRequestId: options?.clientRequestId,
+      handoff: options?.handoff,
       mode: options?.mode ?? "agent",
       surface: "web",
       localProjectId: options?.localProjectId ?? undefined,

@@ -1,13 +1,18 @@
+import { agentRuntimeIssue } from "../nova/agents/runtime-contract"
 import type { ProviderState } from "./components/provider-connections"
 
-export type AgentReadiness = { label: string; detail: string; available: boolean | null }
+export type AgentReadiness = { label: string; detail: string; available: boolean | null; repair?: "agent" | "models" }
 export function agentReadiness(
-  agent: { status: string; provider: string; model: string },
+  agent: { status: string; provider: string; model: string; capabilities?: unknown; executionHost?: unknown },
   connections: { loading: boolean; states: Partial<Record<string, ProviderState>> },
   codex: { loading: boolean; connected: boolean; error: string | null; models: { id: string }[] },
 ): AgentReadiness {
   if (agent.status !== "active") return { label: "Inactive", detail: "Activate this agent before starting work.", available: false }
   const provider = agent.provider || "supercode"
+  try {
+    const issue = agentRuntimeIssue(agent, provider)
+    if (issue) return { label: "Update agent settings", detail: issue, available: false, repair: "agent" }
+  } catch { return { label: "Update agent settings", detail: "This agent has invalid permissions or host settings. Edit the agent before starting work.", available: false, repair: "agent" } }
   if (provider === "supercode") return { label: "Enabled", detail: "Cloud availability and usage are checked when a task starts.", available: null }
   if (provider === "codex") {
     if (codex.loading) return { label: "Checking connection", detail: "Checking Codex model access.", available: null }

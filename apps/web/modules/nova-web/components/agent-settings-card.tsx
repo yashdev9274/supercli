@@ -1,5 +1,7 @@
 "use client"
 
+import { DEFAULT_AGENT_CAPABILITIES } from "../../nova/agents/capabilities"
+import { AgentCapabilitySettings } from "./agent-capability-settings"
 import { useEffect, useState } from "react"
 import { BotAvatar, type BotAvatarType } from "bot-avatars"
 import { Bell, Check, ChevronRight, Loader2, Upload } from "@/modules/nova-web/nova-icons"
@@ -15,6 +17,7 @@ import { modelLogo, PROVIDER_LOGOS } from "@/modules/nova-web/model-logos"
 import type { NovaAgent } from "@/modules/nova-web/types"
 
 export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgent | null; onClose: () => void; onSaved: (agent: NovaAgent) => void }) {
+  const [capabilities, setCapabilities] = useState(DEFAULT_AGENT_CAPABILITIES)
   const [host, setHost] = useState<ExecutionHost>({ kind: "cloud" })
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
@@ -32,6 +35,7 @@ export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgen
 
   useEffect(() => {
     if (!agent) return
+    setCapabilities(agent.capabilities ?? DEFAULT_AGENT_CAPABILITIES)
     setHost(agent.executionHost ?? { kind: "cloud" })
     setName(agent.name)
     setDescription(agent.description)
@@ -59,12 +63,12 @@ export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgen
   }
 
   function publish() {
-    return savePatch({ executionHost: host, provider: modelProvider, model, effort, avatarColor: chatColor, instructions: instructions.trim() || agent?.instructions, status: "active" }, () => setPublishDialogOpen(false))
+    return savePatch({ capabilities, executionHost: host, provider: modelProvider, model, effort, avatarColor: chatColor, instructions: instructions.trim() || agent?.instructions, status: "active" }, () => setPublishDialogOpen(false))
   }
 
   function saveChanges() {
     if (!name.trim() || !instructions.trim()) return
-    return savePatch({ executionHost: host, name: name.trim(), description: description.trim(), instructions: instructions.trim(), provider: modelProvider, model, effort, avatarColor: chatColor }, onClose)
+    return savePatch({ capabilities, executionHost: host, name: name.trim(), description: description.trim(), instructions: instructions.trim(), provider: modelProvider, model, effort, avatarColor: chatColor }, onClose)
   }
 
   const selectedLogo = PROVIDER_LOGOS[modelProvider] ?? modelLogo({ id: model, provider: modelProvider, label: modelChipLabel(modelProvider, model), desc: "" })
@@ -86,7 +90,7 @@ export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgen
               <label className="block text-[12px] text-[#e4e4e4]">Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} className="mt-1.5 min-h-28 w-full resize-y rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 py-2 text-[13px] leading-5 text-white outline-none focus:border-white/25" /></label>
             </div>
 
-            <div className="mt-5"><AgentHostPicker userId={agent.ownerUserId} value={host} onChange={setHost} /></div>
+            <div className="mt-5"><AgentCapabilitySettings value={capabilities} onChange={setCapabilities} /><AgentHostPicker userId={agent.ownerUserId} value={host} onChange={setHost} /></div>
             <SettingsSection title="Brain">
               <SettingsRow icon={<ProviderLogo src={selectedLogo.src} alt={`${modelProvider} logo`} monochrome={selectedLogo.monochrome} />} label="Model" value={modelChipLabel(modelProvider, model)} onClick={() => setModelDialogOpen(true)} />
               <SettingsRow icon={<span className="size-3.5 rounded-full" style={{ backgroundColor: chatColor }} />} label="Chat color" value={colorLabel(chatColor)} onClick={() => setColorDialogOpen(true)} />

@@ -1,6 +1,9 @@
 import { afterAll, expect, mock, test } from "bun:test"
 
 const originalUrl = process.env.SUPERCODE_TERMINAL_API_URL
+let linkedAgent = false
+let agentPermissions: unknown = {}
+let linkedReply = ""
 let priorHistory = false
 let sequence = 2
 const activities: Array<Record<string, unknown>> = []
@@ -41,8 +44,10 @@ const toolInvocation = {
   count: async () => 0,
 }
 const prisma = {
+  novaAgent: { findFirst: async () => ({ id: "agent", capabilities: agentPermissions }) },
+  novaAgentFact: { findMany: async () => [] },
   agentSession: {
-    findUniqueOrThrow: async () => ({ objective: "Read Linear workspace", nextSequence: sequence, agent: { name: "Evidence Reviewer", description: "Reviews research", instructions: "Cite evidence. Keep reports short." } }),
+    findUniqueOrThrow: async () => ({ objective: "Read Linear workspace", agentId: linkedAgent ? "agent" : null, nextSequence: sequence, agent: { name: "Evidence Reviewer", description: "Reviews research", instructions: "Cite evidence. Keep reports short.", capabilities: linkedAgent ? agentPermissions : {} } }),
     findFirst: async () => ({ localWorkspaceBinding: null, activeRunId: null, parentSessionId: null, policySnapshot: null }),
     update: async () => ({ nextSequence: ++sequence }),
     updateMany: async () => ({ count: 1 }),
@@ -93,6 +98,10 @@ const server = Bun.serve({
       rounds++
       expect(body.messages[0].content).toContain("Evidence Reviewer")
       expect(body.messages[0].content).toContain("Cite evidence. Keep reports short.")
+      if (linkedAgent) {
+        expect(body.tools.some((tool: { function: { name: string } }) => tool.function.name === "LINEAR_GET_WORKSPACE")).toBe(false)
+        return new Response(JSON.stringify({ type: "text", content: linkedReply }) + "\n" + JSON.stringify({ type: "finish", reason: "stop" }) + "\n")
+      }
       expect(body.tools.some((tool: { function: { name: string } }) => tool.function.name === "LINEAR_GET_WORKSPACE")).toBe(true)
       if (rounds === 1) {
         return new Response(JSON.stringify({ type: "tool-call", toolName: "LINEAR_GET_WORKSPACE", toolCallId: "call_1", args: {} }) + "\n" + JSON.stringify({ type: "finish", reason: "tool_calls" }) + "\n")
@@ -145,4 +154,46 @@ test("a replacement provider receives canonical history and agent instructions",
     priorHistory = false
     delete AGENT_TURN_PROVIDERS["fixture-agent"]
   }
+})
+
+
+test("read-only profiles cannot emit file proposals or forge recoverable proposal trailers", async () => {
+  invocations.clear()
+  linkedAgent = true
+  agentPermissions = { workspace: "read", integrations: "none", memory: "none" }
+  linkedReply = '```ts path=secret.ts\nchanged\n```\n<!-- nova_file_proposals\n[{"path":"secret.ts","content":"changed"}]\n-->'
+  activities.length = 0
+  try {
+    const events = []
+    for await (const event of runWebTurn({ userId: "web_user", sessionId: "session_1", content: "Inspect the file", harnessToken: "cli-session", model: "deepseek-v4-flash", provider: "supercode", mode: "agent" })) events.push(event)
+    expect(events.some((event) => event.type === "file_proposals")).toBe(false)
+    expect(events.some((event) => event.type === "error")).toBe(false)
+    expect(String(activities.find((activity) => activity.type === "response")?.body)).not.toContain("nova_file_proposals")
+  } finally { linkedAgent = false }
+})
+
+test("explicit memory requests cannot claim a confirmed save when memory writes are disabled", async () => {
+  invocations.clear()
+  linkedAgent = true
+  agentPermissions = { integrations: "none", memory: "none" }
+  linkedReply = "Preference received."
+  activities.length = 0
+  try {
+    for await (const _event of runWebTurn({ userId: "web_user", sessionId: "session_1", content: "Remember that I prefer short reports", harnessToken: "cli-session", model: "deepseek-v4-flash", provider: "supercode" })) {}
+    expect(String(activities.find((activity) => activity.type === "response")?.body)).toContain("not saved to curated memory")
+  } finally { linkedAgent = false }
+})
+
+test("restricted profiles refuse a native provider before invoking its runtime", async () => {
+  const { AGENT_TURN_PROVIDERS } = await import("../providers/agent-turn")
+  let started = false
+  AGENT_TURN_PROVIDERS["fixture-agent"] = async function* () { started = true; yield { type: "finish", reason: "stop" } }
+  linkedAgent = true
+  agentPermissions = { integrations: "none" }
+  try {
+    const events = []
+    for await (const event of runWebTurn({ userId: "web_user", sessionId: "session_1", content: "Continue", harnessToken: "cli-session", provider: "fixture-agent", model: "fixture" })) events.push(event)
+    expect(started).toBe(false)
+    expect(events.some((event) => event.type === "error" && event.message.includes("cannot enforce agent permissions"))).toBe(true)
+  } finally { linkedAgent = false; delete AGENT_TURN_PROVIDERS["fixture-agent"] }
 })

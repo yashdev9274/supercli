@@ -1,3 +1,5 @@
+import { capabilityAllows, type AgentCapabilities, type CapabilityTool } from "../agents/capabilities"
+import { toolCapability } from "../agents/tool-capability"
 import { canonicalAccess, classifyComposioTool, responsePolicy } from "@super/agent-runtime"
 import { streamTurn, type BridgeInput } from "./local"
 import { createNovaSessionTools, type SessionAdapters } from "./session-tools"
@@ -74,6 +76,8 @@ function preferTools(tools: ComposioTool[], mode: string): ComposioTool[] {
 export type ChatTransport = import("./client").DurableChatTransport
 
 export async function* streamHarnessAgent(input: {
+  capabilityPolicy?: AgentCapabilities
+  assertCapability?: (tool: CapabilityTool) => Promise<void>
   responseStyle?: "voice"
   chatTransport?: ChatTransport
   journal?: BridgeInput["journal"]
@@ -105,26 +109,28 @@ export async function* streamHarnessAgent(input: {
   input.signal?.throwIfAborted()
   const mode = (input.mode ?? "agent").toLowerCase()
   const policy = responsePolicy(flattenHarnessContent(input.messages.findLast((message) => message.role === "user")?.content ?? ""), mode)
-  const voiceReads = input.responseStyle === "voice" && mode === "chat" && !input.isolatedTools && !input.skipConnectedTools ? createVoiceReadTools(input.token, input.signal) : null
+  const personalTool = (name: string) => name.startsWith("nova_memory_") || name === "nova_history_search"
+  const permits = (tool: CapabilityTool) => !input.capabilityPolicy || capabilityAllows(input.capabilityPolicy, tool)
+  const voiceReads = input.responseStyle === "voice" && mode === "chat" && !input.isolatedTools && !input.skipConnectedTools ? createVoiceReadTools(input.token, input.signal, { allows: (tool) => permits(toolCapability(tool.name, tool)), assert: (tool) => input.assertCapability?.(toolCapability(tool.name, tool)) ?? Promise.resolve() }) : null
   const catalog = input.isolatedTools || input.skipConnectedTools || voiceReads || policy.publicLookup ? { tools: [] as ComposioTool[] } : await requestHarnessComposio<{ tools: ComposioTool[] }>("tools", input.token, {}, input.signal)
   const available = new Map(catalog.tools.map((tool) => [tool.name, tool]))
-  const ranked = preferTools(catalog.tools, mode).slice(0, MAX_TOOLS_TO_MODEL)
+  const ranked = preferTools(catalog.tools.filter((tool) => !personalTool(tool.name) && permits(toolCapability(tool.name, tool))), mode).slice(0, MAX_TOOLS_TO_MODEL)
   const composioTools: HarnessChatTool[] = ranked.map((tool) => ({
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.parameters },
   }))
-  const offeredExtraTools = input.extraTools ?? []
+  const offeredExtraTools = (input.extraTools ?? []).filter((tool) => (!personalTool(tool.function.name) || Boolean(input.capabilityPolicy && input.assertCapability)) && permits(toolCapability(tool.function.name)))
   const extraTools = policy.publicLookup && policy.kind === "quick"
     ? offeredExtraTools.filter((tool) => ["exa_search", "firecrawl_search", "contextdev_search"].includes(tool.function.name))
     : offeredExtraTools
-  const tools: HarnessChatTool[] = [...extraTools, ...composioTools, ...(voiceReads?.tools ?? [])]
+  const tools: HarnessChatTool[] = [...extraTools, ...composioTools, ...(voiceReads?.tools.filter(() => !input.capabilityPolicy || input.capabilityPolicy.integrations !== "none") ?? [])]
   const toolkits = [...new Set(ranked.map((tool) => tool.toolkit).filter(Boolean))]
 
   const messages: HarnessChatMessage[] = [
     ...input.messages,
     {
       role: "system",
-      content: `Nova host context: mode=${mode}. ${policy.publicLookup ? "This is a public web lookup; connected-app discovery was skipped for this turn." : `Available toolkits: ${toolkits.join(", ") || "none"}.`} Native capabilities: ${extraTools.map((tool) => tool.function.name).join(", ") || "none"}.
+      content: `${input.capabilityPolicy ? "Bot agent" : "Nova thread"} host context: mode=${mode}. ${policy.publicLookup ? "This is a public web lookup; connected-app discovery was skipped for this turn." : `Available toolkits: ${toolkits.join(", ") || "none"}.`} Native capabilities: ${extraTools.map((tool) => tool.function.name).join(", ") || "none"}.
 Execution target: ${input.isolatedTools ? "isolated cloud workspace; no laptop access or publication" : "web; no local filesystem or shell unless explicitly offered"}.
 Connected GitHub and native GitHub may authorize different repositories. Discover accessible repositories rather than guessing names. Public research uses server-managed providers independently of app connections; cite returned URLs. Attachments are snapshots, not shell access. Browser apply proposals require full path= file fences and explicit user application. Terminal interaction, global skill installation and automatic mode escalation are unavailable; report those limits instead of simulating them.`,
     },
@@ -142,11 +148,13 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
     mode: mode === "chat" || mode === "plan" ? mode : "agent",
     tools: tools.map((schema) => ({
       ...schema,
-      access: schema.function.name === "computer_run_steps" ? "write" as const : ["computer_list_apps", "computer_list_windows", "computer_get_window_state"].includes(schema.function.name) ? "read" as const : voiceReads?.tools.some((tool) => tool.function.name === schema.function.name) ? "read" as const : extraTools.some((tool) => tool.function.name === schema.function.name)
+      access: schema.function.name.startsWith("nova_memory_") || schema.function.name === "nova_history_search" ? toolCapability(schema.function.name).access : schema.function.name === "computer_run_steps" ? "write" as const : ["computer_list_apps", "computer_list_windows", "computer_get_window_state"].includes(schema.function.name) ? "read" as const : voiceReads?.tools.some((tool) => tool.function.name === schema.function.name) ? "read" as const : extraTools.some((tool) => tool.function.name === schema.function.name)
         ? canonicalAccess(schema.function.name)
         : classifyComposioTool(schema.function.name, available.get(schema.function.name)?.requiresApproval) === "read" ? "read" as const : "write" as const,
     })),
     execute: async (name, args, signal) => {
+      if (!tools.some((tool) => tool.function.name === name)) throw new Error("Tool was not offered")
+      if (!["find_connected_read_tools", "read_connected_app"].includes(name)) await input.assertCapability?.(toolCapability(name, available.get(name)))
       if (voiceReads?.tools.some((tool) => tool.function.name === name)) return voiceReads.execute(name, args)
       if (extraTools.some((tool) => tool.function.name === name)) {
         if (!input.executeExtraTool) throw new Error("Missing native capability adapter")
@@ -168,7 +176,7 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
     const session = createNovaSessionTools({ ...bridge, signal }, { ...input, onSubagentEvent: emit })
     const execute = bridge.execute
     const coordinationTools = policy.kind === "quick" ? session.tools.filter((tool) => tool.function.name === "question") : session.tools
-    const allTools = [...bridge.tools, ...coordinationTools]
+    const allTools = [...bridge.tools, ...coordinationTools.filter((tool) => permits(toolCapability(tool.function.name)))]
     const frozen = await input.checkpoint?.({ messages: bridge.messages, tools: allTools, provider: bridge.provider, model: bridge.model, mode: bridge.mode })
     if (frozen && frozen.tools.some((tool) => !allTools.some((current) => current.function.name === tool.function.name && current.access === tool.access))) throw new Error("Checkpoint capabilities are no longer available")
     yield* streamTurn({
@@ -176,8 +184,14 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
       ...frozen,
       signal,
       tools: frozen?.tools ?? allTools,
-      execute: (name, args, signal) => session.tools.some((tool) => tool.function.name === name)
-        ? session.execute(name, args, signal) : execute(name, args, signal),
+      execute: async (name, args, signal) => {
+        if (!allTools.some((tool) => tool.function.name === name)) throw new Error("Tool was not offered")
+        if (session.tools.some((tool) => tool.function.name === name)) {
+          await input.assertCapability?.(toolCapability(name))
+          return session.execute(name, args, signal)
+        }
+        return execute(name, args, signal)
+      },
     })
   }, input.signal)
 }

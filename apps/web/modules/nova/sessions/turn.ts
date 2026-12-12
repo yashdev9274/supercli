@@ -1,3 +1,8 @@
+import { agentRuntimeIssue } from "../agents/runtime-contract"
+import { agentCapabilities, restrictedCapabilities } from "../agents/capabilities"
+import { agentCapabilityGuard } from "../agents/capability-service"
+import { personalAgentTools } from "../agents/personal-tools"
+import { listAgentFacts, saveAgentFact } from "../agent-memory/facts"
 import { executionHost, hostTurnOptions } from "../agents/host-contract"
 import { agentContext, sandboxSystemPrompt } from "../agents/context"
 import { providerHandoffContext, SessionBusyError } from "./continuity"
@@ -192,7 +197,7 @@ export async function buildTurnContext(
         objective: true,
         policySnapshot: true,
         agentId: true,
-        agent: { select: { name: true, description: true, instructions: true } },
+        agent: { select: { name: true, description: true, instructions: true, capabilities: true } },
         localProject: {
           select: {
             id: true,
@@ -304,7 +309,9 @@ export async function buildTurnContext(
       }
     : null
 
-  const memoryContext = session.agentId
+  const capabilities = agentCapabilities(session.agent?.capabilities)
+  const essential = session.agentId && capabilities.memory !== "none" ? await listAgentFacts(userId, session.agentId).then((facts) => facts.filter((fact) => fact.essential).map((fact) => fact.content)).catch(() => []) : []
+  const memoryContext = session.agentId && capabilities.memory !== "none"
     ? await searchAgentMemory({ userId, agentId: session.agentId, query: fallbackUserContent, limit: 5 }).then((matches) => matches.map((match) => match.content)).catch(() => [])
     : []
 
@@ -315,7 +322,7 @@ export async function buildTurnContext(
     : null
 
   const chatMessages: HarnessChatMessage[] = [
-    { role: "system", content: buildSystemPrompt(session.objective, effort, localProjectNote, mode, memoryContext, session.agent ?? undefined) },
+    { role: "system", content: buildSystemPrompt(session.objective, effort, localProjectNote, mode, [...essential, ...memoryContext], session.agent ?? undefined) },
     ...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []),
     ...window.map((entry) => ({
       role: entry.role,
@@ -323,7 +330,7 @@ export async function buildTurnContext(
     })),
   ]
 
-  return { objective: session.objective, history: [...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []), ...window.filter((entry) => entry.sequence !== currentMessageSequence).map((entry) => ({ role: entry.role, content: entry.content }))], messages: chatMessages, localProject, githubSource, agentId: session.agentId, identity: agentContext(session.agent, memoryContext) }
+  return { objective: session.objective, history: [...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []), ...window.filter((entry) => entry.sequence !== currentMessageSequence).map((entry) => ({ role: entry.role, content: entry.content }))], messages: chatMessages, localProject, githubSource, agentId: session.agentId, capabilities, identity: agentContext(session.agent, [...essential, ...memoryContext]) }
 }
 
 function harnessContentToText(content: HarnessChatMessage["content"]): string {
@@ -499,7 +506,11 @@ export async function* runWebTurn(input: {
     return
   }
   try {
-    const profile = await prisma.agentSession.findFirst({ where: { id: input.sessionId, initiatorMembership: { userId: input.userId, status: "active" } }, select: { agent: { select: { executionHost: true } } } })
+    const profile = await prisma.agentSession.findFirst({ where: { id: input.sessionId, initiatorMembership: { userId: input.userId, status: "active" } }, select: { agent: { select: { executionHost: true, capabilities: true } } } })
+    if (profile?.agent) {
+      const issue = agentRuntimeIssue(profile.agent, input.provider ?? "supercode")
+      if (issue) throw new Error(issue)
+    }
     const host = executionHost(profile?.agent?.executionHost)
     input = { ...input, ...hostTurnOptions(host, input, input.provider) }
     if (host.kind === "desktop") await requireConnectedComputer(input.userId, host.deviceId)
@@ -639,7 +650,17 @@ export async function* runWebTurn(input: {
   let workspace: Awaited<ReturnType<typeof openSandboxWorkspace>> | undefined
   let patchSaved = false
   const turnDeadline = AbortSignal.timeout(WORK_MS)
-  const requestedCancellation = watchCancellation(async () => Boolean((await prisma.agentRun.findUnique({ where: { id: posted.runId }, select: { cancellationAt: true } }))?.cancellationAt))
+  let nativeAgentId: string | null = null
+  const requestedCancellation = watchCancellation(async () => {
+    if ((await prisma.agentRun.findUnique({ where: { id: posted.runId }, select: { cancellationAt: true } }))?.cancellationAt) return true
+    if (nativeAgentId) {
+      // Native loops cannot enforce individual permissions. Stop the attempt if
+      // its formerly unrestricted profile is restricted or becomes unavailable.
+      try { return restrictedCapabilities(await agentCapabilityGuard(input.userId, nativeAgentId).load()) }
+      catch { return true }
+    }
+    return false
+  })
   const turnSignal = AbortSignal.any([...(input.signal ? [input.signal] : []), turnDeadline, requestedCancellation.signal])
 
   try {
@@ -662,11 +683,20 @@ export async function* runWebTurn(input: {
     )
 
     const localBinding = await getLocalWorktreeBinding(input.userId, input.sessionId)
+    const workspaceIds = [localBinding?.workspaceId, context.localProject?.id, context.localProject?.repositoryFullName].filter((id): id is string => Boolean(id))
+    const capabilityGuard = context.agentId ? agentCapabilityGuard(input.userId, context.agentId, workspaceIds) : null
+    const capabilityPolicy = await capabilityGuard?.load()
+    if (capabilityPolicy) context.messages.push({ role: "system", content: `Agent permissions: ${JSON.stringify(capabilityPolicy)}. These are upper bounds on existing host/account access. If workspace access is read only or disabled, do not emit path= replacement files or propose automatic application. Saved facts are curated separately from hosted task history; use memory tools for requested edits.` })
+    const personal = context.agentId ? personalAgentTools(input.userId, context.agentId, input.sessionId) : null
+    if (agentRunner && context.agentId && restrictedCapabilities(capabilityPolicy)) throw new Error("This provider's native runtime cannot enforce agent permissions. Select a hosted chat model.")
+    if (capabilityPolicy?.workspace === "none" && (input.localAttachments?.length || input.localWorktree || input.references?.length)) throw new Error("Workspace access is disabled for this agent")
+    if (input.computerUse && capabilityPolicy?.computer === "none") throw new Error("Computer access is disabled for this agent")
     assertExecutionWorkspace(localBinding, input)
     if (agentRunner && (localBinding || input.localWorktree || input.computerUse)) throw new Error("This provider runtime cannot use the selected desktop or local workspace. Choose a hosted chat model for that workspace; cloud fallback is disabled.")
     await prisma.agentRun.updateMany({ where: { id: posted.runId, status: "gathering_context", cancellationAt: null }, data: {
       policySnapshot: {
-        mode: "web_engineer", toolsAllowed: true, mutationsAllowed: false, requiresApproval: false,
+        mode: "web_engineer", product: context.agentId ? "bot-agent" : "nova-thread", agentId: context.agentId, toolsAllowed: true, mutationsAllowed: false, requiresApproval: false,
+        ...(capabilityPolicy ? { capabilities: capabilityPolicy } : {}),
         execution: {
           host: "cloud", provider: selection.provider, model: selection.model, effort: input.effort ?? null,
           workspace: localBinding ? { workspaceId: localBinding.workspaceId, sourceRef: localBinding.sourceRef, baseSha: localBinding.baseSha } : null,
@@ -678,6 +708,7 @@ export async function* runWebTurn(input: {
     // Lane B: persistent provider session owns its loop; Nova keeps the run
     // record, activity feed, and gateway tools. Skips Lane A context packing.
     if (agentRunner) {
+      nativeAgentId = context.agentId
       const contextNote = [
         providerHandoffContext({ sessionId: input.sessionId, identity: context.identity, history: context.history, workspace: context.localProject ? `Workspace reference: ${context.localProject.displayName}; repository: ${context.localProject.repositoryFullName ?? "local files"}. This is reference identity, not proof of a checkout or access to files. Inspect through authorized tools before acting.` : null }),
         resolvedReferences.context,
@@ -782,7 +813,7 @@ export async function* runWebTurn(input: {
       if (localContext) {
         text += `\n\n${localContext}`
       }
-      if (mode === "agent" && !workspace && (localAttachments.length > 0 || readTarget)) {
+      if (capabilityPolicy?.workspace !== "read" && capabilityPolicy?.workspace !== "none" && mode === "agent" && !workspace && (localAttachments.length > 0 || readTarget)) {
         text += `\n\n[Nova agent mode] Implement now. For EVERY file you change, emit a FULL file body in a fenced block with path=, e.g. \n\`\`\`tsx path=apps/web/modules/nova-web/components/workspace-panel.tsx\n...entire file...\n\`\`\`\nNova will apply those fences to the user's local folder. Do not claim you wrote a file unless you emitted its full path= fence. Do not reply with only a plan.`
       }
       const images = localAttachments.map(imageDataUrl).filter((url): url is string => url !== null)
@@ -858,9 +889,12 @@ export async function* runWebTurn(input: {
       model: selection.model,
       signal: turnSignal,
       mode,
+      capabilityPolicy,
+      assertCapability: capabilityGuard?.assert,
       isolatedTools: Boolean(workspace),
-      extraTools: input.computerUse && !voiceChat && !workspace ? computerToolDefinitions : [...webSearchHarnessTools(), ...(voiceChat ? [] : readTarget ? workspaceTools : workspace?.tools ?? nativeGithubHarnessTools()), ...(browserClaim ? browserHarnessTools() : [])],
+      extraTools: [...(personal?.tools ?? []), ...(input.computerUse && !voiceChat && !workspace ? computerToolDefinitions : [...webSearchHarnessTools(), ...(voiceChat ? [] : readTarget ? workspaceTools : workspace?.tools ?? nativeGithubHarnessTools()), ...(browserClaim ? browserHarnessTools() : [])])],
       executeExtraTool: async (toolName, args, signal) => {
+        if (personal?.tools.some((tool) => tool.function.name === toolName)) return personal.execute(toolName, args)
         signal?.throwIfAborted()
         if (input.computerUse && !workspace && computerToolDefinitions.some((tool) => tool.function.name === toolName)) {
           if (toolName === "computer_run_steps" && mode !== "agent") return { successful: false, error: "Computer actions require Agent mode" }
@@ -1033,16 +1067,17 @@ export async function* runWebTurn(input: {
     }
 
     // Never send cloud changes into browser auto-apply.
-    let proposals = workspace ? [] : parseFileProposals(text)
+    const canPropose = !capabilityGuard || (await capabilityGuard.load()).workspace === "write"
+    let proposals = workspace || !canPropose ? [] : parseFileProposals(text)
     if (!input.localWorktree && context.localProject?.paths?.length) {
       proposals = remapProposals(proposals, context.localProject.paths)
     }
 
-    if (mode === "agent" && !workspace && (localAttachments.length > 0 || readTarget) && proposals.length === 0 && /```/.test(text)) {
+    if (canPropose && mode === "agent" && !workspace && (localAttachments.length > 0 || readTarget) && proposals.length === 0 && /```/.test(text)) {
       throw new Error("The agent returned code without an applicable file path. No file changes were applied. Retry with a request to produce path-labelled file changes.")
     }
 
-    if (mode === "agent" && !workspace && localAttachments.length > 0 && proposals.length === 0) {
+    if (canPropose && mode === "agent" && !workspace && localAttachments.length > 0 && proposals.length === 0) {
       yield {
         type: "status",
         phase: "proposals",
@@ -1102,8 +1137,10 @@ export async function* runWebTurn(input: {
     })
 
     const modelTag = `${selection.provider}:${selection.model}`
+    // Reserved proposal metadata is emitted only by the host, never by model text.
+    let body = text.trim().replace(/<!-- nova_file_proposals[\s\S]*?-->/g, "")
+
     // Append a machine-readable trailer so clients/reloads can still recover proposals.
-    let body = text.trim()
     if (proposals.length > 0) {
       const trailer = [
         "",
@@ -1121,6 +1158,17 @@ export async function* runWebTurn(input: {
       body = `${body}${trailer}`
     }
 
+    const explicitMemory = explicitAgentMemory(content)
+    if (context.agentId && explicitMemory) {
+      try {
+        await capabilityGuard?.assert({ name: "nova_memory_save", domain: "memory", access: "write" })
+        await saveAgentFact(input.userId, context.agentId, { content: explicitMemory }, { sessionId: input.sessionId })
+        body += "\n\nSaved this preference to the agent’s curated memory."
+      } catch {
+        body += "\n\nThis preference was not saved to curated memory. Check the agent’s memory permissions and retry from Manage memory."
+      }
+    }
+
     const [completed] = await Promise.all([
       completeRun({
         runId: posted.runId,
@@ -1132,25 +1180,18 @@ export async function* runWebTurn(input: {
       pendingCloseout ?? Promise.resolve(),
     ])
     if (context.agentId) {
-      void rememberAgentMemory({
-        userId: input.userId,
-        agentId: context.agentId,
-        sessionId: input.sessionId,
-        content: `User request:\n${content.slice(0, 2000)}\n\nAgent result:\n${text.slice(0, 4000)}`,
-        memoryType: "task-result",
-        source: "agent",
-      }).catch(() => undefined)
-      const explicitMemory = explicitAgentMemory(content)
-      if (explicitMemory) {
-        void rememberAgentMemory({
+      const agentId = context.agentId
+      void (async () => {
+        await capabilityGuard?.assert({ name: "task_history_save", domain: "memory", access: "write" })
+        return rememberAgentMemory({
           userId: input.userId,
-          agentId: context.agentId,
+          agentId,
           sessionId: input.sessionId,
-          content: explicitMemory,
-          memoryType: "preference",
-          source: "user",
-        }).catch(() => undefined)
-      }
+          content: `User request:\n${content.slice(0, 2000)}\n\nAgent result:\n${text.slice(0, 4000)}`,
+          memoryType: "task-result",
+          source: "agent",
+        })
+      })().catch(() => undefined)
     }
     yield { type: "activity", activity: completed.activity }
     yield {

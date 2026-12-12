@@ -96,6 +96,7 @@ model User {
   desktopDevices          DesktopDevice[]
   webLocalProjects        WebLocalProject[]
   browserSessions         NovaBrowserSession[]
+  novaCreationRequests    NovaCreationRequest[]
   novaAgents              NovaAgent[]
   novaAgentRoutines       NovaAgentRoutine[]
   agentMemoryLinks         NovaAgentMemoryLink[]
@@ -231,6 +232,8 @@ model NovaAgent {
   avatarType     String       @default("clover")
   avatarColor    String       @default("#3b93ed")
   effort         String       @default("high")
+  capabilities   Json         @default("{}")
+  facts          NovaAgentFact[]
   executionHost  Json         @default("{\"kind\":\"cloud\"}")
   status         String       @default("active")
   createdAt      DateTime     @default(now())
@@ -1460,4 +1463,34 @@ model NovaFeedbackEvent {
   @@index([feedbackId])
   @@index([event])
   @@map("nova_feedback_event")
+}
+
+model NovaAgentFact {
+  id String @id @default(cuid())
+  agentId String
+  agent NovaAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  content String @db.Text
+  essential Boolean @default(false)
+  source String @default("user")
+  sourceSessionId String?
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([agentId, createdAt, id])
+  @@map("nova_agent_fact")
+}
+
+model NovaCreationRequest {
+  id String @id @default(cuid())
+  ownerUserId String
+  ownerUser User @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  operation String
+  requestId String
+  fingerprint String
+  resourceId String
+  createdAt DateTime @default(now())
+
+  @@unique([ownerUserId, operation, requestId])
+  @@map("nova_creation_request")
 }
