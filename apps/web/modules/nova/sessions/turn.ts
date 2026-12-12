@@ -1,5 +1,8 @@
+import { executionHost, hostTurnOptions } from "../agents/host-contract"
 import { agentContext, sandboxSystemPrompt } from "../agents/context"
-import prisma from "@super/db"
+import { providerHandoffContext, SessionBusyError } from "./continuity"
+import { TURN_LEASE_MS } from "./recovery"
+import prisma, { type Prisma } from "@super/db"
 import { computerToolDefinitions } from "@super/nova/computer-use"
 import { requestComputerCall } from "../desktop-control/live"
 import { requireConnectedComputer } from "../desktop-control/connected-computers"
@@ -56,7 +59,7 @@ import {
   TURN_CONTEXT_MAX_ENTRIES,
   buildEarlierContextDigest,
 } from "@/modules/nova/harness/compaction"
-import { postSessionMessage } from "@/modules/nova/sessions/service"
+import { activateQueuedDelivery, postSessionMessage } from "@/modules/nova/sessions/service"
 import { watchCancellation } from "@/modules/nova/sessions/desktop-cancellation"
 import { explicitAgentMemory } from "@/modules/nova/agent-memory/explicit-memory"
 import { rememberAgentMemory, searchAgentMemory } from "@/modules/nova/agent-memory/service"
@@ -173,13 +176,14 @@ ${agent ? "- This is a separate NovaBot conversation. Do not present yourself as
 - The latest user message defines the current task. Earlier requests and assistant answers are context, not pending instructions. Do not redo previous work unless the latest request asks for it. A previous proposed patch is not proof that it was applied; inspect the current relevant files before editing.${localProjectNote ? `\n- ${localProjectNote}` : ""}`
 }
 
-async function buildTurnContext(
+export async function buildTurnContext(
   userId: string,
   sessionId: string,
   triggerSequence: number,
   fallbackUserContent: string,
   effort?: string | null,
   mode?: string | null,
+  currentMessageSequence = triggerSequence,
 ) {
   const [session, messages, responses] = await Promise.all([
     prisma.agentSession.findUniqueOrThrow({
@@ -219,7 +223,7 @@ async function buildTurnContext(
       where: {
         agentSessionId: sessionId,
         sequence: { lte: triggerSequence },
-        type: "response",
+        type: { in: ["response", "error"] },
         body: { not: null },
       },
       orderBy: { sequence: "desc" },
@@ -240,11 +244,11 @@ async function buildTurnContext(
         : [],
     ),
   ]
-    .filter((entry) => entry.content)
+    .filter((entry) => entry.content && !(entry.role === "user" && entry.sequence === currentMessageSequence))
     .sort((a, b) => b.sequence - a.sequence)
 
   const window: typeof entries = []
-  let remaining = TURN_CONTEXT_MAX_CHARS
+  let remaining = TURN_CONTEXT_MAX_CHARS - fallbackUserContent.trim().length
   for (const entry of entries) {
     if (window.length >= TURN_CONTEXT_MAX_ENTRIES || remaining <= 0) break
     const bounded = entry.content.slice(Math.max(0, entry.content.length - remaining))
@@ -276,15 +280,9 @@ async function buildTurnContext(
       select: { sequence: true, type: true, title: true, body: true },
     }),
   ])
-  const earlierContext = buildEarlierContextDigest({ messages: earlierMessages, activities: earlierActivities })
+  const earlierContext = buildEarlierContextDigest({ messages: earlierMessages.filter((message) => message.sequence !== currentMessageSequence), activities: earlierActivities })
 
-  if (!window.some((entry) => entry.role === "user")) {
-    window.push({
-      sequence: triggerSequence,
-      role: "user",
-      content: fallbackUserContent.trim(),
-    })
-  }
+  window.push({ sequence: currentMessageSequence, role: "user", content: fallbackUserContent.trim() })
 
   const githubSource = githubSourceFromPolicy(session.policySnapshot)
   if (githubSource) assertGithubSourceRepository(githubSource, session.localProject?.repositoryFullName)
@@ -325,7 +323,7 @@ async function buildTurnContext(
     })),
   ]
 
-  return { objective: session.objective, messages: chatMessages, localProject, githubSource, agentId: session.agentId, identity: agentContext(session.agent, memoryContext) }
+  return { objective: session.objective, history: [...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []), ...window.filter((entry) => entry.sequence !== currentMessageSequence).map((entry) => ({ role: entry.role, content: entry.content }))], messages: chatMessages, localProject, githubSource, agentId: session.agentId, identity: agentContext(session.agent, memoryContext) }
 }
 
 function harnessContentToText(content: HarnessChatMessage["content"]): string {
@@ -393,6 +391,11 @@ async function writeCompletedRun(input: {
 }) {
   const runStatus = input.status ?? (input.failed ? "failed" : "completed")
   return prisma.$transaction(async (tx) => {
+    const resolved = await tx.agentRun.updateMany({
+      where: { id: input.runId, agentSessionId: input.sessionId, status: { notIn: ["completed", "cancelled", "failed", "interrupted", "uncertain"] }, OR: [{ executionLeaseExpiresAt: null }, { executionLeaseExpiresAt: { gt: new Date() } }] },
+      data: { status: runStatus, executionLeaseExpiresAt: null, version: { increment: 1 }, completedAt: new Date() },
+    })
+    if (resolved.count !== 1) throw new Error("Run already resolved or execution lease expired")
     const seq = await tx.agentSession.update({
       where: { id: input.sessionId },
       data: { nextSequence: { increment: 1 }, updatedAt: new Date() },
@@ -425,17 +428,6 @@ async function writeCompletedRun(input: {
         runId: true,
       },
     })
-    await tx.agentRun.updateMany({
-      where: {
-        id: input.runId,
-        status: { notIn: ["completed", "cancelled", "failed", "interrupted"] },
-      },
-      data: {
-        status: runStatus,
-        version: { increment: 1 },
-        completedAt: new Date(),
-      },
-    })
     await tx.agentSession.updateMany({
       where: { id: input.sessionId, activeRunId: input.runId },
       data: { activeRunId: null },
@@ -466,6 +458,7 @@ export async function* runWebTurn(input: {
   userId: string
   sessionId: string
   resumeRunId?: string
+  deliveryRunId?: string
   content: string
   clientMessageId?: string
   model?: string
@@ -502,6 +495,16 @@ export async function* runWebTurn(input: {
     machineSize = validateMachineSelection(input.machineSize)
   } catch (error) {
     yield { type: "error", message: error instanceof Error ? error.message : "Invalid machine size" }
+    yield { type: "finish", reason: "error" }
+    return
+  }
+  try {
+    const profile = await prisma.agentSession.findFirst({ where: { id: input.sessionId, initiatorMembership: { userId: input.userId, status: "active" } }, select: { agent: { select: { executionHost: true } } } })
+    const host = executionHost(profile?.agent?.executionHost)
+    input = { ...input, ...hostTurnOptions(host, input, input.provider) }
+    if (host.kind === "desktop") await requireConnectedComputer(input.userId, host.deviceId)
+  } catch (error) {
+    yield { type: "error", message: error instanceof Error ? error.message : "Agent host unavailable" }
     yield { type: "finish", reason: "error" }
     return
   }
@@ -546,19 +549,28 @@ export async function* runWebTurn(input: {
 
   const resumed = input.resumeRunId ? await authorizeHarnessRun(input.userId, input.sessionId, input.resumeRunId) : null
   const original = resumed ? await prisma.agentSessionMessage.findFirstOrThrow({ where: { agentSessionId: input.sessionId, metadata: { path: ["runId"], equals: resumed.id } }, include: { agentSession: true } }) : null
-  const posted = resumed && original ? {
-    runId: resumed.id, surfaceId: original.surfaceId!, latestSequence: original.agentSession.nextSequence - 1,
-    message: { id: original.id, sessionId: input.sessionId, surfaceId: original.surfaceId, sequence: original.sequence, role: "user" as const, content: original.content, senderType: "member" as const, senderId: original.senderId!, createdAt: original.createdAt.toISOString() },
-    replayed: false,
-  } : await postSessionMessage({
-    userId: input.userId,
-    sessionId: input.sessionId,
-    content,
-    clientMessageId: input.clientMessageId,
-    surface: "web",
-    references: resolvedReferences.references,
-    localAttachments,
-  })
+  let posted: Awaited<ReturnType<typeof postSessionMessage>>
+  try {
+    posted = input.deliveryRunId ? await activateQueuedDelivery(input.userId, input.sessionId, input.deliveryRunId) : resumed && original ? {
+      runId: resumed.id, surfaceId: original.surfaceId!, latestSequence: original.agentSession.nextSequence - 1,
+      message: { id: original.id, sessionId: input.sessionId, surfaceId: original.surfaceId, sequence: original.sequence, role: "user" as const, content: original.content, senderType: "member" as const, senderId: original.senderId!, createdAt: original.createdAt.toISOString() },
+      replayed: false,
+    } : await postSessionMessage({
+      userId: input.userId,
+      sessionId: input.sessionId,
+      content,
+      clientMessageId: input.clientMessageId,
+      surface: "web",
+      references: resolvedReferences.references,
+      localAttachments,
+      deliveryRequest: input.responseStyle === "voice" ? undefined : JSON.parse(JSON.stringify({ content, provider: selection.provider, model: selection.model, effort: input.effort, mode, machineSize, references: input.references, localAttachments, localWorktree: input.localWorktree, computerUse: input.computerUse, computerDeviceId: input.computerDeviceId })) as Prisma.InputJsonObject,
+    })
+  } catch (error) {
+    if (!(error instanceof SessionBusyError)) throw error
+    yield { type: "status", phase: "waiting", message: error.message }
+    yield { type: "finish", reason: "busy" }
+    return
+  }
   if (!posted) {
     yield { type: "error", message: "Session not found" }
     yield { type: "finish", reason: "error" }
@@ -585,13 +597,18 @@ export async function* runWebTurn(input: {
     latestSequence: posted.latestSequence,
   }
 
+  if (posted.queued) {
+    yield { type: "status", phase: "queued", message: "Task saved in the agent’s Tasks list. Start it when the current work finishes or is reviewed.", runId: posted.runId }
+    yield { type: "finish", reason: "queued", runId: posted.runId, latestSequence: posted.latestSequence }
+    return
+  }
   if (posted.replayed) {
     yield { type: "finish", reason: "replayed", runId: posted.runId, latestSequence: posted.latestSequence }
     return
   }
   const claim = await prisma.agentRun.updateMany({
     where: { id: posted.runId, status: resumed ? "awaiting_input" : "queued", cancellationAt: null, ...(resumed ? { version: resumed.version } : {}) },
-    data: { status: "gathering_context", version: { increment: 1 } },
+    data: { status: "gathering_context", attempt: { increment: 1 }, executionLeaseExpiresAt: new Date(Date.now() + TURN_LEASE_MS), version: { increment: 1 } },
   })
   if (claim.count !== 1) {
     // A newly queued turn has not started a provider or workspace yet. Resolve a
@@ -637,17 +654,32 @@ export async function* runWebTurn(input: {
     const context = await buildTurnContext(
       input.userId,
       input.sessionId,
-      posted.message.sequence,
+      input.deliveryRunId ? posted.latestSequence : posted.message.sequence,
       content,
       input.effort,
       mode,
+      posted.message.sequence,
     )
+
+    const localBinding = await getLocalWorktreeBinding(input.userId, input.sessionId)
+    assertExecutionWorkspace(localBinding, input)
+    if (agentRunner && (localBinding || input.localWorktree || input.computerUse)) throw new Error("This provider runtime cannot use the selected desktop or local workspace. Choose a hosted chat model for that workspace; cloud fallback is disabled.")
+    await prisma.agentRun.updateMany({ where: { id: posted.runId, status: "gathering_context", cancellationAt: null }, data: {
+      policySnapshot: {
+        mode: "web_engineer", toolsAllowed: true, mutationsAllowed: false, requiresApproval: false,
+        execution: {
+          host: "cloud", provider: selection.provider, model: selection.model, effort: input.effort ?? null,
+          workspace: localBinding ? { workspaceId: localBinding.workspaceId, sourceRef: localBinding.sourceRef, baseSha: localBinding.baseSha } : null,
+          computerDeviceId: input.computerDeviceId ?? null,
+        },
+      },
+    } })
 
     // Lane B: persistent provider session owns its loop; Nova keeps the run
     // record, activity feed, and gateway tools. Skips Lane A context packing.
     if (agentRunner) {
       const contextNote = [
-        ...(context.agentId ? [context.identity] : []),
+        providerHandoffContext({ sessionId: input.sessionId, identity: context.identity, history: context.history, workspace: context.localProject ? `Workspace reference: ${context.localProject.displayName}; repository: ${context.localProject.repositoryFullName ?? "local files"}. This is reference identity, not proof of a checkout or access to files. Inspect through authorized tools before acting.` : null }),
         resolvedReferences.context,
         formatLocalAttachmentsContext(localAttachments),
       ].filter(Boolean).join("\n\n") || null
@@ -673,7 +705,6 @@ export async function* runWebTurn(input: {
       })
     }
 
-    const localBinding = await getLocalWorktreeBinding(input.userId, input.sessionId)
     if (input.computerUse) {
       if (!input.computerDeviceId) throw new Error("Select a connected Nova desktop in Computer use settings")
       const computer = await requireConnectedComputer(input.userId, input.computerDeviceId)

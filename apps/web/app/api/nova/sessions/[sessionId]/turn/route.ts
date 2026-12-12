@@ -18,6 +18,7 @@ import { isManagedProvider, managedTransportPair } from "@/modules/nova/harness/
 import type { ChatTransport } from "@/modules/nova/harness/agent"
 import { ensureHarnessToken } from "@/modules/nova/harness/auth"
 import { referencesInputSchema } from "@/modules/nova/references/contracts"
+import { readQueuedDelivery } from "@/modules/nova/sessions/service"
 import { runWebTurn } from "@/modules/nova/sessions/turn"
 import { agentTurnFor } from "@/modules/nova/providers/agent-turn"
 import { resumeHarnessInput } from "@/modules/nova/harness/durable-store"
@@ -30,6 +31,7 @@ import { getLocalWorktreeBinding } from "@/modules/nova/local-projects/worktree-
 
 const turnSchema = z.object({
   content: z.string().trim().min(1).max(20_000),
+  deliveryRunId: z.string().min(1).max(128).optional(),
   resumeRunId: z.string().min(1).max(128).optional(),
   clientMessageId: z.string().trim().min(1).max(128).optional(),
   model: z.string().trim().min(1).max(128).optional(),
@@ -65,6 +67,9 @@ export async function POST(
   try {
     body = await request.json()
     const resume = z.object({ resumeRunId: z.string().min(1).max(128) }).safeParse(body)
+    const delivery = z.object({ deliveryRunId: z.string().min(1).max(128) }).safeParse(body)
+    if (delivery.success && resume.success) throw new Error("Choose one delivery to resume")
+    if (delivery.success) body = { ...await readQueuedDelivery(session.user.id, sessionId, delivery.data.deliveryRunId), deliveryRunId: delivery.data.deliveryRunId }
     if (resume.success) body = { ...await resumeHarnessInput(session.user.id, sessionId, resume.data.resumeRunId), resumeRunId: resume.data.resumeRunId }
   } catch {
     return Response.json({ error: "Resume unavailable or invalid request" }, { status: 409 })
@@ -192,6 +197,7 @@ export async function POST(
           userId: session.user.id,
           sessionId,
           resumeRunId: parsed.data.resumeRunId,
+          deliveryRunId: parsed.data.deliveryRunId,
           content: parsed.data.content,
           clientMessageId: parsed.data.clientMessageId,
           model,

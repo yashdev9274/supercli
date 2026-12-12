@@ -88,7 +88,7 @@ const postMessage = mock(async (input: unknown) => {
 })
 
 mock.module("@super/db", () => ({ default: db }))
-mock.module("./service", () => ({ postSessionMessage: postMessage }))
+mock.module("./service", () => ({ activateQueuedDelivery: async () => { throw new Error("Unexpected queued activation in this fixture") }, postSessionMessage: postMessage }))
 
 const requests: Array<{
   path: string

@@ -231,6 +231,7 @@ model NovaAgent {
   avatarType     String       @default("clover")
   avatarColor    String       @default("#3b93ed")
   effort         String       @default("high")
+  executionHost  Json         @default("{\"kind\":\"cloud\"}")
   status         String       @default("active")
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -303,6 +304,11 @@ model NovaAgentRoutineRun {
   deliveryId     String
   status         String @default("queued")
   reason         String? @db.Text
+  claimToken     String?
+  cancellationAt DateTime?
+  attempt        Int @default(0)
+  startedAt      DateTime?
+  leaseExpiresAt DateTime?
   agentSessionId String? @unique
   agentSession   AgentSession? @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
   createdAt      DateTime @default(now())
@@ -311,6 +317,7 @@ model NovaAgentRoutineRun {
   @@unique([routineId, deliveryId])
   @@index([routineId, createdAt])
   @@index([status, createdAt])
+  @@index([status, leaseExpiresAt])
   @@map("nova_agent_routine_run")
 }
 
@@ -682,6 +689,7 @@ model AgentSession {
   localProjectId        String?
   localProject          WebLocalProject?        @relation(fields: [localProjectId], references: [id], onDelete: SetNull)
   localWorkspaceBinding Json?
+  providerSessionBindings Json?
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
   completedAt           DateTime?
@@ -857,6 +865,8 @@ model AgentRun {
   version          Int          @default(1)
   cancellationAt   DateTime?
   cancellationReason String?
+  executionLeaseExpiresAt DateTime?
+  attempt          Int          @default(0)
   startedAt        DateTime?
   completedAt      DateTime?
   createdAt        DateTime     @default(now())
@@ -872,6 +882,7 @@ model AgentRun {
 
   @@index([agentSessionId, status, createdAt])
   @@index([desktopDeviceId, status])
+  @@index([status, executionLeaseExpiresAt])
   @@map("agent_run")
 }
 

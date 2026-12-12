@@ -23,3 +23,13 @@ export async function saveRoutine(userId: string, agentId: string, raw: unknown,
   return serialize(row)
 }
 export async function deleteRoutine(userId: string, agentId: string, id: string) { const organizationId = await agentFor(userId, agentId); const store = routineStore(); if (!await store.findFirst({ where: { id, agentId, organizationId }, select: { id: true } })) throw routineError("Routine not found", 404); await store.delete({ where: { id } }) }
+
+export async function resolveRoutineRun(userId: string, agentId: string, routineId: string, runId: string) {
+  const organizationId = await agentFor(userId, agentId)
+  const result = await prisma.novaAgentRoutineRun.updateMany({
+    where: { id: runId, routineId, status: "uncertain", routine: { agentId, organizationId, ownerUserId: userId } },
+    data: { status: "reviewed", reason: "Outcome reviewed by the owner. This delivery will not be replayed.", completedAt: new Date() },
+  })
+  if (result.count !== 1) throw routineError("Uncertain run not found or already reviewed", 409)
+  return { status: "reviewed" }
+}

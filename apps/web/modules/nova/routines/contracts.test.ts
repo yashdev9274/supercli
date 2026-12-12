@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { routineSlot } from "./contracts"
+import { routineInputSchema, routineSlot } from "./contracts"
 
 describe("routineSlot", () => {
   test("matches a daily routine in its configured timezone", () => {
@@ -28,4 +28,9 @@ describe("routineSlot", () => {
 
     expect(slot).toBe("2026-11-13:09:00:Asia/Calcutta")
   })
+})
+
+
+test("legacy thread settings normalize to independent routine deliveries", () => {
+  expect(routineInputSchema.parse({ name: "Brief", instructions: "Research", hour: 9, minute: 0, timezone: "UTC", separateThread: false }).separateThread).toBe(true)
 })

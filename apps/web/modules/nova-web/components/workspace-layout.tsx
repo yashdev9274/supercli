@@ -1,9 +1,10 @@
 "use client"
 
-import { useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useDefaultLayout } from "react-resizable-panels"
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import styles from "./workspace-layout.module.css"
 
 const storage = {
   getItem(key: string) {
@@ -31,7 +32,16 @@ export function WorkspaceLayout({ children, open, renderWorkspace }: {
   const { defaultLayout, onLayoutChange } = useDefaultLayout({ id: "nova:workspace-split:v1", storage })
   const workspace = open ? renderWorkspace(expanded, () => setExpanded((value) => !value)) : null
 
-  if (!desktop || !open || expanded) {
+  useEffect(() => {
+    if (!expanded) return
+    const restore = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExpanded(false)
+    }
+    window.addEventListener("keydown", restore)
+    return () => window.removeEventListener("keydown", restore)
+  }, [expanded])
+
+  if (!desktop || !open) {
     return (
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
@@ -45,7 +55,7 @@ export function WorkspaceLayout({ children, open, renderWorkspace }: {
   }
 
   return (
-    <ResizablePanelGroup orientation="horizontal" defaultLayout={defaultLayout} onLayoutChange={onLayoutChange} className="min-h-0 flex-1">
+    <ResizablePanelGroup orientation="horizontal" defaultLayout={defaultLayout} onLayoutChange={expanded ? undefined : onLayoutChange} className={`relative min-h-0 flex-1 ${expanded ? styles.expanded : ""}`}>
       <ResizablePanel id="conversation" defaultSize="60%" minSize="380px">
         <div className="flex h-full min-h-0 flex-col">{children}</div>
       </ResizablePanel>

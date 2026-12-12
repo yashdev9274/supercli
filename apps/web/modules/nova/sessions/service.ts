@@ -1,4 +1,5 @@
-import prisma from "@super/db"
+import { SessionBusyError } from "./continuity"
+import prisma, { type Prisma } from "@super/db"
 import { resolveGithubSource } from "@/modules/nova/local-projects/github"
 import { assertGithubSourceRepository, githubSourceFromPolicy, type GithubSource } from "@/modules/nova/local-projects/github-source"
 import {
@@ -358,6 +359,7 @@ export type PostedSessionMessage = {
   surfaceId: string
   latestSequence: number
   replayed?: boolean
+  queued?: boolean
 }
 
 export async function postSessionMessage(input: {
@@ -367,6 +369,7 @@ export async function postSessionMessage(input: {
   clientMessageId?: string
   surface?: NovaSurfaceProvider
   references?: NovaReference[]
+  deliveryRequest?: Prisma.InputJsonObject
   localAttachments?: LocalAttachment[]
 }): Promise<PostedSessionMessage | null> {
   const content = input.content.trim()
@@ -389,6 +392,11 @@ export async function postSessionMessage(input: {
 
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM agent_session WHERE id = ${input.sessionId} AND "organizationId" = ${organizationId} FOR UPDATE`
+    const locked = await tx.agentSession.findFirst({
+      where: { id: input.sessionId, organizationId, OR: [{ agentId: null }, { initiatorMembershipId: membership.id, agent: { ownerUserId: input.userId, status: "active" } }] },
+      select: { id: true, status: true, activeRunId: true, localWorkspaceBinding: true, agentId: true },
+    })
+    if (!locked) return null
   if (clientMessageId) {
     const existing = await tx.agentSessionMessage.findFirst({
       where: {
@@ -428,11 +436,9 @@ export async function postSessionMessage(input: {
     }
   }
 
-    const locked = await tx.agentSession.findFirst({
-      where: { id: input.sessionId, organizationId },
-      select: { id: true, status: true },
-    })
-    if (!locked) return null
+    let queued = false
+    try { await assertSessionCapacity(tx, input.userId, organizationId, membership.id, locked) }
+    catch (error) { if (!input.deliveryRequest || !locked.agentId || !(error instanceof SessionBusyError)) throw error; queued = true }
 
     const messageSeq = await tx.agentSession.update({
       where: { id: locked.id },
@@ -477,12 +483,13 @@ export async function postSessionMessage(input: {
           mutationsAllowed: false,
           requiresApproval: false,
           surface: surfaceProvider,
+          ...(input.deliveryRequest ? { deliveryRequest: input.deliveryRequest } : {}),
         },
         startedAt: new Date(),
       },
       select: { id: true },
     })
-    await tx.agentSession.update({
+    if (!queued) await tx.agentSession.update({
       where: { id: locked.id },
       data: { activeRunId: run.id },
     })
@@ -502,9 +509,9 @@ export async function postSessionMessage(input: {
         runId: run.id,
         sequence: activitySeq.nextSequence - 1,
         type: "acknowledgement",
-        status: "working",
-        title: "Nova is working",
-        body: "Gathering context and planning the next step.",
+        status: queued ? "queued" : "working",
+        title: queued ? "Task queued" : "Nova is working",
+        body: queued ? "Saved while this agent or workspace is busy. Start this delivery from the agent’s Tasks list when its active work has finished or been reviewed." : "Gathering context and planning the next step.",
         data: { phase: "accepted" },
       },
     })
@@ -513,6 +520,7 @@ export async function postSessionMessage(input: {
       select: { nextSequence: true },
     })
     return {
+      queued,
       message: {
         id: message.id,
         sessionId: locked.id,
@@ -647,4 +655,53 @@ export async function regenerateAgentSessionTitle(userId: string, sessionId: str
   const title = await generateThreadTitle(firstUserMessage?.content ?? session.title ?? session.objective)
   await prisma.agentSession.update({ where: { id: sessionId }, data: { title } })
   return { title, session: await getAgentSession(userId, sessionId) }
+}
+
+async function assertSessionCapacity(tx: Prisma.TransactionClient, userId: string, organizationId: string, membershipId: string, locked: { id: string; activeRunId?: string | null; agentId?: string | null; localWorkspaceBinding: Prisma.JsonValue | null }) {
+  if (locked.activeRunId) throw new SessionBusyError()
+  if (locked.agentId) {
+    await tx.$queryRaw`SELECT id FROM nova_agent WHERE id = ${locked.agentId} FOR UPDATE`
+    const agent = await tx.novaAgent.findFirst({ where: { id: locked.agentId, ownerUserId: userId, organizationId, status: "active" }, select: { id: true } })
+    if (!agent) throw new Error("This agent is unavailable or archived")
+    const writer = await tx.agentSession.findFirst({ where: { id: { not: locked.id }, agentId: locked.agentId, activeRunId: { not: null } }, select: { id: true } })
+    const routine = await tx.novaAgentRoutineRun.findFirst({ where: { status: { in: ["running", "uncertain"] }, routine: { agentId: locked.agentId } }, select: { id: true } })
+    if (writer || routine) throw new SessionBusyError()
+  }
+
+  const binding = locked.localWorkspaceBinding
+  const workspaceId = binding && typeof binding === "object" && !Array.isArray(binding) && typeof binding.workspaceId === "string" ? binding.workspaceId : null
+  if (workspaceId) {
+    const workspaceKey = `${organizationId}:${membershipId}:${workspaceId}`
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${workspaceKey}, 0))`
+    const writer = await tx.agentSession.findFirst({
+      where: { id: { not: locked.id }, organizationId, initiatorMembershipId: membershipId, activeRunId: { not: null }, localWorkspaceBinding: { path: ["workspaceId"], equals: workspaceId } },
+      select: { id: true },
+    })
+    if (writer) throw new SessionBusyError()
+  }
+
+}
+
+export async function readQueuedDelivery(userId: string, sessionId: string, runId: string) {
+  const run = await prisma.agentRun.findFirst({ where: { id: runId, agentSessionId: sessionId, status: "queued", cancellationAt: null, agentSession: { initiatorMembership: { userId, status: "active" }, organization: { memberships: { some: { userId, status: "active" } } } } } })
+  const policy = run?.policySnapshot
+  const request = policy && typeof policy === "object" && !Array.isArray(policy) ? policy.deliveryRequest : null
+  if (!request || typeof request !== "object" || Array.isArray(request)) throw new Error("Queued delivery unavailable or already started")
+  return request
+}
+
+export async function activateQueuedDelivery(userId: string, sessionId: string, runId: string): Promise<PostedSessionMessage> {
+  const organizationId = await ensureUserOrganization(userId)
+  const membership = await membershipForUser(userId, organizationId)
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM agent_session WHERE id = ${sessionId} AND "organizationId" = ${organizationId} FOR UPDATE`
+    const locked = await tx.agentSession.findFirst({ where: { id: sessionId, organizationId, initiatorMembershipId: membership.id }, select: { id: true, activeRunId: true, agentId: true, localWorkspaceBinding: true, nextSequence: true } })
+    const run = await tx.agentRun.findFirst({ where: { id: runId, agentSessionId: sessionId, status: "queued", cancellationAt: null } })
+    if (!locked || !run) throw new Error("Queued delivery unavailable or already started")
+    await assertSessionCapacity(tx, userId, organizationId, membership.id, { ...locked, activeRunId: locked.activeRunId === runId ? null : locked.activeRunId })
+    const original = await tx.agentSessionMessage.findFirstOrThrow({ where: { agentSessionId: sessionId, metadata: { path: ["runId"], equals: runId } } })
+    if (!original.surfaceId) throw new Error("Queued delivery has no conversation surface")
+    await tx.agentSession.update({ where: { id: sessionId }, data: { activeRunId: runId } })
+    return { runId, surfaceId: original.surfaceId, latestSequence: locked.nextSequence - 1, message: { id: original.id, sessionId, surfaceId: original.surfaceId, sequence: original.sequence, role: "user", content: original.content, senderType: "member", senderId: membership.id, createdAt: original.createdAt.toISOString() } }
+  })
 }

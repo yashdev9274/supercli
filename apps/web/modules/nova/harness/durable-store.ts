@@ -12,7 +12,7 @@ export async function authorizeHarnessRun(userId: string, sessionId: string, run
   if (membership?.status !== "active") throw new Error("Active membership required")
   const run = await prisma.agentRun.findFirst({ where: { id: runId, agentSessionId: sessionId, agentSession: { organizationId, initiatorMembershipId: membership.id } } })
   if (!run) throw new Error("Run not found")
-  if (run.cancellationAt || ["cancelled", "failed", "completed"].includes(run.status)) throw new Error("Run is no longer resumable")
+  if (run.cancellationAt || ["cancelled", "failed", "completed", "interrupted", "uncertain"].includes(run.status)) throw new Error("Run is no longer resumable")
   const session = await prisma.agentSession.findUniqueOrThrow({ where: { id: sessionId } })
   if (session.activeRunId !== runId) throw new Error("Another turn superseded this run")
   return run

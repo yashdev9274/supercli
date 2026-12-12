@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { CalendarDays, ChevronRight, Loader2, Plus, Trash2 } from "@/modules/nova-web/nova-icons"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
-import { createAgentRoutine, deleteAgentRoutine, listAgentRoutines, updateAgentRoutine, type AgentRoutine } from "@/modules/nova-web/api"
+import { createAgentRoutine, deleteAgentRoutine, listAgentRoutines, updateAgentRoutine, resolveAgentRoutineRun, type AgentRoutine } from "@/modules/nova-web/api"
 
 const button = "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.025] px-3 text-xs text-neutral-300 transition hover:bg-white/[0.07] disabled:opacity-40"
 const input = "h-9 w-full rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 text-[12px] text-white outline-none focus:border-white/25"
@@ -18,7 +18,7 @@ const emptyDraft = () => ({
   minute: 0,
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   requiresCalendar: true,
-  separateThread: false,
+  separateThread: true,
   status: "active" as "active" | "paused",
 })
 
@@ -54,6 +54,20 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
     void checkCalendar()
   }, [agentId])
 
+  async function reviewRun(runId: string) {
+    if (!selected) return
+    setSaving(true)
+    setError(null)
+    try {
+      await resolveAgentRoutineRun(agentId, selected.id, runId)
+      const result = await listAgentRoutines(agentId)
+      setRoutines(result.routines)
+      setSelected(result.routines.find((routine) => routine.id === selected.id) ?? null)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not record the review")
+    } finally { setSaving(false) }
+  }
+
   function edit(routine: AgentRoutine) {
     setSelected(routine)
     setDraft({
@@ -65,7 +79,7 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
       minute: routine.minute,
       timezone: routine.timezone,
       requiresCalendar: routine.requiresCalendar,
-      separateThread: routine.separateThread,
+      separateThread: true,
       status: routine.status,
     })
   }
@@ -212,10 +226,16 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
                 <label className="flex items-center gap-2 text-xs text-neutral-300">
                   <input type="checkbox" checked={draft.status === "active"} onChange={(event) => setDraft({ ...draft, status: event.target.checked ? "active" : "paused" })} />Active
                 </label>
-                <label className="flex items-center gap-2 text-xs text-neutral-300">
-                  <input type="checkbox" checked={draft.separateThread} onChange={(event) => setDraft({ ...draft, separateThread: event.target.checked })} />Run in a separate thread
-                </label>
+                <p className="text-xs text-neutral-500">Each run opens a separate conversation so its result and recovery state remain independent.</p>
               </div>
+              {selected?.runs.length ? <div className="mt-5 space-y-2 border-t border-white/[0.08] pt-4">
+                <div className="flex items-center justify-between"><h3 className="text-xs font-medium">Recent runs</h3><button type="button" className={button} disabled={loading || saving} onClick={() => void listAgentRoutines(agentId).then((result) => { setRoutines(result.routines); setSelected(result.routines.find((routine) => routine.id === selected.id) ?? null) }).catch(() => setError("Could not refresh runs"))}>Refresh</button></div>
+                {selected.runs.map((run) => <div key={run.id} className="rounded-lg border border-white/[0.08] p-3 text-xs text-neutral-300">
+                  <p>{run.status} · {new Date(run.createdAt).toLocaleString()}</p>
+                  {run.reason ? <p className="mt-1 text-neutral-400">{run.reason}</p> : null}
+                  {run.status === "uncertain" ? <><p className="mt-2 text-amber-200">Scheduling is held until this outcome is reviewed. Check external effects before continuing.</p><button type="button" className={cn(button, "mt-2")} disabled={saving} onClick={() => void reviewRun(run.id)}>I reviewed the outcome · allow future runs</button></> : null}
+                </div>)}
+              </div> : null}
               {error ? <p role="alert" className="mt-4 text-xs text-amber-200">{error}</p> : null}
               <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.08] pt-4">
                 <button type="button" className={button} onClick={onClose}>Cancel</button>

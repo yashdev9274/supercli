@@ -1,9 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useRef, useState } from "react"
 import { Globe, Hand, Loader2, Play, RefreshCw, Square } from "@/modules/nova-web/nova-icons"
 
-import { browserLiveViewUrl } from "@/modules/nova-web/browser-view"
+import { browserEmbedUrl } from "@/modules/nova-web/browser-view"
+import { browserViewport, resizeBrowserViewport } from "@/modules/nova-web/browser-viewport"
 import { readBrowserResponse } from "@/modules/nova-web/browser-response"
 import { useVisiblePolling } from "@/modules/nova-web/use-visible-polling"
 
@@ -22,12 +23,16 @@ type BrowserState = {
 
 const buttonClass = "inline-flex items-center justify-center gap-1.5 rounded-md border border-white/[0.08] px-2.5 py-1.5 text-[11px] text-[#c0c0c0] hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40"
 
-export function BrowserPane({ sessionId }: { sessionId: string }) {
+export const BrowserPane = memo(function BrowserPane({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<BrowserState | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [disconnected, setDisconnected] = useState(false)
+  const [showNavigation, setShowNavigation] = useState(false)
+  const [frameLoad, setFrameLoad] = useState<{ url: string; status: "loaded" | "failed" } | null>(null)
   const frame = useRef<HTMLIFrameElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
+  const latestLiveView = useRef<string | null>(null)
   const mounted = useRef(true)
   const inFlight = useRef(false)
   const endpoint = `/api/nova/sessions/${encodeURIComponent(sessionId)}/browser`
@@ -40,8 +45,8 @@ export function BrowserPane({ sessionId }: { sessionId: string }) {
   const request = useCallback(async (method = "GET", control?: "user" | "agent", reconnect = false) => {
     if (inFlight.current) return
     inFlight.current = true
+    if (method !== "GET" || reconnect) setPending(true)
     if (method !== "GET") {
-      setPending(true)
       // Remove the interactive surface before changing ownership.
       setState((current) => current ? { ...current, browser: current.browser ? { ...current.browser, liveViewUrl: undefined } : null } : null)
     }
@@ -55,6 +60,7 @@ export function BrowserPane({ sessionId }: { sessionId: string }) {
       const data = await readBrowserResponse(response)
       if (!mounted.current) return
       const next = data as BrowserState
+      latestLiveView.current = next.browser?.liveViewUrl ?? null
       setState((current) => {
         if (method === "GET" && !reconnect && current?.browser?.liveViewUrl && next.browser?.liveViewUrl && current.browser.id === next.browser.id && next.browser.control === "user" && !next.browser.busy) {
           return { ...next, browser: { ...next.browser, liveViewUrl: current.browser.liveViewUrl } }
@@ -77,8 +83,44 @@ export function BrowserPane({ sessionId }: { sessionId: string }) {
   const refresh = useCallback(() => request(), [request])
   useVisiblePolling(refresh, state?.browser ? 20_000 : 60_000, true)
   const browser = state?.browser
-  const liveUrl = browser?.control === "user" && !browser.busy && !disconnected ? browserLiveViewUrl(browser.liveViewUrl) : null
+  const liveUrl = browser?.control === "user" && !browser.busy && !disconnected ? browserEmbedUrl(browser.liveViewUrl, showNavigation) : null
   const active = browser && !["ended", "failed", "expired"].includes(browser.status)
+  const frameLoaded = frameLoad?.url === liveUrl && frameLoad.status === "loaded"
+  const frameFailed = frameLoad?.url === liveUrl && frameLoad.status === "failed"
+
+  useEffect(() => {
+    const element = viewport.current
+    if (!liveUrl || !element || !frameLoaded) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let controller: AbortController | undefined
+    let previous = ""
+    const fit = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const size = browserViewport(element.clientWidth, element.clientHeight, showNavigation)
+        if (!size || `${size.width}:${size.height}` === previous) return
+        controller?.abort()
+        controller = new AbortController()
+        void resizeBrowserViewport(latestLiveView.current ?? liveUrl, size, controller.signal).then(() => {
+          previous = `${size.width}:${size.height}`
+        }).catch((failure) => setError(failure.message))
+      }, 250)
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(element)
+    fit()
+    return () => {
+      clearTimeout(timer)
+      controller?.abort()
+      observer.disconnect()
+    }
+  }, [liveUrl, frameLoaded, showNavigation])
+
+  useEffect(() => {
+    if (!liveUrl || frameLoaded || frameFailed) return
+    const timeout = setTimeout(() => setFrameLoad({ url: liveUrl, status: "failed" }), 15_000)
+    return () => clearTimeout(timeout)
+  }, [liveUrl, frameLoaded, frameFailed])
 
   useEffect(() => {
     if (!liveUrl) return
@@ -91,10 +133,11 @@ export function BrowserPane({ sessionId }: { sessionId: string }) {
   }, [liveUrl])
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#151517]">
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] px-3 py-2">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[#151517]">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.08] px-3 py-1">
         <span className={`size-1.5 rounded-full ${active ? "bg-emerald-400" : "bg-[#555]"}`} />
         <span className="min-w-0 flex-1 text-[11px] text-[#a1a1aa]">{active ? browser.busy ? "Finishing browser action…" : browser.control === "agent" ? "Nova has control" : "You have control" : "Browserbase"}</span>
+        {liveUrl ? <button type="button" disabled={pending} aria-label={showNavigation ? "Hide browser address bar" : "Show browser address bar"} title={showNavigation ? "Hide browser address bar" : "Show browser address bar"} aria-pressed={showNavigation} onClick={() => { void request("GET", undefined, true).then(() => setShowNavigation((current) => !current)) }} className={buttonClass}><Globe className="size-3" /></button> : null}
         <button type="button" aria-label="Reconnect browser view" disabled={pending} onClick={() => void request("GET", undefined, true)} className={buttonClass}><RefreshCw className="size-3" /></button>
         {active ? (
           <>
@@ -106,9 +149,19 @@ export function BrowserPane({ sessionId }: { sessionId: string }) {
         ) : null}
       </div>
       {error || browser?.connectionError ? <div role="alert" className="border-b border-amber-400/10 bg-amber-400/[0.04] px-3 py-2 text-xs leading-5 text-amber-200">{error || browser?.connectionError}</div> : null}
-      <div className="relative min-h-0 flex-1">
+      <div ref={viewport} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         {liveUrl ? (
-          <iframe ref={frame} title="Shared Nova browser" src={liveUrl} sandbox="allow-same-origin allow-scripts" allow="clipboard-read; clipboard-write" referrerPolicy="no-referrer" className="h-full w-full border-0 bg-[#151517]" />
+          <>
+            <iframe key={liveUrl} ref={frame} title="Shared Nova browser" src={liveUrl} sandbox="allow-same-origin allow-scripts" allow="clipboard-read; clipboard-write" referrerPolicy="no-referrer" loading="eager" onLoad={() => setFrameLoad({ url: liveUrl, status: "loaded" })} onError={() => setFrameLoad({ url: liveUrl, status: "failed" })} className="absolute inset-0 block h-full w-full border-0 bg-[#151517]" />
+            {!frameLoaded ? (
+              <div role={frameFailed ? "alert" : "status"} className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#151517] px-6 text-center text-xs text-[#a1a1aa]">
+                {frameFailed ? <>
+                  <p>The browser view could not load. Reconnect to get a fresh connection.</p>
+                  <button type="button" disabled={pending} onClick={() => void request("GET", undefined, true)} className={buttonClass}>Reconnect browser view</button>
+                </> : <><Loader2 className="size-4 animate-spin" /><p>Loading browser view…</p></>}
+              </div>
+            ) : null}
+          </>
         ) : (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
             <div className="mb-5 flex size-14 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.025]"><Globe className="size-6 text-[#a1a1aa]" strokeWidth={1.25} /></div>
@@ -124,4 +177,4 @@ export function BrowserPane({ sessionId }: { sessionId: string }) {
       </div>
     </div>
   )
-}
+})

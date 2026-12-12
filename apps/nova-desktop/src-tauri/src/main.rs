@@ -199,6 +199,25 @@ fn trusted_origin(label: &str, url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
 }
+fn embedded_navigation_allowed(url: &Url) -> bool {
+    if trusted_origin("main", url) {
+        return true;
+    }
+    // WKWebView sends iframe loads through on_navigation too. Match the
+    // shared BrowserPane's live-view allowlist so its iframe stays in Nova.
+    url.scheme() == "https"
+        && matches!(url.host_str(), Some("www.browserbase.com" | "browserbase.com"))
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            url.path(),
+            "/devtools/inspector.html"
+                | "/devtools-fullscreen/inspector.html"
+                // Browserbase redirects its documented fullscreen URL here.
+                | "/devtools-fullscreen-compiled/index.html"
+        )
+}
 fn trusted(window: &WebviewWindow) -> Result<(), String> {
     if !trusted_origin(window.label(), &window.url().map_err(|_| "Invalid window")?) {
         return Err("Native capability denied".into());
@@ -522,7 +541,7 @@ fn main() {
                 .inner_size(1440.0, 960.0)
                 .min_inner_size(900.0, 600.0)
                 .on_navigation(|url| {
-                    if url.origin().ascii_serialization() == ORIGIN {
+                    if embedded_navigation_allowed(url) {
                         return true;
                     }
                     let _ = open_url(url.as_str());
@@ -648,6 +667,45 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browserbase_live_views_stay_embedded_without_native_capabilities() {
+        for host in ["www.browserbase.com", "browserbase.com"] {
+            for path in [
+                "devtools/inspector.html",
+                "devtools-fullscreen/inspector.html",
+                "devtools-fullscreen-compiled/index.html",
+            ] {
+                let url = Url::parse(&format!(
+                    "https://{host}/{path}?wss=test"
+                )).unwrap();
+                assert!(embedded_navigation_allowed(&url));
+                assert!(!trusted_origin("main", &url));
+            }
+        }
+        assert!(embedded_navigation_allowed(&Url::parse(
+            &format!("{ORIGIN}/app")
+        ).unwrap()));
+    }
+    #[test]
+    fn other_remote_navigation_still_leaves_the_app() {
+        for value in [
+            "https://github.com/login/oauth/authorize?state=123",
+            "https://www.browserbase.com/login",
+            "https://www.browserbase.com/devtools/other.html",
+            "https://www.browserbase.com/devtools-fullscreen-compiled/other.html",
+            "https://evil.test/devtools-fullscreen-compiled/index.html",
+            "https://www.browserbase.com.evil.test/devtools/inspector.html",
+            "https://evil.test/devtools/inspector.html",
+            "http://www.browserbase.com/devtools/inspector.html",
+            "https://www.browserbase.com:444/devtools/inspector.html",
+            "https://user:pass@www.browserbase.com/devtools/inspector.html",
+            "http://user@127.0.0.1:47831/app",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ] {
+            assert!(!embedded_navigation_allowed(&Url::parse(value).unwrap()), "{value}");
+        }
+    }
     #[test]
     fn native_commands_require_the_exact_main_window_origin() {
         assert!(trusted_origin("main", &Url::parse(ORIGIN).unwrap()));

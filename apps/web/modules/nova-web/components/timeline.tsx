@@ -279,6 +279,22 @@ export function HarnessApprovalCard({
   )
 }
 
+function RecoveryReview({ entry }: { entry: TimelineActivity }) {
+  const [busy, setBusy] = useState(false)
+  const [reviewed, setReviewed] = useState(false)
+  const [error, setError] = useState("")
+  async function review() {
+    setBusy(true)
+    try {
+      const response = await fetch(`/api/nova/sessions/${encodeURIComponent(entry.sessionId)}/runs/${encodeURIComponent(entry.runId ?? "")}/resolve`, { method: "POST" })
+      if (!response.ok) throw new Error("Could not record the review. Refresh and try again.")
+      setReviewed(true)
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Review unavailable") }
+    finally { setBusy(false) }
+  }
+  return <div className="my-4 rounded-xl border border-amber-400/20 p-4 text-xs text-amber-200"><p>{entry.body}</p><button type="button" disabled={busy || reviewed} className="mt-3 underline disabled:opacity-50" onClick={() => void review()}>{reviewed ? "Outcome reviewed. You can submit a new request." : "I reviewed the outcome · release this conversation"}</button>{error ? <p role="alert" className="mt-2">{error}</p> : null}</div>
+}
+
 export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision, decidingInteractionId }: {
   entry: TimelineEntry
   onInteractionAnswer?: (activity: TimelineActivity, answers: string[]) => void
@@ -317,7 +333,9 @@ export function TimelineItem({ entry, onInteractionAnswer, onInteractionDecision
     )
   }
 
-  if (entry.type === "error") return <ErrorState className="nova-ai my-4 max-w-none" title={entry.title || "Something went wrong"} detail={entry.body || "The run could not finish. You can send a new message to continue."} retrying={false} />
+  if (entry.type === "error" && entry.status === "uncertain" && entry.runId) return <RecoveryReview entry={entry} />
+
+  if (entry.type === "error") return <ErrorState className="nova-ai my-4 max-w-none" title={entry.title || "Something went wrong"} detail={(entry.body || "The run could not finish.") + "\n\nIf this provider cannot resume, choose another provider in the model selector to continue this conversation with its saved history. Review any uncertain external actions before retrying."} retrying={false} />
 
   if ((entry.type as string) === "tool_result" && (entry.status === "failed" || entry.status === "denied")) return <details data-slot="tool-fallback" className="nova-ai my-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] px-4 py-3">
     <summary className="cursor-pointer text-xs font-medium text-amber-200">{entry.title || "Tool"} {entry.status === "denied" ? "was denied" : "failed"}</summary>

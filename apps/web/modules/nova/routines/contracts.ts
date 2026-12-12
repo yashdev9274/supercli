@@ -8,7 +8,7 @@ export const routineInputSchema = z.object({
   name: z.string().trim().min(1).max(160), instructions: z.string().trim().min(1).max(20_000),
   scheduleType: z.enum(["daily", "weekly"]).default("daily"), dayOfWeek: z.number().int().min(0).max(6).nullable().default(null),
   hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59), timezone,
-  requiresCalendar: z.boolean().default(false), separateThread: z.boolean().default(false), status: z.enum(["active", "paused"]).default("active"),
+  requiresCalendar: z.boolean().default(false), separateThread: z.boolean().transform(() => true).default(true), status: z.enum(["active", "paused"]).default("active"),
 }).superRefine((value, ctx) => { if (value.scheduleType === "weekly" && value.dayOfWeek === null) ctx.addIssue({ code: "custom", path: ["dayOfWeek"], message: "Choose a weekday" }) })
 export type RoutineInput = z.infer<typeof routineInputSchema>
 export type RoutineDto = RoutineInput & { id: string; agentId: string; createdAt: string; updatedAt: string; lastRunAt: string | null; runs: Array<{ id: string; status: string; reason: string | null; createdAt: string; completedAt: string | null }> }

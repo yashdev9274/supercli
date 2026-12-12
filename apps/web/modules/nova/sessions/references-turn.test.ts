@@ -74,7 +74,7 @@ const postMessage = mock(async (input: unknown) => {
 })
 
 mock.module("@super/db", () => ({ default: db }))
-mock.module("./service", () => ({ postSessionMessage: postMessage }))
+mock.module("./service", () => ({ activateQueuedDelivery: async () => { throw new Error("Unexpected queued activation in this fixture") }, postSessionMessage: postMessage }))
 mock.module("@/modules/github/lib/github", () => ({ getGithubTokenForUser: async () => "fixture-token" }))
 mock.module("octokit", () => ({ Octokit: class {
   rest = { repos: { getContent: async () => ({ data: { type: "file", size: 50, content: Buffer.from("export function verifySession() { return 'verified' }").toString("base64"), encoding: "base64", sha: "fixture-file-sha" } }) } }

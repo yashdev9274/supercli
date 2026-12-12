@@ -10,50 +10,13 @@ import { readProviderConfigForUser } from "../../provider-credentials/server"
 import { createAcpSessionManager } from "./acp-session"
 import { createClaudeSessionManager, type ClaudeSessionTokens } from "./claude-session"
 import { createDroidSessionManager } from "./droid-session"
-import { createCodexSessionManager, type CodexSessionStore, type CodexSessionTokens } from "./codex-app-server"
+import { createCodexSessionManager, type CodexSessionTokens } from "./codex-app-server"
 import { createCursorSessionManager } from "./cursor-session"
 import { createDevinSessionManager } from "./devin-session"
 
-/**
- * Wired singleton for web-lane Codex provider sessions. The turn pipeline
- * (sessions/turn.ts) calls getCodexSessionManager() when a session's
- * provider resolves to the codex agent transport.
- *
- * Session records persist on AgentSession.localWorkspaceBinding.providerSession
- * (JSON) — { thread, nativeThread, status } — surviving process restarts;
- * the manager resumes via thread/resume on next turn.
- */
+import { prismaSessionStore, type SessionProvider } from "./session-store"
 
-export type ProviderSessionRecord = {
-  thread?: string
-  nativeThread?: string
-  status?: string
-  updatedAt?: string
-  /** In-flight provider turn id — set while a turn runs, cleared on finish. */
-  activeTurnId?: string
-}
-
-export function prismaSessionStore(prisma: typeof prismaType): CodexSessionStore {
-  return {
-    async load(sessionId) {
-      const row = await prisma.agentSession.findUnique({
-        where: { id: sessionId },
-        select: { localWorkspaceBinding: true },
-      })
-      const binding = row?.localWorkspaceBinding as Record<string, unknown> | null
-      const provider = binding?.providerSession as ProviderSessionRecord | undefined
-      return provider ?? null
-    },
-    async save(sessionId, value) {
-      const row = await prisma.agentSession.findUnique({
-        where: { id: sessionId },
-        select: { localWorkspaceBinding: true },
-      })
-      const binding = { ...((row?.localWorkspaceBinding as Record<string, unknown>) ?? {}), providerSession: value }
-      await prisma.agentSession.update({ where: { id: sessionId }, data: { localWorkspaceBinding: binding } })
-    },
-  }
-}
+export { prismaSessionStore, type ProviderSessionRecord } from "./session-store"
 
 function gatewayOrigin(): string {
   const raw = process.env.NEXT_PUBLIC_APP_BASE_URL
@@ -129,7 +92,7 @@ export function getCodexSessionManager(deps: {
 }) {
   if (!manager) {
     manager = createCodexSessionManager({
-      store: prismaSessionStore(deps.prisma),
+      store: prismaSessionStore(deps.prisma, "codex-agent"),
       getTokens: deps.getTokens,
       getUserId: deps.getUserId,
       gatewayOrigin: deps.gatewayOrigin,
@@ -183,7 +146,7 @@ export function getClaudeSessionManager(deps: {
 }) {
   if (!claudeManager) {
     claudeManager = createClaudeSessionManager({
-      store: prismaSessionStore(deps.prisma),
+      store: prismaSessionStore(deps.prisma, "claude-code-agent"),
       getTokens: deps.getTokens,
       getUserId: deps.getUserId,
       gatewayOrigin: deps.gatewayOrigin,
@@ -223,11 +186,11 @@ function acpEnvFor(credentialProvider: string, envVar: string) {
 let geminiManager: ReturnType<typeof createAcpSessionManager> | null = null
 let opencodeManager: ReturnType<typeof createAcpSessionManager> | null = null
 
-function acpDeps() {
+function acpDeps(provider: SessionProvider) {
   return {
     getUserId: sessionUserId,
     gatewayOrigin: gatewayOrigin(),
-    store: prismaSessionStore(prismaType),
+    store: prismaSessionStore(prismaType, provider),
     onOrphanedTurn: reconcileOrphanedTurn,
   }
 }
@@ -236,7 +199,7 @@ function acpDeps() {
 export function geminiAgentSessionManager() {
   if (!geminiManager) {
     geminiManager = createAcpSessionManager({
-      ...acpDeps(),
+      ...acpDeps("gemini-agent"),
       command: process.env.GEMINI_BIN ?? "gemini",
       args: ["--experimental-acp"],
       getEnv: acpEnvFor("google", "GEMINI_API_KEY"),
@@ -249,7 +212,7 @@ export function geminiAgentSessionManager() {
 export function opencodeAgentSessionManager() {
   if (!opencodeManager) {
     opencodeManager = createAcpSessionManager({
-      ...acpDeps(),
+      ...acpDeps("opencode-agent"),
       command: process.env.OPENCODE_BIN ?? "opencode",
       args: ["acp"],
       getEnv: acpEnvFor("opencode", "OPENCODE_API_KEY"),
@@ -268,7 +231,7 @@ let droidManager: ReturnType<typeof createDroidSessionManager> | null = null
 export function droidAgentSessionManager() {
   if (!droidManager) {
     droidManager = createDroidSessionManager({
-      ...acpDeps(),
+      ...acpDeps("droid-agent"),
     })
   }
   return droidManager
@@ -294,7 +257,7 @@ export function cursorAgentSessionManager() {
       getApiKey: cursorApiKey,
       getUserId: sessionUserId,
       gatewayOrigin: gatewayOrigin(),
-      store: prismaSessionStore(prismaType),
+      store: prismaSessionStore(prismaType, "cursor-agent"),
       onOrphanedTurn: reconcileOrphanedTurn,
     })
   }
@@ -315,7 +278,7 @@ export function devinAgentSessionManager() {
         const orgId = process.env.DEVIN_ORG_ID?.trim()
         return apiKey && orgId ? { apiKey, orgId } : null
       },
-      store: prismaSessionStore(prismaType),
+      store: prismaSessionStore(prismaType, "devin-agent"),
       onOrphanedTurn: reconcileOrphanedTurn,
     })
   }

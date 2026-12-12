@@ -69,6 +69,7 @@ export type WorkspaceView =
 export type { AgentSessionSummary, ApprovalRequest, ConnectorStatus }
 
 export type NovaAgent = {
+  executionHost?: import("../nova/agents/host-contract").ExecutionHost
   id: string
   ownerUserId: string
   name: string

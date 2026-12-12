@@ -2,6 +2,7 @@ import prisma from "@super/db"
 
 import { ensureUserOrganization } from "@/modules/integrations/lib/org"
 
+import { executionHost } from "./host-contract"
 import { agentInputSchema, agentUpdateSchema, type AgentDto } from "./contracts"
 
 export function agentError(message: string, statusCode: number): Error & { statusCode: number } {
@@ -30,6 +31,7 @@ function serializeAgent(agent: {
   avatarType: string
   avatarColor: string
   effort: string
+  executionHost?: unknown
   status: string
   createdAt: Date
   updatedAt: Date
@@ -45,6 +47,7 @@ function serializeAgent(agent: {
     model: agent.model ?? "",
     avatarType: agent.avatarType,
     avatarColor: agent.avatarColor,
+    executionHost: executionHost(agent.executionHost),
     effort: agent.effort as AgentDto["effort"],
     status: agent.status,
     createdAt: agent.createdAt.toISOString(),
@@ -64,6 +67,7 @@ const agentSelect = {
   avatarType: true,
   avatarColor: true,
   effort: true,
+  executionHost: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -93,9 +97,11 @@ export async function updateAgent(userId: string, id: string, raw: unknown): Pro
   const { organizationId } = await agentMembership(userId)
   const existing = await prisma.novaAgent.findFirst({ where: { id, organizationId, ownerUserId: userId }, select: { id: true } })
   if (!existing) throw agentError("Agent not found", 404)
+  await validateHost(userId, organizationId, input.executionHost)
   const agent = await prisma.novaAgent.update({
     where: { id },
     data: {
+      ...(input.executionHost === undefined ? {} : { executionHost: input.executionHost }),
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description || null }),
       ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
@@ -121,6 +127,7 @@ export async function deleteAgent(userId: string, id: string): Promise<void> {
 export async function createAgent(userId: string, raw: unknown): Promise<AgentDto> {
   const input = agentInputSchema.parse(raw)
   const { organizationId } = await agentMembership(userId)
+  await validateHost(userId, organizationId, input.executionHost)
   const agent = await prisma.novaAgent.create({
     data: {
       organizationId,
@@ -136,4 +143,10 @@ export async function createAgent(userId: string, raw: unknown): Promise<AgentDt
     select: agentSelect,
   })
   return serializeAgent(agent)
+}
+
+async function validateHost(userId: string, organizationId: string, host: AgentDto["executionHost"] | undefined) {
+  if (!host || host.kind === "cloud") return
+  const device = await prisma.desktopDevice.findFirst({ where: { id: host.deviceId, userId, organizationId, revokedAt: null, status: { startsWith: "cua-" } }, select: { id: true } })
+  if (!device) throw agentError("Select an enrolled computer owned by your account", 400)
 }

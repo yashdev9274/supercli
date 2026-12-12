@@ -105,9 +105,8 @@ export function createBrowserbaseProvider(
     },
     async liveView(id) {
       const data = await request(`${sessionPath(id)}/debug?expiresIn=${LIVE_VIEW_TTL_SECONDS}`)
-      // Use the browser chrome, not the viewport-only fullscreen surface:
-      // Browserbase supplies the address bar, history, tabs and reload controls.
-      return validateProviderUrl(data.debuggerUrl, "live")
+      // Nova supplies the surrounding controls; use the borderless viewport.
+      return validateProviderUrl(data.debuggerFullscreenUrl ?? data.debuggerUrl, "live")
     },
     async connection(id) {
       const data = await request(sessionPath(id))

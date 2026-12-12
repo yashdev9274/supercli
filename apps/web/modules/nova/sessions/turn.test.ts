@@ -1,6 +1,7 @@
 import { afterAll, expect, mock, test } from "bun:test"
 
 const originalUrl = process.env.SUPERCODE_TERMINAL_API_URL
+let priorHistory = false
 let sequence = 2
 const activities: Array<Record<string, unknown>> = []
 const runUpdates: Array<Record<string, unknown>> = []
@@ -47,7 +48,7 @@ const prisma = {
     updateMany: async () => ({ count: 1 }),
   },
   agentSessionMessage: {
-    findMany: async () => [{ sequence: 1, role: "user", content: "Fetch my Linear workspace details" }],
+    findMany: async () => [...(priorHistory ? [{ sequence: 0, role: "assistant", content: "Report already posted; receipt 123" }] : []), { sequence: 1, role: "user", content: "Fetch my Linear workspace details" }],
   },
   agentActivity: {
     findMany: async () => [],
@@ -65,7 +66,7 @@ const prisma = {
   $transaction: async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma),
 }
 mock.module("@super/db", () => ({ default: prisma }))
-mock.module("./service", () => ({
+mock.module("./service", () => ({ activateQueuedDelivery: async () => { throw new Error("Unexpected queued activation in this fixture") },
   postSessionMessage: async () => ({
     message: { id: "message_1", sessionId: "session_1", surfaceId: "surface_web", sequence: 1, role: "user", content: "Fetch my Linear workspace details", senderType: "member", senderId: "web_user", createdAt: new Date().toISOString() },
     runId: "run_1", surfaceId: "surface_web", latestSequence: 1,
@@ -123,4 +124,25 @@ test("the web turn executes Composio reads, persists tool activity, and returns 
   expect(runUpdates.some((update) => update.status === "completed")).toBe(true)
   expect(events.some((event) => event.type === "finish" && event.reason === "stop")).toBe(true)
   expect(events.some((event) => event.type === "error")).toBe(false)
+})
+
+
+test("a replacement provider receives canonical history and agent instructions", async () => {
+  const { AGENT_TURN_PROVIDERS } = await import("../providers/agent-turn")
+  let received = ""
+  AGENT_TURN_PROVIDERS["fixture-agent"] = async function* (input) {
+    received = input.contextNote ?? ""
+    yield { type: "finish", reason: "stop" }
+  }
+  priorHistory = true
+  try {
+    for await (const _event of runWebTurn({ userId: "web_user", sessionId: "session_1", content: "Continue the report", harnessToken: "cli-session", provider: "fixture-agent", model: "fixture" })) {}
+    expect(received).toContain("Evidence Reviewer")
+    expect(received).toContain("Cite evidence. Keep reports short.")
+    expect(received).toContain("Report already posted; receipt 123")
+    expect(received).toContain("Never repeat a completed external action")
+  } finally {
+    priorHistory = false
+    delete AGENT_TURN_PROVIDERS["fixture-agent"]
+  }
 })
