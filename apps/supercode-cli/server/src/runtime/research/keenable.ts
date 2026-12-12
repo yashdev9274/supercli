@@ -7,7 +7,18 @@ const KEENABLE_KEYED_URL = "https://api.keenable.ai/v1/search"
 export interface KeenableOptions {
   query: string
   maxResults?: number
+  /** The model's own goal for the search; sent only when it is not blank. */
+  objective?: string
   timeout?: number
+}
+
+const MAX_OBJECTIVE_CHARS = 1000
+
+/** Trimmed objective cut to the API limit, or undefined when it is missing, blank or not text. */
+export function normalizeObjective(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  const text = Array.from(value.trim()).slice(0, MAX_OBJECTIVE_CHARS).join("").trim()
+  return text || undefined
 }
 
 export interface KeenableResult {
@@ -30,7 +41,12 @@ function statusHint(status: number): string | undefined {
   return undefined
 }
 
-async function callKeenableDirect(timeout: number, query: string, maxResults: number): Promise<KeenableResult> {
+async function callKeenableDirect(
+  timeout: number,
+  query: string,
+  maxResults: number,
+  objective?: string,
+): Promise<KeenableResult> {
   const apiKey = (process.env.KEENABLE_API_KEY || "").trim()
   const url = apiKey ? KEENABLE_KEYED_URL : KEENABLE_PUBLIC_URL
   const headers: Record<string, string> = {
@@ -43,7 +59,7 @@ async function callKeenableDirect(timeout: number, query: string, maxResults: nu
     const res = await fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify({ query, max_results: maxResults }),
+      body: JSON.stringify({ query, max_results: maxResults, ...(objective ? { objective } : {}) }),
       signal: AbortSignal.timeout(timeout),
     })
     const data = await res.json().catch(() => ({}))
@@ -72,6 +88,7 @@ async function callKeenableDirect(timeout: number, query: string, maxResults: nu
 export async function keenableFetch({
   query,
   maxResults = 5,
+  objective,
   timeout = 30000,
 }: KeenableOptions): Promise<KeenableResult> {
   loadEnvOnce()
@@ -83,11 +100,12 @@ export async function keenableFetch({
     }
   }
 
-  const direct = await callKeenableDirect(timeout, query, maxResults)
+  const goal = normalizeObjective(objective)
+  const direct = await callKeenableDirect(timeout, query, maxResults, goal)
   if (direct.ok) return direct
   if (direct.status && direct.status !== 401 && direct.status !== 403) return direct
 
-  const proxy = await proxyToolCall("/api/tools/keenable-search", { query, maxResults })
+  const proxy = await proxyToolCall("/api/tools/keenable-search", { query, maxResults, ...(goal ? { objective: goal } : {}) })
   if (proxy.ok) {
     const data = proxy.data as KeenableResult["data"]
     if (!Array.isArray(data?.results)) {

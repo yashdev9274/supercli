@@ -4,6 +4,7 @@ import { auth } from "./lib/auth"
 import cors from "cors"
 import prisma from "./lib/prisma"
 import { loadEnvOnce } from "./lib/load-env"
+import { normalizeObjective } from "./runtime/research/keenable"
 import { recordUsage } from "./lib/track-usage"
 import { computeCost } from "./lib/pricing"
 import { getCreditBalance, withToolCredits } from "./lib/credit-meter"
@@ -1984,6 +1985,7 @@ app.post("/api/tools/keenable-search", async (req, res) => {
     if (!query || typeof query !== "string") {
       res.status(400).json({ error: "query is required" }); return
     }
+    const objective = normalizeObjective(req.body.objective)
     const url = apiKey ? KEENABLE_KEYED_URL : KEENABLE_PUBLIC_URL
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -1994,7 +1996,7 @@ app.post("/api/tools/keenable-search", async (req, res) => {
     const response = await withToolCredits(user.id, "keenable_search", () => globalThis.fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify({ query, max_results: maxResults }),
+      body: JSON.stringify({ query, max_results: maxResults, ...(objective ? { objective } : {}) }),
       signal: AbortSignal.timeout(30000),
     }))
     const data = await response.json()
