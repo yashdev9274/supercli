@@ -17,6 +17,7 @@ const emptyDraft = () => ({
   hour: 9,
   minute: 0,
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  missedSchedulePolicy: "skip" as "skip" | "run_once",
   requiresCalendar: true,
   separateThread: true,
   status: "active" as "active" | "paused",
@@ -26,6 +27,7 @@ type RoutineDraft = ReturnType<typeof emptyDraft>
 
 export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClose: () => void }) {
   const [routines, setRoutines] = useState<AgentRoutine[]>([])
+  const [backgroundEnabled, setBackgroundEnabled] = useState(false)
   const [selected, setSelected] = useState<AgentRoutine | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -38,6 +40,7 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
     try {
       const result = await listAgentRoutines(agentId)
       setRoutines(result.routines)
+      setBackgroundEnabled(result.backgroundEnabled ?? false)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not load routines")
     } finally {
@@ -78,6 +81,7 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
       hour: routine.hour,
       minute: routine.minute,
       timezone: routine.timezone,
+      missedSchedulePolicy: routine.missedSchedulePolicy ?? "skip",
       requiresCalendar: routine.requiresCalendar,
       separateThread: true,
       status: routine.status,
@@ -203,6 +207,13 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
                 </div>
                 <label className="block text-xs text-neutral-300">Timezone
                   <input className={cn(input, "mt-1.5")} value={draft.timezone} onChange={(event) => setDraft({ ...draft, timezone: event.target.value })} />
+                </label>
+                <label className="block text-xs text-neutral-300">After a missed schedule
+                  <select disabled={!backgroundEnabled} className={cn(input, "mt-1.5")} value={draft.missedSchedulePolicy} onChange={(event) => setDraft({ ...draft, missedSchedulePolicy: event.target.value as "skip" | "run_once" })}>
+                    <option value="skip">Skip missed runs</option>
+                    <option value="run_once">Run the latest missed slot once</option>
+                  </select>
+                  <span className="mt-1 block text-[11px] text-neutral-500">{backgroundEnabled ? "Skip cancels slots that cannot start within five minutes. Run once keeps only the latest unstarted slot. Saving a routine starts a new schedule from now." : "Missed-schedule options become available when background execution is enabled for this deployment."}</span>
                 </label>
                 <label className="block text-xs text-neutral-300">Instruction
                   <textarea className="mt-1.5 min-h-28 w-full rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 py-2 text-xs leading-5 text-white outline-none focus:border-white/25" value={draft.instructions} onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} />

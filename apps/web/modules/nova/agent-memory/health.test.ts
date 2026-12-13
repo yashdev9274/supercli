@@ -13,7 +13,7 @@ afterAll(() => { if (original === undefined) delete process.env.SUPERMEMORY_API_
 
 test("memory status reports local indexing failures even without a remote service key", async () => {
   delete process.env.SUPERMEMORY_API_KEY
-  expect(await agentMemoryHealth("alice", "agent")).toEqual({ configured: false, storage: "hosted", indexed: 4, failed: 2, queued: 0 })
+  expect(await agentMemoryHealth("alice", "agent")).toEqual({ configured: false, storage: "hosted", indexed: 4, failed: 2, queued: 0, deleting: 0, workerEnabled: process.env.NOVA_AGENT_MEMORY_JOBS_ENABLED === "1" })
   expect(queries[0]).toMatchObject({ where: { ownerUserId: "alice", agentId: "agent" } })
 })
 

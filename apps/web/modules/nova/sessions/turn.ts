@@ -67,7 +67,10 @@ import {
 import { activateQueuedDelivery, postSessionMessage } from "@/modules/nova/sessions/service"
 import { watchCancellation } from "@/modules/nova/sessions/desktop-cancellation"
 import { explicitAgentMemory } from "@/modules/nova/agent-memory/explicit-memory"
-import { rememberAgentMemory, searchAgentMemory } from "@/modules/nova/agent-memory/service"
+import { searchAgentMemory } from "@/modules/nova/agent-memory/service"
+import { persistCompletedHistory } from "@/modules/nova/agent-memory/jobs"
+import { pinAgentSkills } from "../agent-skills/service"
+import { agentSkillTools } from "../agent-skills/tools"
 import { resolveHarnessSelection, type HarnessProvider } from "@/modules/nova-web/models"
 import { agentTurnFor } from "@/modules/nova/providers/agent-turn"
 import { resolveNovaTurnMode } from "@/modules/nova-web/resolve-mode"
@@ -310,11 +313,13 @@ export async function buildTurnContext(
     : null
 
   const capabilities = agentCapabilities(session.agent?.capabilities)
-  const essential = session.agentId && capabilities.memory !== "none" ? await listAgentFacts(userId, session.agentId).then((facts) => facts.filter((fact) => fact.essential).map((fact) => fact.content)).catch(() => []) : []
+  const memoryWarnings: string[] = []
+  const essential = session.agentId && capabilities.memory !== "none" ? await listAgentFacts(userId, session.agentId).then((facts) => facts.filter((fact) => fact.essential).map((fact) => `${fact.content}\nCurated fact ${fact.id}, revision ${fact.revision}.${fact.sourceSessionId ? ` Source conversation: /agents/${session.agentId}/chats/${fact.sourceSessionId}` : " Source: owner-curated memory"}`)).catch(() => { memoryWarnings.push("Saved facts could not be retrieved. Do not claim to have loaded unavailable facts."); return [] }) : []
   const memoryContext = session.agentId && capabilities.memory !== "none"
-    ? await searchAgentMemory({ userId, agentId: session.agentId, query: fallbackUserContent, limit: 5 }).then((matches) => matches.map((match) => match.content)).catch(() => [])
+    ? await searchAgentMemory({ userId, agentId: session.agentId, query: fallbackUserContent, limit: 5 }).then((matches) => matches.map((match) => `${match.content.slice(0, 4000)}${typeof match.metadata.sessionId === "string" && match.metadata.sessionId ? `\nSource conversation: /agents/${session.agentId}/chats/${match.metadata.sessionId}` : "\nSource: hosted task history"}`)).catch(() => { memoryWarnings.push("Hosted history search is unavailable. Do not claim that private history was searched successfully."); return [] })
     : []
 
+  const memoryWarning = memoryWarnings.join(" ") || null
   const localProjectNote = localProject
     ? localProject.repositoryFullName
       ? `Active project “${localProject.displayName}” is GitHub repo ${localProject.repositoryFullName} (${localProject.fileCount} indexed paths). Packed sources land in <nova_local_files>. Implement against them with concrete diffs — do not ask the user to re-attach those files.`
@@ -323,6 +328,7 @@ export async function buildTurnContext(
 
   const chatMessages: HarnessChatMessage[] = [
     { role: "system", content: buildSystemPrompt(session.objective, effort, localProjectNote, mode, [...essential, ...memoryContext], session.agent ?? undefined) },
+    ...(memoryWarning ? [{ role: "system" as const, content: memoryWarning }] : []),
     ...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []),
     ...window.map((entry) => ({
       role: entry.role,
@@ -330,7 +336,7 @@ export async function buildTurnContext(
     })),
   ]
 
-  return { objective: session.objective, history: [...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []), ...window.filter((entry) => entry.sequence !== currentMessageSequence).map((entry) => ({ role: entry.role, content: entry.content }))], messages: chatMessages, localProject, githubSource, agentId: session.agentId, capabilities, identity: agentContext(session.agent, [...essential, ...memoryContext]) }
+  return { memoryWarning, objective: session.objective, history: [...(earlierContext ? [{ role: "system" as const, content: earlierContext }] : []), ...window.filter((entry) => entry.sequence !== currentMessageSequence).map((entry) => ({ role: entry.role, content: entry.content }))], messages: chatMessages, localProject, githubSource, agentId: session.agentId, capabilities, identity: [agentContext(session.agent, [...essential, ...memoryContext]), memoryWarning].filter(Boolean).join("\n\n") }
 }
 
 function harnessContentToText(content: HarnessChatMessage["content"]): string {
@@ -371,8 +377,9 @@ export async function completeRun(input: {
   body: string
   model: string
   failed?: boolean
+  history?: { userId: string; agentId: string; request: string }
   /** Explicit terminal status; defaults to failed/completed from `failed`. */
-  status?: "completed" | "failed" | "interrupted"
+  status?: "completed" | "failed" | "interrupted" | "uncertain"
 }) {
   let last: unknown
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -394,13 +401,14 @@ async function writeCompletedRun(input: {
   body: string
   model: string
   failed?: boolean
-  status?: "completed" | "failed" | "interrupted"
+  history?: { userId: string; agentId: string; request: string }
+  status?: "completed" | "failed" | "interrupted" | "uncertain"
 }) {
   const runStatus = input.status ?? (input.failed ? "failed" : "completed")
   return prisma.$transaction(async (tx) => {
     const resolved = await tx.agentRun.updateMany({
       where: { id: input.runId, agentSessionId: input.sessionId, status: { notIn: ["completed", "cancelled", "failed", "interrupted", "uncertain"] }, OR: [{ executionLeaseExpiresAt: null }, { executionLeaseExpiresAt: { gt: new Date() } }] },
-      data: { status: runStatus, executionLeaseExpiresAt: null, version: { increment: 1 }, completedAt: new Date() },
+      data: { status: runStatus, executionLeaseExpiresAt: null, version: { increment: 1 }, completedAt: new Date(), progressSummary: runStatus === "completed" ? "Task completed" : runStatus === "uncertain" ? "Outcome requires review" : "Task stopped", waitingReason: ["failed", "uncertain"].includes(runStatus) ? input.body.slice(0, 500) : null, nextAction: runStatus === "uncertain" ? "Review external effects in this conversation before continuing" : runStatus === "failed" ? "Open this conversation to inspect the error before starting new work" : null },
     })
     if (resolved.count !== 1) throw new Error("Run already resolved or execution lease expired")
     const seq = await tx.agentSession.update({
@@ -435,7 +443,8 @@ async function writeCompletedRun(input: {
         runId: true,
       },
     })
-    await tx.agentSession.updateMany({
+    if (runStatus === "completed" && input.history) await persistCompletedHistory(tx, { ...input.history, sessionId: input.sessionId, runId: input.runId, result: input.body })
+    if (runStatus !== "uncertain") await tx.agentSession.updateMany({
       where: { id: input.sessionId, activeRunId: input.runId },
       data: { activeRunId: null },
     })
@@ -461,6 +470,7 @@ async function writeCompletedRun(input: {
 }
 
 export async function* runWebTurn(input: {
+  requireCompleteResult?: boolean
   responseStyle?: "voice"
   userId: string
   sessionId: string
@@ -682,12 +692,15 @@ export async function* runWebTurn(input: {
       posted.message.sequence,
     )
 
+    if (context.memoryWarning) yield { type: "status", phase: "memory_degraded", message: "Some saved context is unavailable; missing memories were not assumed", runId: posted.runId }
     const localBinding = await getLocalWorktreeBinding(input.userId, input.sessionId)
     const workspaceIds = [localBinding?.workspaceId, context.localProject?.id, context.localProject?.repositoryFullName].filter((id): id is string => Boolean(id))
     const capabilityGuard = context.agentId ? agentCapabilityGuard(input.userId, context.agentId, workspaceIds) : null
     const capabilityPolicy = await capabilityGuard?.load()
     if (capabilityPolicy) context.messages.push({ role: "system", content: `Agent permissions: ${JSON.stringify(capabilityPolicy)}. These are upper bounds on existing host/account access. If workspace access is read only or disabled, do not emit path= replacement files or propose automatic application. Saved facts are curated separately from hosted task history; use memory tools for requested edits.` })
     const personal = context.agentId ? personalAgentTools(input.userId, context.agentId, input.sessionId) : null
+    if (context.agentId && !agentRunner) await pinAgentSkills(input.userId, context.agentId, posted.runId)
+    const skills = context.agentId && !agentRunner ? agentSkillTools(input.userId, context.agentId, posted.runId, mode) : null
     if (agentRunner && context.agentId && restrictedCapabilities(capabilityPolicy)) throw new Error("This provider's native runtime cannot enforce agent permissions. Select a hosted chat model.")
     if (capabilityPolicy?.workspace === "none" && (input.localAttachments?.length || input.localWorktree || input.references?.length)) throw new Error("Workspace access is disabled for this agent")
     if (input.computerUse && capabilityPolicy?.computer === "none") throw new Error("Computer access is disabled for this agent")
@@ -874,6 +887,7 @@ export async function* runWebTurn(input: {
     }
     const perceivedIssues: { kind: string; detail: string; atSequence?: number }[] = []
     let outcome: "completed" | "failed" | "cancelled" = "completed"
+    let confirmedFinish = false
     let pendingCloseout: Promise<void> | null = null
 
     for await (const event of withFeedbackRecording(streamHarnessAgent({
@@ -891,9 +905,12 @@ export async function* runWebTurn(input: {
       mode,
       capabilityPolicy,
       assertCapability: capabilityGuard?.assert,
+      loadCapabilities: capabilityGuard?.load,
+      onCapabilitiesAvailable: skills?.setAvailableCapabilities,
       isolatedTools: Boolean(workspace),
-      extraTools: [...(personal?.tools ?? []), ...(input.computerUse && !voiceChat && !workspace ? computerToolDefinitions : [...webSearchHarnessTools(), ...(voiceChat ? [] : readTarget ? workspaceTools : workspace?.tools ?? nativeGithubHarnessTools()), ...(browserClaim ? browserHarnessTools() : [])])],
+      extraTools: [...(personal?.tools ?? []), ...(skills?.tools ?? []), ...(input.computerUse && !voiceChat && !workspace ? computerToolDefinitions : [...webSearchHarnessTools(), ...(voiceChat ? [] : readTarget ? workspaceTools : workspace?.tools ?? nativeGithubHarnessTools()), ...(browserClaim ? browserHarnessTools() : [])])],
       executeExtraTool: async (toolName, args, signal) => {
+        if (skills?.tools.some((tool) => tool.function.name === toolName)) return skills.execute(toolName, args)
         if (personal?.tools.some((tool) => tool.function.name === toolName)) return personal.execute(toolName, args)
         signal?.throwIfAborted()
         if (input.computerUse && !workspace && computerToolDefinitions.some((tool) => tool.function.name === toolName)) {
@@ -915,7 +932,9 @@ export async function* runWebTurn(input: {
         return executeNativeGithubTool(input.userId, toolName, args)
       },
     }), feedbackRecorder)) {
-      if (event.type === "subagent") {
+      if (event.type === "finish") {
+        confirmedFinish = ["stop", "completed", "end_turn"].includes(event.reason ?? "")
+      } else if (event.type === "subagent") {
         const activity = await persistSubagentActivity((run) => prisma.$transaction(run), {
           sessionId: input.sessionId, surfaceId: posted.surfaceId, runId: posted.runId,
         }, event)
@@ -997,6 +1016,10 @@ export async function* runWebTurn(input: {
       }
     }
 
+    if (input.requireCompleteResult && !confirmedFinish) {
+      outcome = "failed"
+      perceivedIssues.push({ kind: "incomplete_result", detail: "Background task ended without a confirmed complete result" })
+    }
     if (!text.trim()) {
       outcome = "failed"
       perceivedIssues.push({ kind: "empty_response", detail: "Harness returned an empty response" })
@@ -1054,6 +1077,7 @@ export async function* runWebTurn(input: {
       pendingCloseout = closeoutDone
     }
 
+    if (input.requireCompleteResult && !confirmedFinish) throw new Error("Background task ended without a confirmed complete result")
     if (!text.trim()) {
       throw new Error("Harness returned an empty response")
     }
@@ -1176,23 +1200,10 @@ export async function* runWebTurn(input: {
         surfaceId: posted.surfaceId,
         body,
         model: modelTag,
+        ...(context.agentId ? { history: { userId: input.userId, agentId: context.agentId, request: content } } : {}),
       }),
       pendingCloseout ?? Promise.resolve(),
     ])
-    if (context.agentId) {
-      const agentId = context.agentId
-      void (async () => {
-        await capabilityGuard?.assert({ name: "task_history_save", domain: "memory", access: "write" })
-        return rememberAgentMemory({
-          userId: input.userId,
-          agentId,
-          sessionId: input.sessionId,
-          content: `User request:\n${content.slice(0, 2000)}\n\nAgent result:\n${text.slice(0, 4000)}`,
-          memoryType: "task-result",
-          source: "agent",
-        })
-      })().catch(() => undefined)
-    }
     yield { type: "activity", activity: completed.activity }
     yield {
       type: "finish",
@@ -1217,6 +1228,7 @@ export async function* runWebTurn(input: {
     const message = failure + (recovery ? `\n\n${recovery}` : "")
     console.error("[nova/turn/harness]", message)
     try {
+      const unresolved = await prisma.toolInvocation.count({ where: { runId: posted.runId, status: "executing" } })
       const failed = await completeRun({
         runId: posted.runId,
         sessionId: input.sessionId,
@@ -1224,6 +1236,7 @@ export async function* runWebTurn(input: {
         body: message,
         model: `${selection.provider}:${selection.model}`,
         failed: true,
+        ...(unresolved ? { status: "uncertain" as const } : {}),
       })
       yield { type: "activity", activity: failed.activity }
       yield { type: "error", message }

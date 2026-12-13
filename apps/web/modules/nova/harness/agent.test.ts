@@ -351,3 +351,46 @@ test("ordinary threads never receive bot memory capabilities from a connected or
   for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", messages: [{ role: "user", content: "Inspect my workspace" }], extraTools: [schema] })) {}
   expect(chats[0]!.tools!.some((tool) => tool.function.name === "nova_memory_delete")).toBe(false)
 })
+
+test("ordinary threads cannot acquire agent skills or scoped discovery through an extra catalog", async () => {
+  const previous = process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED
+  process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = "1"
+  try {
+    responses = [[{ type: "text", content: "Ordinary conversation" }, { type: "finish", reason: "stop" }]]
+    const names = ["nova_skill_search", "nova_skill_load", "nova_discover_tools", "nova_read_tool", "nova_write_tool"]
+    for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", messages: [{ role: "user", content: "Inspect my workspace" }], extraTools: names.map((name) => ({ type: "function", function: { name, description: name, parameters: { type: "object", properties: {} } } })) })) {}
+    expect(chats[0]!.tools!.some((tool) => names.includes(tool.function.name))).toBe(false)
+  } finally { if (previous === undefined) delete process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED; else process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = previous }
+})
+
+test("bot discovery returns bounded schemas and writes pause for exact approval before execution", async () => {
+  const { agentCapabilities } = await import("../agents/capabilities")
+  const { createDurableJournal, InteractionPending } = await import("./durable")
+  const previous = process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED
+  process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = "1"
+  const rows = new Map<string, { id: string; hash: string; status: string; result: unknown }>()
+  const store = {
+    async reserve(key: string, hash: string) { if (!rows.has(key)) rows.set(key, { id: key, hash, status: "pending", result: null }); return { ...rows.get(key)! } },
+    async claim(id: string) { const row = rows.get(id)!; if (!["pending", "approved"].includes(row.status)) return false; row.status = "executing"; return true },
+    async finish(id: string, result: unknown) { Object.assign(rows.get(id)!, { status: "completed", result }) },
+    async wait(id: string) { rows.get(id)!.status = "awaiting_input" },
+  }
+  const run = async () => {
+    for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", journal: createDurableJournal(store), capabilityPolicy: agentCapabilities({}), assertCapability: async () => {}, messages: [{ role: "user", content: "Inspect the Linear issue and update it" }] })) {}
+  }
+  try {
+    responses = [
+      [call("nova_discover_tools", "discovery", { query: "Linear issue" }), { type: "finish", reason: "tool_calls" }],
+      [call("nova_write_tool", "write", { toolName: "LINEAR_UPDATE_ISSUE", arguments: { id: "bound-issue" } }), { type: "finish", reason: "tool_calls" }],
+    ]
+    await expect(run()).rejects.toBeInstanceOf(InteractionPending)
+    expect(executions).toHaveLength(0)
+    const pending = [...rows.values()].find((row) => row.status === "awaiting_input")!
+    expect(pending).toBeDefined()
+    pending.status = "approved"
+    responses = [[{ type: "text", content: "Updated the approved issue" }, { type: "finish", reason: "stop" }]]
+    await run()
+    expect(executions).toEqual([{ toolName: "LINEAR_UPDATE_ISSUE", arguments: { id: "bound-issue" } }])
+    expect(chats[0]!.tools!.some((tool) => tool.function.name === "nova_discover_tools")).toBe(true)
+  } finally { if (previous === undefined) delete process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED; else process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = previous }
+})

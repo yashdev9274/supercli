@@ -392,6 +392,7 @@ export async function postSessionMessage(input: {
   surface?: NovaSurfaceProvider
   references?: NovaReference[]
   deliveryRequest?: Prisma.InputJsonObject
+  deferExecution?: boolean
   localAttachments?: LocalAttachment[]
 }): Promise<PostedSessionMessage | null> {
   const content = input.content.trim()
@@ -458,8 +459,8 @@ export async function postSessionMessage(input: {
     }
   }
 
-    let queued = false
-    try { await assertSessionCapacity(tx, input.userId, organizationId, membership.id, locked) }
+    let queued = Boolean(input.deferExecution && locked.agentId)
+    try { if (!queued) await assertSessionCapacity(tx, input.userId, organizationId, membership.id, locked) }
     catch (error) { if (!input.deliveryRequest || !locked.agentId || !(error instanceof SessionBusyError)) throw error; queued = true }
 
     const messageSeq = await tx.agentSession.update({
@@ -533,7 +534,7 @@ export async function postSessionMessage(input: {
         type: "acknowledgement",
         status: queued ? "queued" : "working",
         title: queued ? "Task queued" : "Nova is working",
-        body: queued ? "Saved while this agent or workspace is busy. Start this delivery from the agent’s Tasks list when its active work has finished or been reviewed." : "Gathering context and planning the next step.",
+        body: queued ? input.deferExecution ? "Saved for background execution. You can close this conversation and return to the agent’s Tasks and Results." : "Saved while this agent or workspace is busy. Start this delivery from the agent’s Tasks list when its active work has finished or been reviewed." : "Gathering context and planning the next step.",
         data: { phase: "accepted" },
       },
     })

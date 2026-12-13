@@ -9,5 +9,6 @@ test("unconfigured and failed memory writes are visible instead of claiming succ
   expect(html).toContain("3 failed")
   expect(html).toContain("not confirmed saved")
   expect(html).toContain("hosted memory service")
-  expect(html).toContain("Some memories were not saved")
+  expect(html).toContain("Some history indexing jobs need retry")
+  expect(html).toContain("curated facts can still be saved")
 })

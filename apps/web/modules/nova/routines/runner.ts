@@ -10,6 +10,10 @@ import { watchCancellation } from "../sessions/desktop-cancellation"
 import { executionHost } from "../agents/host-contract"
 import { routineInference } from "./inference"
 import { routineInputSchema, routineSlot } from "./contracts"
+import { latestRoutineSlot } from "./missed-schedule"
+import { backgroundAgentsEnabled } from "../agents/background/policy"
+import { admitRoutineTask } from "./background"
+import { expireMissedRoutineTasks } from "./missed-task"
 import { routineMessages } from "./prompt"
 import { reconcileTurnClaims } from "../sessions/recovery"
 import { assertRoutineClaim, claimRoutineRun, reconcileRoutineClaims, routineClaimWhere, RoutineLeaseLost, ROUTINE_TIMEOUT_MS, UNCERTAIN_ROUTINE_REASON } from "./lifecycle"
@@ -22,9 +26,10 @@ export async function queueRoutine(id: string, deliveryId: string) {
   return run
 }
 export async function reconcileRoutines(now = new Date()) {
+  if (backgroundAgentsEnabled()) await expireMissedRoutineTasks(now)
   const recovered = await reconcileRoutineClaims(now)
   const recoveredTurns = await reconcileTurnClaims(now)
-  const pending = await prisma.novaAgentRoutineRun.findMany({ where: { status: "queued", routine: { status: "active", agent: { status: "active" }, runs: { none: { status: "uncertain" } } } }, select: { id: true, routineId: true }, orderBy: { createdAt: "asc" }, take: 100 })
+  const pending = await prisma.novaAgentRoutineRun.findMany({ where: { status: "queued", routine: { status: "active", agent: { status: "active" }, runs: { none: { status: "uncertain" } } } }, select: { id: true, routineId: true }, orderBy: [{ startedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }], take: 100 })
   for (const run of pending) await inngest.send({ name: "nova/agent-routine.run", data: { routineId: run.routineId, runId: run.id } })
   const rows = await prisma.novaAgentRoutine.findMany({ where: { status: "active", agent: { status: "active" }, runs: { none: { status: "uncertain" } } }, take: 1000 })
   let scheduled = 0
@@ -35,6 +40,21 @@ export async function reconcileRoutines(now = new Date()) {
     const parsed = routineInputSchema.safeParse(row)
     if (!parsed.success) { console.warn("[nova/routines] Invalid schedule skipped", { routineId: row.id }); continue }
     const input = parsed.data
+    if (backgroundAgentsEnabled()) {
+      // Cursor and unique scheduled delivery commit together. Event publication
+      // can fail safely: queued-run maintenance will publish it again.
+      const run = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM nova_agent_routine WHERE id = ${row.id} FOR UPDATE`
+        const current = await tx.novaAgentRoutine.findFirst({ where: { id: row.id, status: "active", agent: { status: "active" }, runs: { none: { status: "uncertain" } } } })
+        if (!current || current.scheduleCursorAt >= now) return null
+        const slot = latestRoutineSlot(routineInputSchema.parse(current), current.scheduleCursorAt, now)
+        await tx.novaAgentRoutine.update({ where: { id: row.id }, data: { scheduleCursorAt: now } })
+        if (!slot) return null
+        return tx.novaAgentRoutineRun.upsert({ where: { routineId_deliveryId: { routineId: row.id, deliveryId: `schedule:${slot}` } }, create: { routineId: row.id, deliveryId: `schedule:${slot}` }, update: {}, select: { id: true } })
+      })
+      if (run) { scheduled++; await inngest.send({ name: "nova/agent-routine.run", data: { routineId: row.id, runId: run.id } }) }
+      continue
+    }
     for (const candidate of slots) {
       const slot = routineSlot(input, candidate)
       if (slot && await queueRoutine(row.id, `schedule:${slot}`)) scheduled++
@@ -43,6 +63,7 @@ export async function reconcileRoutines(now = new Date()) {
   return { queued: pending.length, scheduled, recovered, recoveredTurns }
 }
 export async function executeRoutineRun(runId: string) {
+  if (backgroundAgentsEnabled()) await expireMissedRoutineTasks(new Date(), { routineRunId: runId })
   const claimToken = crypto.randomUUID()
   const startedAt = new Date()
   const deadline = AbortSignal.timeout(ROUTINE_TIMEOUT_MS)
@@ -62,6 +83,12 @@ export async function executeRoutineRun(runId: string) {
     if (executionHost(routine.agent.executionHost).kind === "desktop") {
       await prisma.novaAgentRoutineRun.updateMany({ where: routineClaimWhere(runId, claimToken), data: { status: "queued", claimToken: null, leaseExpiresAt: null, reason: "Waiting: this routine requires cloud execution. Desktop computer actions require an interactive turn." } })
       return { status: "waiting" }
+    }
+    if (backgroundAgentsEnabled()) {
+      const admitted = await admitRoutineTask(runId, claimToken)
+      // A lost publication is repaired by the background task scanner.
+      await inngest.send({ name: "nova/agent-task.run", data: { runId: admitted.runId } }).catch(() => console.warn("[nova/routines] Background dispatch deferred", { runId }))
+      return { status: "dispatched", sessionId: admitted.sessionId }
     }
     const input = routineInputSchema.parse(routine)
     const { token } = await ensureHarnessToken({ email: routine.ownerUser.email, name: routine.ownerUser.name, background: true })

@@ -243,6 +243,9 @@ model NovaAgent {
   memoryLinks    NovaAgentMemoryLink[]
   automations    NovaAutomation[]
   routines       NovaAgentRoutine[]
+  outputs        NovaAgentOutput[]
+  skills         NovaAgentSkill[]
+  memorySuggestions NovaAgentMemorySuggestion[]
 
   @@index([organizationId, ownerUserId, status, updatedAt])
   @@index([ownerUserId, createdAt])
@@ -264,11 +267,24 @@ model NovaAgentMemoryLink {
   memoryType            String
   source                String
   status                String        @default("queued")
+  content               String?       @db.Text
+  deduplicationKey      String?       @unique
+  attempt               Int          @default(0)
+  failureCount          Int          @default(0)
+  nextAttemptAt         DateTime     @default(now())
+  leaseToken            String?
+  leaseExpiresAt        DateTime?
+  lastError             String?
+  deletedAt             DateTime?
+  sourceRunId           String?
+  sourceRun             AgentRun? @relation(fields: [sourceRunId], references: [id], onDelete: SetNull)
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
 
   @@index([ownerUserId, agentId, status])
   @@index([agentId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([sourceRunId])
   @@map("nova_agent_memory_link")
 }
 
@@ -291,6 +307,8 @@ model NovaAgentRoutine {
   separateThread      Boolean @default(false)
   status              String @default("active")
   lastRunAt           DateTime?
+  missedSchedulePolicy String @default("skip")
+  scheduleCursorAt    DateTime @default(now())
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
   runs                NovaAgentRoutineRun[]
@@ -316,6 +334,7 @@ model NovaAgentRoutineRun {
   agentSession   AgentSession? @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
   createdAt      DateTime @default(now())
   completedAt    DateTime?
+  output         NovaAgentOutput?
 
   @@unique([routineId, deliveryId])
   @@index([routineId, createdAt])
@@ -870,6 +889,9 @@ model AgentRun {
   cancellationReason String?
   executionLeaseExpiresAt DateTime?
   attempt          Int          @default(0)
+  progressSummary  String?      @db.Text
+  waitingReason    String?
+  nextAction       String?
   startedAt        DateTime?
   completedAt      DateTime?
   createdAt        DateTime     @default(now())
@@ -882,11 +904,119 @@ model AgentRun {
   capabilityLeases CapabilityLease[]
   usageLedger      NovaUsageLedger[]
   feedbacks        NovaFeedback[]
+  output           NovaAgentOutput?
+  skillPins        NovaAgentSkillPin[]
+  historyLinks     NovaAgentMemoryLink[]
+  skillsPinnedAt   DateTime?
 
   @@index([agentSessionId, status, createdAt])
   @@index([desktopDeviceId, status])
   @@index([status, executionLeaseExpiresAt])
   @@map("agent_run")
+}
+
+model NovaAgentSkill {
+  id String @id @default(cuid())
+  agentId String
+  agent NovaAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  name String
+  enabled Boolean @default(true)
+  revision Int @default(1)
+  activeVersion Int @default(1)
+  versions NovaAgentSkillVersion[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([agentId, name])
+  @@map("nova_agent_skill")
+}
+
+model NovaAgentSkillVersion {
+  id String @id @default(cuid())
+  skillId String
+  skill NovaAgentSkill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version Int
+  content String @db.Text
+  source String
+  hash String
+  requirements Json
+  pins NovaAgentSkillPin[]
+  createdAt DateTime @default(now())
+
+  @@unique([skillId, version])
+  @@map("nova_agent_skill_version")
+}
+
+model NovaAgentSkillPin {
+  id String @id @default(cuid())
+  runId String
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  skillId String
+  versionId String
+  version NovaAgentSkillVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, skillId])
+  @@index([versionId])
+  @@map("nova_agent_skill_pin")
+}
+
+model NovaAgentMemorySuggestion {
+  id String @id @default(cuid())
+  agentId String
+  agent NovaAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  content String @db.Text
+  sourceSessionId String
+  status String @default("pending")
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+
+  @@index([agentId, status, createdAt])
+  @@map("nova_agent_memory_suggestion")
+}
+
+// Intentionally no owner/agent FK: erasure must survive account/profile deletion.
+model NovaAgentMemoryNamespaceDeletion {
+  namespace String @id
+  ownerUserId String
+  agentId String
+  status String @default("queued")
+  attempt Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseToken String?
+  leaseExpiresAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@map("nova_agent_memory_namespace_deletion")
+}
+
+// An in-app output receipt is also the notification. Delivery retries only
+// update this row; they never invoke the execution path again.
+model NovaAgentOutput {
+  id             String @id @default(cuid())
+  agentId        String
+  agent          NovaAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  ownerUserId    String
+  sessionId      String
+  taskId         String
+  source         String
+  chatRunId      String? @unique
+  chatRun        AgentRun? @relation(fields: [chatRunId], references: [id], onDelete: Cascade)
+  routineRunId   String? @unique
+  routineRun     NovaAgentRoutineRun? @relation(fields: [routineRunId], references: [id], onDelete: Cascade)
+  destination    String @default("in_app")
+  deduplicationKey String @unique
+  title          String
+  body           String @db.Text
+  status         String @default("pending")
+  attempt        Int @default(0)
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([ownerUserId, agentId, status, createdAt])
+  @@map("nova_agent_output")
 }
 
 model ToolInvocation {

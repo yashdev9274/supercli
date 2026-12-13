@@ -16,16 +16,17 @@ export async function listAgentFacts(userId: string, agentId: string) {
 }
 export async function saveAgentFact(userId: string, agentId: string, raw: unknown, provenance?: { sessionId: string }) {
   const input = factInput.parse(raw)
-  return prisma.$transaction(async (tx) => {
-    await owned(tx, userId, agentId)
-    if (provenance && !await tx.agentSession.findFirst({ where: { id: provenance.sessionId, agentId, initiatorMembership: { userId } }, select: { id: true } })) throw agentError("Source conversation not found", 404)
-    const duplicate = await tx.novaAgentFact.findFirst({ where: { agentId, content: input.content } })
-    if (duplicate) return duplicate
-    const facts = await tx.novaAgentFact.findMany({ where: { agentId }, select: { essential: true } })
-    if (facts.length >= 200) throw agentError("Memory inventory is full (200 facts). Remove a fact first.", 409)
-    if (input.essential && facts.filter((fact) => fact.essential).length >= 8) throw agentError("Essential memory is limited to eight facts", 409)
-    return tx.novaAgentFact.create({ data: { agentId, ...input, source: provenance ? "agent" : "user", sourceSessionId: provenance?.sessionId } })
-  })
+  return prisma.$transaction((tx) => saveAgentFactInTransaction(tx, userId, agentId, input, provenance))
+}
+export async function saveAgentFactInTransaction(tx: Prisma.TransactionClient, userId: string, agentId: string, input: z.infer<typeof factInput>, provenance?: { sessionId: string }) {
+  await owned(tx, userId, agentId)
+  if (provenance && !await tx.agentSession.findFirst({ where: { id: provenance.sessionId, agentId, initiatorMembership: { userId } }, select: { id: true } })) throw agentError("Source conversation not found", 404)
+  const duplicate = await tx.novaAgentFact.findFirst({ where: { agentId, content: input.content } })
+  if (duplicate) return duplicate
+  const facts = await tx.novaAgentFact.findMany({ where: { agentId }, select: { essential: true } })
+  if (facts.length >= 200) throw agentError("Memory inventory is full (200 facts). Remove a fact first.", 409)
+  if (input.essential && facts.filter((fact) => fact.essential).length >= 8) throw agentError("Essential memory is limited to eight facts", 409)
+  return tx.novaAgentFact.create({ data: { agentId, ...input, source: provenance ? "agent" : "user", sourceSessionId: provenance?.sessionId } })
 }
 export async function updateAgentFact(userId: string, agentId: string, id: string, raw: unknown) {
   const { revision, ...input } = factUpdate.parse(raw)

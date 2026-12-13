@@ -1,5 +1,5 @@
 import { capabilityAllows, type AgentCapabilities, type CapabilityTool } from "../agents/capabilities"
-import { toolCapability } from "../agents/tool-capability"
+import { isBotAgentTool, toolCapability } from "../agents/tool-capability"
 import { canonicalAccess, classifyComposioTool, responsePolicy } from "@super/agent-runtime"
 import { streamTurn, type BridgeInput } from "./local"
 import { createNovaSessionTools, type SessionAdapters } from "./session-tools"
@@ -13,6 +13,7 @@ import { toolsAllowedForMode } from "./tool-policy"
 import { multiplexEvents } from "./event-stream"
 import type { SubagentEvent } from "./subagent-events"
 import { createVoiceReadTools } from "./voice-tools"
+import { createAgentToolDiscovery, rankTools } from "./tool-discovery"
 
 /** Cap tools sent to the model to avoid overflowing context / provider limits. */
 const MAX_TOOLS_TO_MODEL = 64
@@ -78,6 +79,8 @@ export type ChatTransport = import("./client").DurableChatTransport
 export async function* streamHarnessAgent(input: {
   capabilityPolicy?: AgentCapabilities
   assertCapability?: (tool: CapabilityTool) => Promise<void>
+  loadCapabilities?: () => Promise<AgentCapabilities>
+  onCapabilitiesAvailable?: (tools: CapabilityTool[]) => void
   responseStyle?: "voice"
   chatTransport?: ChatTransport
   journal?: BridgeInput["journal"]
@@ -109,12 +112,16 @@ export async function* streamHarnessAgent(input: {
   input.signal?.throwIfAborted()
   const mode = (input.mode ?? "agent").toLowerCase()
   const policy = responsePolicy(flattenHarnessContent(input.messages.findLast((message) => message.role === "user")?.content ?? ""), mode)
-  const personalTool = (name: string) => name.startsWith("nova_memory_") || name === "nova_history_search"
+  const personalTool = isBotAgentTool
   const permits = (tool: CapabilityTool) => !input.capabilityPolicy || capabilityAllows(input.capabilityPolicy, tool)
   const voiceReads = input.responseStyle === "voice" && mode === "chat" && !input.isolatedTools && !input.skipConnectedTools ? createVoiceReadTools(input.token, input.signal, { allows: (tool) => permits(toolCapability(tool.name, tool)), assert: (tool) => input.assertCapability?.(toolCapability(tool.name, tool)) ?? Promise.resolve() }) : null
   const catalog = input.isolatedTools || input.skipConnectedTools || voiceReads || policy.publicLookup ? { tools: [] as ComposioTool[] } : await requestHarnessComposio<{ tools: ComposioTool[] }>("tools", input.token, {}, input.signal)
   const available = new Map(catalog.tools.map((tool) => [tool.name, tool]))
-  const ranked = preferTools(catalog.tools.filter((tool) => !personalTool(tool.name) && permits(toolCapability(tool.name, tool))), mode).slice(0, MAX_TOOLS_TO_MODEL)
+  const authorized = preferTools(catalog.tools.filter((tool) => !personalTool(tool.name) && permits(toolCapability(tool.name, tool))), mode)
+  const discovery = process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED === "1" && input.capabilityPolicy && input.assertCapability && !input.isolatedTools && !input.skipConnectedTools && !voiceReads && !policy.publicLookup && input.capabilityPolicy.integrations !== "none"
+    ? createAgentToolDiscovery({ catalog: catalog.tools, token: input.token, mode, policy: input.capabilityPolicy, loadPolicy: input.loadCapabilities, assert: input.assertCapability, signal: input.signal }) : null
+  const relevant = discovery ? rankTools(authorized, flattenHarnessContent(input.messages.findLast((message) => message.role === "user")?.content ?? ""), 12) : []
+  const ranked = discovery ? (relevant.length ? relevant : authorized.slice(0, 12)) : authorized.slice(0, MAX_TOOLS_TO_MODEL)
   const composioTools: HarnessChatTool[] = ranked.map((tool) => ({
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.parameters },
@@ -123,7 +130,8 @@ export async function* streamHarnessAgent(input: {
   const extraTools = policy.publicLookup && policy.kind === "quick"
     ? offeredExtraTools.filter((tool) => ["exa_search", "firecrawl_search", "contextdev_search"].includes(tool.function.name))
     : offeredExtraTools
-  const tools: HarnessChatTool[] = [...extraTools, ...composioTools, ...(voiceReads?.tools.filter(() => !input.capabilityPolicy || input.capabilityPolicy.integrations !== "none") ?? [])]
+  const tools: HarnessChatTool[] = [...extraTools, ...composioTools, ...(discovery?.tools ?? []), ...(voiceReads?.tools.filter(() => !input.capabilityPolicy || input.capabilityPolicy.integrations !== "none") ?? [])]
+  input.onCapabilitiesAvailable?.([...extraTools.map((tool) => toolCapability(tool.function.name)), ...(discovery ? authorized : ranked).map((tool) => toolCapability(tool.name, tool))])
   const toolkits = [...new Set(ranked.map((tool) => tool.toolkit).filter(Boolean))]
 
   const messages: HarnessChatMessage[] = [
@@ -148,12 +156,13 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
     mode: mode === "chat" || mode === "plan" ? mode : "agent",
     tools: tools.map((schema) => ({
       ...schema,
-      access: schema.function.name.startsWith("nova_memory_") || schema.function.name === "nova_history_search" ? toolCapability(schema.function.name).access : schema.function.name === "computer_run_steps" ? "write" as const : ["computer_list_apps", "computer_list_windows", "computer_get_window_state"].includes(schema.function.name) ? "read" as const : voiceReads?.tools.some((tool) => tool.function.name === schema.function.name) ? "read" as const : extraTools.some((tool) => tool.function.name === schema.function.name)
+      access: isBotAgentTool(schema.function.name) ? toolCapability(schema.function.name).access : schema.function.name === "computer_run_steps" ? "write" as const : ["computer_list_apps", "computer_list_windows", "computer_get_window_state"].includes(schema.function.name) ? "read" as const : voiceReads?.tools.some((tool) => tool.function.name === schema.function.name) ? "read" as const : extraTools.some((tool) => tool.function.name === schema.function.name)
         ? canonicalAccess(schema.function.name)
         : classifyComposioTool(schema.function.name, available.get(schema.function.name)?.requiresApproval) === "read" ? "read" as const : "write" as const,
     })),
     execute: async (name, args, signal) => {
       if (!tools.some((tool) => tool.function.name === name)) throw new Error("Tool was not offered")
+      if (discovery?.tools.some((tool) => tool.function.name === name)) return discovery.execute(name, args)
       if (!["find_connected_read_tools", "read_connected_app"].includes(name)) await input.assertCapability?.(toolCapability(name, available.get(name)))
       if (voiceReads?.tools.some((tool) => tool.function.name === name)) return voiceReads.execute(name, args)
       if (extraTools.some((tool) => tool.function.name === name)) {
@@ -165,7 +174,7 @@ Connected GitHub and native GitHub may authorize different repositories. Discove
     },
   }
   if (new Set(bridge.tools.map((tool) => tool.function.name)).size !== bridge.tools.length) throw new Error("Duplicate capability names")
-  bridge.approvalTools = bridge.tools.filter((tool) => ["write", "execute"].includes(tool.access) && available.has(tool.function.name)).map((tool) => tool.function.name)
+  bridge.approvalTools = bridge.tools.filter((tool) => ["write", "execute"].includes(tool.access) && (available.has(tool.function.name) || tool.function.name === "nova_write_tool")).map((tool) => tool.function.name)
   if (input.responseStyle === "voice" && mode === "chat") {
     const frozen = await input.checkpoint?.({ messages: bridge.messages, tools: bridge.tools, provider: bridge.provider, model: bridge.model, mode: bridge.mode })
     if (frozen && frozen.tools.some((tool) => !bridge.tools.some((current) => current.function.name === tool.function.name && current.access === tool.access))) throw new Error("Checkpoint capabilities are no longer available")

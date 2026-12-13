@@ -200,8 +200,8 @@ test("durable explore workers roll at three, exclude writers, and publish tool n
     let maximum = 0
     let transports = 0
     let reads = 0
-    input.tools = ["read_source", "write_source"].map((name) => ({
-      type: "function", access: name === "read_source" ? "read" : "write",
+    input.tools = ["read_source", "write_source", "nova_discover_tools", "nova_read_tool", "nova_skill_load"].map((name) => ({
+      type: "function", access: name === "write_source" ? "write" : "read",
       function: { name, description: name, parameters: { type: "object", properties: { secret: { type: "string" } }, required: ["secret"] } },
     }))
     input.execute = async (name) => { expect(name).toBe("read_source"); reads++; return { body: "PRIVATE_TOOL_RESULT" } }

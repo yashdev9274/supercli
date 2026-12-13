@@ -1,8 +1,17 @@
 import prisma from "@super/db"
 import { getAgent, agentError } from "./service"
 
-export async function cancelAgentTask(userId: string, agentId: string, taskId: string, source: "chat" | "routine") {
+export async function cancelAgentTask(userId: string, agentId: string, taskId: string, source: "chat" | "routine"): Promise<{ status: string }> {
   await getAgent(userId, agentId)
+  if (source === "routine") {
+    const dispatched = await prisma.novaAgentRoutineRun.findFirst({ where: { id: taskId, status: "dispatched", routine: { agentId, ownerUserId: userId } }, select: { agentSession: { select: { runs: { orderBy: { createdAt: "asc" }, take: 1, select: { id: true } } } } } })
+    const task = dispatched?.agentSession?.runs[0]
+    if (task) {
+      const result = await cancelAgentTask(userId, agentId, task.id, "chat")
+      await prisma.novaAgentRoutineRun.updateMany({ where: { id: taskId, status: "dispatched" }, data: { cancellationAt: new Date() } })
+      return result
+    }
+  }
   return prisma.$transaction(async (tx) => {
     const owned = source === "chat"
       ? { id: taskId, agentSession: { agentId, initiatorMembership: { userId, status: "active" } } }

@@ -65,6 +65,7 @@ export async function resolveTurnClaim(userId: string, sessionId: string, runId:
     }, data: { status: "interrupted", executionLeaseExpiresAt: null, version: { increment: 1 } } })
     if (changed.count !== 1) throw Object.assign(new Error("Uncertain run not found or already reviewed"), { statusCode: 409 })
     await tx.agentSession.updateMany({ where: { id: sessionId, activeRunId: runId }, data: { activeRunId: null } })
+    await tx.novaAgentRoutineRun.updateMany({ where: { agentSessionId: sessionId, status: { in: ["dispatched", "uncertain"] }, routine: { ownerUserId: userId } }, data: { status: "reviewed", reason: "Outcome reviewed by the owner. This delivery will not be replayed.", completedAt: new Date() } })
     await tx.agentActivity.updateMany({ where: { runId, status: "uncertain", type: "error" }, data: {
       status: "reviewed", body: "The owner reviewed the interrupted execution. Do not repeat previous external actions without verifying their outcomes. Continue only from a new user request.",
     } })

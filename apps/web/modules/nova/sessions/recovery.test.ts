@@ -7,6 +7,7 @@ let sequence = 1
 let activities: any[] = []
 let lastQuery: any
 const db = {
+  novaAgentRoutineRun: { updateMany: async () => ({ count: 0 }) },
   agentRun: {
     findMany: async (query: unknown) => { lastQuery = query; return status === "executing" ? [{ id: "run", agentSessionId: "thread" }] : [] },
     updateMany: async ({ where, data }: any) => {

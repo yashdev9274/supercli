@@ -4,7 +4,7 @@ let changed = true
 mock.module("@super/db", () => ({ default: {
   organizationMembership: { findUnique: async () => ({ status: "active" }) },
   novaAgent: { findFirst: async () => ({ id: "agent" }) },
-  novaAgentRoutineRun: { updateMany: async (input: unknown) => { query = input; return { count: changed ? 1 : 0 } } },
+  novaAgentRoutineRun: { findFirst: async () => null, updateMany: async (input: unknown) => { query = input; return { count: changed ? 1 : 0 } } },
 } }))
 mock.module("@/modules/integrations/lib/org", () => ({ ensureUserOrganization: async () => "org" }))
 const { resolveRoutineRun } = await import("./service")

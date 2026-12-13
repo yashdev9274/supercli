@@ -4,7 +4,11 @@ const originalUrl = process.env.SUPERCODE_TERMINAL_API_URL
 let linkedAgent = false
 let agentPermissions: unknown = {}
 let linkedReply = ""
+let linkedFinish = "stop"
+let unconfirmedEffects = 0
+let releasedSessions = 0
 let priorHistory = false
+let savedFacts: Array<{ id: string; content: string; essential: boolean; revision: number; sourceSessionId: string | null }> = []
 let sequence = 2
 const activities: Array<Record<string, unknown>> = []
 const runUpdates: Array<Record<string, unknown>> = []
@@ -41,16 +45,16 @@ const toolInvocation = {
   },
   findUnique: async () => null,
   findFirst: async () => null,
-  count: async () => 0,
+  count: async () => unconfirmedEffects,
 }
 const prisma = {
   novaAgent: { findFirst: async () => ({ id: "agent", capabilities: agentPermissions }) },
-  novaAgentFact: { findMany: async () => [] },
+  novaAgentFact: { findMany: async () => savedFacts },
   agentSession: {
     findUniqueOrThrow: async () => ({ objective: "Read Linear workspace", agentId: linkedAgent ? "agent" : null, nextSequence: sequence, agent: { name: "Evidence Reviewer", description: "Reviews research", instructions: "Cite evidence. Keep reports short.", capabilities: linkedAgent ? agentPermissions : {} } }),
     findFirst: async () => ({ localWorkspaceBinding: null, activeRunId: null, parentSessionId: null, policySnapshot: null }),
     update: async () => ({ nextSequence: ++sequence }),
-    updateMany: async () => ({ count: 1 }),
+    updateMany: async () => { releasedSessions++; return { count: 1 } },
   },
   agentSessionMessage: {
     findMany: async () => [...(priorHistory ? [{ sequence: 0, role: "assistant", content: "Report already posted; receipt 123" }] : []), { sequence: 1, role: "user", content: "Fetch my Linear workspace details" }],
@@ -100,7 +104,7 @@ const server = Bun.serve({
       expect(body.messages[0].content).toContain("Cite evidence. Keep reports short.")
       if (linkedAgent) {
         expect(body.tools.some((tool: { function: { name: string } }) => tool.function.name === "LINEAR_GET_WORKSPACE")).toBe(false)
-        return new Response(JSON.stringify({ type: "text", content: linkedReply }) + "\n" + JSON.stringify({ type: "finish", reason: "stop" }) + "\n")
+        return new Response(JSON.stringify({ type: "text", content: linkedReply }) + "\n" + JSON.stringify({ type: "finish", reason: linkedFinish }) + "\n")
       }
       expect(body.tools.some((tool: { function: { name: string } }) => tool.function.name === "LINEAR_GET_WORKSPACE")).toBe(true)
       if (rounds === 1) {
@@ -196,4 +200,51 @@ test("restricted profiles refuse a native provider before invoking its runtime",
     expect(started).toBe(false)
     expect(events.some((event) => event.type === "error" && event.message.includes("cannot enforce agent permissions"))).toBe(true)
   } finally { linkedAgent = false; delete AGENT_TURN_PROVIDERS["fixture-agent"] }
+})
+
+test("background execution requires a successful finish even when partial text exists", async () => {
+  linkedAgent = true
+  agentPermissions = { integrations: "none", memory: "none" }
+  linkedReply = "Partial research"
+  try {
+    for (const reason of ["stop", "length"]) {
+      linkedFinish = reason
+      invocations.clear()
+      activities.length = 0
+      for await (const _event of runWebTurn({ userId: "web_user", sessionId: "session_1", content: "Research", harnessToken: "cli-session", model: "deepseek-v4-flash", provider: "supercode", requireCompleteResult: true })) {}
+      expect(activities.some((activity) => activity.type === "response")).toBe(reason === "stop")
+    }
+  } finally { linkedAgent = false; linkedFinish = "stop" }
+})
+
+test("failed execution with an unconfirmed tool receipt holds capacity for reconciliation", async () => {
+  linkedAgent = true
+  agentPermissions = { integrations: "none", memory: "none" }
+  linkedReply = "Unconfirmed partial work"
+  linkedFinish = "length"
+  unconfirmedEffects = 1
+  invocations.clear()
+  const before = releasedSessions
+  try {
+    for await (const _event of runWebTurn({ userId: "web_user", sessionId: "session_1", content: "Research", harnessToken: "cli-session", model: "deepseek-v4-flash", provider: "supercode", requireCompleteResult: true })) {}
+    expect(runUpdates.at(-1)?.status).toBe("uncertain")
+    expect(releasedSessions).toBe(before)
+  } finally { linkedAgent = false; linkedFinish = "stop"; unconfirmedEffects = 0 }
+})
+
+test("hosted history failure preserves curated fact provenance and cannot masquerade as a successful search", async () => {
+  const originalKey = process.env.SUPERMEMORY_API_KEY
+  const { buildTurnContext } = await import("./turn")
+  delete process.env.SUPERMEMORY_API_KEY
+  linkedAgent = true
+  agentPermissions = { memory: "read" }
+  savedFacts = [{ id: "fact", content: "Cite primary sources", essential: true, revision: 3, sourceSessionId: "original-chat" }]
+  try {
+    const context = await buildTurnContext("web_user", "session_1", 1, "Research", "high", "chat")
+    expect(context.memoryWarning).toContain("Hosted history search is unavailable")
+    expect(context.identity).toContain("Cite primary sources")
+    expect(context.identity).toContain("revision 3")
+    expect(context.identity).toContain("/agents/agent/chats/original-chat")
+    expect(context.messages.some((message) => typeof message.content === "string" && message.content.includes("Do not claim that private history was searched successfully"))).toBe(true)
+  } finally { linkedAgent = false; savedFacts = []; if (originalKey === undefined) delete process.env.SUPERMEMORY_API_KEY; else process.env.SUPERMEMORY_API_KEY = originalKey }
 })

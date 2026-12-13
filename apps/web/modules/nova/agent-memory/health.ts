@@ -4,4 +4,6 @@ export type AgentMemoryHealth = {
   queued: number
   indexed: number
   failed: number
+  deleting?: number
+  workerEnabled?: boolean
 }

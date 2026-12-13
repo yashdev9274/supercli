@@ -55,6 +55,12 @@ export function durableStore(sessionId: string, runId: string): JournalStore {
       return prisma.$transaction(async (tx) => {
         const run = await tx.agentRun.findUniqueOrThrow({ where: { id: runId } })
         if (run.cancellationAt || run.status !== "executing") throw new Error("Run is not executing")
+        const invocation = await tx.toolInvocation.findUniqueOrThrow({ where: { id } })
+        if (invocation.status === "approved") {
+          const activity = await tx.agentActivity.findFirst({ where: { runId, type: "harness_interaction", data: { path: ["invocationId"], equals: id } }, select: { data: true } })
+          const expiry = Date.parse(String((activity?.data as { expiresAt?: string } | null)?.expiresAt))
+          if (!Number.isFinite(expiry) || expiry <= Date.now()) throw new Error("Approval expired before execution; submit a new request")
+        }
         const claim = await tx.toolInvocation.updateMany({ where: { id, runId, status: { in: ["pending", "approved"] } }, data: { status: "executing", startedAt: new Date() } })
         return claim.count === 1
       })
@@ -80,6 +86,7 @@ export function durableStore(sessionId: string, runId: string): JournalStore {
 export async function decideHarnessInteraction(input: { userId: string; sessionId: string; runId: string; invocationId: string; hash: string; decision: "approve" | "deny" | "answer"; answers?: string[] }) {
   await authorizeHarnessRun(input.userId, input.sessionId, input.runId)
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM agent_run WHERE id = ${input.runId} FOR UPDATE`
     const invocation = await tx.toolInvocation.findFirst({ where: { id: input.invocationId, runId: input.runId, normalizedArgsHash: input.hash, capability: { startsWith: PREFIX } } })
     const activity = await tx.agentActivity.findFirst({ where: { runId: input.runId, type: "harness_interaction", data: { path: ["invocationId"], equals: input.invocationId } } })
     if (!invocation || !activity || invocation.status !== "awaiting_input") throw new Error("Interaction changed or already decided")

@@ -7,11 +7,12 @@ import { getAgentMemoryHealth } from "../api"
 
 export function MemoryHealthStatus({ health }: { health: AgentMemoryHealth }) {
   return <div role="status" className="space-y-1 text-xs leading-5 text-neutral-400">
-    <p>Memory is stored with the hosted memory service.</p>
-    {!health.configured ? <p className="text-amber-300">Memory storage is not configured. New memories cannot be saved until the service is configured.</p> : null}
-    <p>{health.indexed} saved · {health.queued} awaiting indexing · {health.failed} failed</p>
-    {health.failed > 0 ? <p className="text-amber-300">Some memories were not saved. Their source conversations are still available; resend the facts you want remembered after the service is restored.</p> : null}
-    {health.queued > 0 ? <p>Pending records are not confirmed saved. Refresh to check their status.</p> : null}
+    <p>Searchable task history uses the hosted memory service. Saved facts remain in your Nova database.</p>
+    {!health.configured ? <p className="text-amber-300">Memory storage is not configured. Indexing jobs are retained for retry; curated facts can still be saved.</p> : null}
+    {health.workerEnabled === false ? <p>Indexing is paused for this deployment. New history jobs remain queued.</p> : null}
+    <p>{health.indexed} confirmed indexed · {health.queued} awaiting indexing · {health.failed} failed · {health.deleting ?? 0} awaiting remote deletion</p>
+    {health.failed > 0 ? <p className="text-amber-300">Some history indexing jobs need retry. Their content and source conversations remain available; saved facts are unaffected.</p> : null}
+    {health.queued > 0 ? <p>Pending records are not confirmed saved to the hosted search index. Refresh to check their status.</p> : null}
   </div>
 }
 

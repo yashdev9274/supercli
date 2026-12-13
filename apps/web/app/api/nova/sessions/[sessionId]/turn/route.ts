@@ -4,7 +4,6 @@ import { headers } from "next/headers"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
-import { localAttachmentsSchema } from "@/modules/nova/attachments/contracts"
 import { CHATGPT_PROVIDER, CHATGPT_HOSTED_STATUS, CHATGPT_UNAVAILABLE_MESSAGE } from "@/modules/nova/chatgpt/contracts"
 import { CODEX_PROVIDER, codexEffortSchema } from "@/modules/nova/codex/models"
 import { codexPublicError } from "@/modules/nova/codex/errors"
@@ -17,34 +16,19 @@ import { ProviderCredentialError } from "@/modules/nova/provider-credentials/vau
 import { isManagedProvider, managedTransportPair } from "@/modules/nova/harness/managed"
 import type { ChatTransport } from "@/modules/nova/harness/agent"
 import { ensureHarnessToken } from "@/modules/nova/harness/auth"
-import { referencesInputSchema } from "@/modules/nova/references/contracts"
 import { readQueuedDelivery } from "@/modules/nova/sessions/service"
+import { turnSchema } from "@/modules/nova/sessions/turn-contract"
+import { admitBackgroundTurn } from "@/modules/nova/agents/background/admission"
 import { runWebTurn } from "@/modules/nova/sessions/turn"
 import { agentTurnFor } from "@/modules/nova/providers/agent-turn"
 import { resumeHarnessInput } from "@/modules/nova/harness/durable-store"
-import { machineSizeSchema } from "@/modules/nova/sandbox/machine-sizes"
 import { validateMachineSelection } from "@/modules/nova/sandbox/machine-config"
 import { resolveHarnessSelection } from "@/modules/nova-web/models"
 import { resolveNovaTurnMode } from "@/modules/nova-web/resolve-mode"
-import { assertExecutionWorkspace, worktreeContextSchema } from "@/modules/nova/local-projects/worktree-context"
+import { assertExecutionWorkspace } from "@/modules/nova/local-projects/worktree-context"
 import { getLocalWorktreeBinding } from "@/modules/nova/local-projects/worktree-binding"
 
-const turnSchema = z.object({
-  content: z.string().trim().min(1).max(20_000),
-  deliveryRunId: z.string().min(1).max(128).optional(),
-  resumeRunId: z.string().min(1).max(128).optional(),
-  clientMessageId: z.string().trim().min(1).max(128).optional(),
-  model: z.string().trim().min(1).max(128).optional(),
-  provider: z.string().trim().min(1).max(64).optional(),
-  effort: codexEffortSchema.optional(),
-  machineSize: machineSizeSchema.optional().default("default"),
-  mode: z.enum(["agent", "plan", "chat"]).optional(),
-  references: referencesInputSchema,
-  localAttachments: localAttachmentsSchema,
-  localWorktree: worktreeContextSchema.optional(),
-  computerUse: z.boolean().optional(),
-  computerDeviceId: z.string().min(1).max(128).optional(),
-})
+
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -90,7 +74,7 @@ export async function POST(
 
   const agentSelection = await prisma.agentSession.findFirst({
     where: { id: sessionId, initiatorMembership: { userId: session.user.id } },
-    select: { agent: { select: { provider: true, model: true, effort: true } } },
+    select: { agent: true },
   })
   const provider = parsed.data.provider ?? agentSelection?.agent?.provider ?? undefined
   const model = parsed.data.model ?? agentSelection?.agent?.model ?? undefined
@@ -108,6 +92,19 @@ export async function POST(
     validateMachineSelection(parsed.data.machineSize)
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Invalid machine size" }, { status: 400 })
+  }
+
+  if ((effort === "none" || effort === "minimal") && provider !== CODEX_PROVIDER && !(provider && isProviderCredentialProvider(provider))) {
+    return Response.json({ error: "This provider does not support the selected reasoning effort" }, { status: 400 })
+  }
+
+  try {
+    const admitted = await admitBackgroundTurn(session.user.id, sessionId, agentSelection?.agent ?? null, { ...parsed.data, provider, model, effort })
+    if (admitted) return new Response(admitted.map((event) => JSON.stringify(event)).join("\n") + "\n", {
+      headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
+    })
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "Task admission failed" }, { status: 409 })
   }
 
   const isCodex = provider === CODEX_PROVIDER
