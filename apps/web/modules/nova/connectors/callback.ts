@@ -2,6 +2,7 @@ import prisma from "@super/db"
 import { NextResponse } from "next/server"
 
 import { connectorDefinition, type NativeConnectorProvider } from "./config"
+import { getNovaConnectionsUrl } from "@/modules/integrations/lib/app-url"
 import { verifyConnectorState } from "./state"
 import { exchangeLinearCode } from "../providers/linear"
 import { storeConnectorCredential } from "../providers/installation-credentials"
@@ -9,8 +10,7 @@ import { exchangeSlackCode } from "../providers/slack"
 
 function completionUrl(returnTo: "desktop" | "web", provider: NativeConnectorProvider): string {
   if (returnTo === "desktop") return `supercode://nova/connectors?provider=${provider}&status=connected`
-  const base = (process.env.NEXT_PUBLIC_APP_BASE_URL || process.env.BETTER_AUTH_URL || "http://localhost:3003").replace(/\/$/, "")
-  return `${base}/dashboard?novaConnector=${provider}`
+  return getNovaConnectionsUrl({ connected: provider })
 }
 
 function errorResponse(message: string, status = 400): NextResponse {

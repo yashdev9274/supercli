@@ -1,3 +1,4 @@
+import { reconcileTurnClaims } from "@/modules/nova/sessions/recovery"
 import { auth } from "@super/auth/server"
 import { headers } from "next/headers"
 import { NextResponse } from "next/server"
@@ -26,9 +27,10 @@ export async function GET(
     const userId = await currentUserId()
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     const { sessionId } = await context.params
-    const session = await getAgentSession(userId, sessionId)
+    let session = await getAgentSession(userId, sessionId)
     if (!session) return NextResponse.json({ error: "Session not found" }, { status: 404 })
-    return NextResponse.json({ session })
+    if (session.activeRunId && await reconcileTurnClaims(new Date(), { sessionId, userId })) session = await getAgentSession(userId, sessionId)
+    return NextResponse.json({ session }, { headers: { "Cache-Control": "no-store" } })
   } catch (error) {
     console.error("[api/nova/sessions/:sessionId]", error)
     return NextResponse.json({ error: "Failed to load Nova session" }, { status: 500 })

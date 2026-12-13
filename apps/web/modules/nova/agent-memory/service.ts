@@ -1,131 +1,50 @@
-import Supermemory from "supermemory"
-
 import prisma from "@super/db"
+import { agentError } from "../agents/service"
+import type { AgentMemoryHealth } from "./health"
+import { namespaceFor, type AgentMemoryMatch } from "./backend"
+import { hostedHistoryBackend } from "./hosted-backend"
+import { enqueueAgentMemory, memoryJobsEnabled, publishMemoryJob, type MemoryJobInput } from "./jobs"
+import { ownedMemoryAgent } from "./ownership"
 
-const namespaceFor = (userId: string, agentId: string) => `user:${userId}:agent:${agentId}`
+export type AgentMemoryType = MemoryJobInput["memoryType"]
+export type { AgentMemoryMatch } from "./backend"
+export { namespaceFor } from "./backend"
 
-function client() {
-  const apiKey = process.env.SUPERMEMORY_API_KEY
-  if (!apiKey) throw new Error("SUPERMEMORY_API_KEY is not configured")
-  return new Supermemory({ apiKey })
-}
-
-async function ownedAgent(userId: string, agentId: string) {
-  const agent = await prisma.novaAgent.findFirst({
-    where: { id: agentId, ownerUserId: userId, status: "active" },
-    select: { id: true, organizationId: true },
-  })
-  if (!agent) throw new Error("Agent not found")
-  return agent
-}
-
-export type AgentMemoryType =
-  | "conversation"
-  | "preference"
-  | "instruction"
-  | "project"
-  | "repository"
-  | "decision"
-  | "task-result"
-  | "error-pattern"
-
-export type AgentMemoryMatch = {
-  id: string
-  content: string
-  metadata: Record<string, unknown>
-  similarity: number
-}
-
-export async function searchAgentMemory(input: {
-  userId: string
-  agentId: string
-  query: string
-  limit?: number
-}): Promise<AgentMemoryMatch[]> {
-  await ownedAgent(input.userId, input.agentId)
+export async function searchAgentMemory(input: { userId: string; agentId: string; query: string; limit?: number }): Promise<AgentMemoryMatch[]> {
+  await ownedMemoryAgent(input.userId, input.agentId)
   if (!input.query.trim()) return []
-
-  const result = await client().search(namespaceFor(input.userId, input.agentId), {
-    query: input.query.trim(),
-    limit: Math.min(input.limit ?? 5, 10),
-    searchMode: "hybrid",
+  const matches = await hostedHistoryBackend.search(namespaceFor(input.userId, input.agentId), input.query.trim().slice(0, 2000), Math.max(1, Math.min(input.limit ?? 5, 10)))
+  const links = await prisma.novaAgentMemoryLink.findMany({ where: { ownerUserId: input.userId, agentId: input.agentId, deletedAt: null, status: "indexed", OR: [
+    { id: { in: matches.flatMap((match) => typeof match.metadata.memoryLinkId === "string" ? [match.metadata.memoryLinkId] : []) } },
+    { supermemoryDocumentId: { in: matches.flatMap((match) => match.documentId ? [match.documentId] : []) } },
+  ] }, select: { id: true, sessionId: true, taskId: true, source: true, supermemoryDocumentId: true, memoryType: true } })
+  // Only live local receipts authorize recall. Remote results cannot resurrect tombstones.
+  const seen = new Set<string>()
+  return matches.flatMap((match) => {
+    const link = links.find((row) => row.id === match.metadata.memoryLinkId || (match.documentId && row.supermemoryDocumentId === match.documentId))
+    if (link && seen.has(link.id)) return []
+    if (link) seen.add(link.id)
+    return link ? [{ ...match, id: link.id, content: match.content.slice(0, 8000), metadata: { memoryLinkId: link.id, memoryType: link.memoryType, sessionId: link.sessionId, taskId: link.taskId, source: link.source, storage: "hosted-history" } }] : []
   })
-
-  return result.results
-    .map((item) => ({
-      id: item.id,
-      content: item.memory ?? item.chunk ?? "",
-      metadata: item.metadata,
-      similarity: item.similarity,
-    }))
-    .filter((item) => item.content)
 }
 
-export async function forgetAgentMemory(input: {
-  userId: string
-  agentId: string
-  documentId: string
-}) {
-  await ownedAgent(input.userId, input.agentId)
-  const link = await prisma.novaAgentMemoryLink.findFirst({
-    where: {
-      ownerUserId: input.userId,
-      agentId: input.agentId,
-      supermemoryDocumentId: input.documentId,
-      status: { not: "deleted" },
-    },
-    select: { id: true },
-  })
-  if (!link) throw new Error("Memory not found")
-
-  await client().memories.forget(namespaceFor(input.userId, input.agentId), { ids: [input.documentId] })
-  await prisma.novaAgentMemoryLink.update({ where: { id: link.id }, data: { status: "deleted" } })
+export async function forgetAgentMemory(input: { userId: string; agentId: string; documentId: string }) {
+  await ownedMemoryAgent(input.userId, input.agentId)
+  const link = await prisma.novaAgentMemoryLink.findFirst({ where: { ownerUserId: input.userId, agentId: input.agentId, OR: [{ id: input.documentId }, { supermemoryDocumentId: input.documentId }] } })
+  if (!link) throw agentError("Memory not found", 404)
+  if (link.deletedAt) return { status: link.status }
+  // Stop recall immediately, then fence the in-flight writer before remote deletion.
+  await prisma.novaAgentMemoryLink.updateMany({ where: { id: link.id, deletedAt: null }, data: { deletedAt: new Date(), content: null, status: "deleting", failureCount: 0, nextAttemptAt: link.leaseExpiresAt && link.leaseExpiresAt > new Date() ? new Date(link.leaseExpiresAt.getTime() + 30_000) : new Date(), lastError: null } })
+  await publishMemoryJob(link.id)
+  return { status: "deleting" }
 }
 
-export async function rememberAgentMemory(input: {
-  userId: string
-  agentId: string
-  content: string
-  memoryType: AgentMemoryType
-  source: string
-  sessionId?: string
-  taskId?: string
-}) {
-  const agent = await ownedAgent(input.userId, input.agentId)
-  const link = await prisma.novaAgentMemoryLink.create({
-    data: {
-      organizationId: agent.organizationId,
-      ownerUserId: input.userId,
-      agentId: input.agentId,
-      sessionId: input.sessionId,
-      taskId: input.taskId,
-      memoryType: input.memoryType,
-      source: input.source,
-      status: "queued",
-    },
-  })
+export const rememberAgentMemory = enqueueAgentMemory
 
-  try {
-    const document = await client().add(namespaceFor(input.userId, input.agentId), {
-      content: input.content.trim(),
-      metadata: {
-        userId: input.userId,
-        agentId: input.agentId,
-        sessionId: input.sessionId ?? "",
-        taskId: input.taskId ?? "",
-        memoryType: input.memoryType,
-        source: input.source,
-      },
-    })
-    await prisma.novaAgentMemoryLink.update({
-      where: { id: link.id },
-      data: { supermemoryDocumentId: document.id, status: "indexed" },
-    })
-    return document.id
-  } catch (error) {
-    await prisma.novaAgentMemoryLink.update({ where: { id: link.id }, data: { status: "failed" } }).catch(() => undefined)
-    throw error
-  }
+/** Local receipts and configuration; this never promises provider availability. */
+export async function agentMemoryHealth(userId: string, agentId: string): Promise<AgentMemoryHealth> {
+  await ownedMemoryAgent(userId, agentId)
+  const counts = await prisma.novaAgentMemoryLink.groupBy({ by: ["status"], where: { ownerUserId: userId, agentId }, _count: { _all: true } })
+  const count = (status: string) => counts.find((row) => row.status === status)?._count._all ?? 0
+  return { configured: hostedHistoryBackend.configured, storage: "hosted", queued: count("queued") + count("indexing") + count("processing"), indexed: count("indexed"), failed: count("failed"), deleting: count("deleting"), workerEnabled: memoryJobsEnabled() }
 }
-
-export { namespaceFor }

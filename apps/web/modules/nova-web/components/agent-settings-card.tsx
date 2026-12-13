@@ -1,5 +1,7 @@
 "use client"
 
+import { DEFAULT_AGENT_CAPABILITIES } from "../../nova/agents/capabilities"
+import { AgentCapabilitySettings } from "./agent-capability-settings"
 import { useEffect, useState } from "react"
 import { BotAvatar, type BotAvatarType } from "bot-avatars"
 import { Bell, Check, ChevronRight, Loader2, Upload } from "@/modules/nova-web/nova-icons"
@@ -7,14 +9,17 @@ import { Bell, Check, ChevronRight, Loader2, Upload } from "@/modules/nova-web/n
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { updateAgent } from "@/modules/nova-web/api"
 import { AgentModelPicker, AGENT_COLORS } from "@/modules/nova-web/components/agents"
+import { AgentHostPicker } from "./agent-host-picker"
+import type { ExecutionHost } from "../../nova/agents/host-contract"
 import { AgentRoutinesCard } from "@/modules/nova-web/components/agent-routines-card"
 import { CLOUD_MODELS, modelChipLabel, type HarnessProvider, type NovaEffort } from "@/modules/nova-web/models"
 import { modelLogo, PROVIDER_LOGOS } from "@/modules/nova-web/model-logos"
 import type { NovaAgent } from "@/modules/nova-web/types"
 
 export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgent | null; onClose: () => void; onSaved: (agent: NovaAgent) => void }) {
+  const [capabilities, setCapabilities] = useState(DEFAULT_AGENT_CAPABILITIES)
+  const [host, setHost] = useState<ExecutionHost>({ kind: "cloud" })
   const [name, setName] = useState("")
-  const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [modelDialogOpen, setModelDialogOpen] = useState(false)
   const [colorDialogOpen, setColorDialogOpen] = useState(false)
@@ -30,8 +35,9 @@ export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgen
 
   useEffect(() => {
     if (!agent) return
+    setCapabilities(agent.capabilities ?? DEFAULT_AGENT_CAPABILITIES)
+    setHost(agent.executionHost ?? { kind: "cloud" })
     setName(agent.name)
-    setTitle("")
     setDescription(agent.description)
     setModelProvider((agent.provider || "supercode") as HarnessProvider)
     setModel(agent.model || CLOUD_MODELS[0]?.id || "")
@@ -57,12 +63,12 @@ export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgen
   }
 
   function publish() {
-    return savePatch({ provider: modelProvider, model, effort, avatarColor: chatColor, instructions: instructions.trim() || agent?.instructions, status: "active" }, () => setPublishDialogOpen(false))
+    return savePatch({ capabilities, executionHost: host, provider: modelProvider, model, effort, avatarColor: chatColor, instructions: instructions.trim() || agent?.instructions, status: "active" }, () => setPublishDialogOpen(false))
   }
 
   function saveChanges() {
     if (!name.trim() || !instructions.trim()) return
-    return savePatch({ name: name.trim(), description: description.trim(), instructions: instructions.trim(), provider: modelProvider, model, effort, avatarColor: chatColor }, onClose)
+    return savePatch({ capabilities, executionHost: host, name: name.trim(), description: description.trim(), instructions: instructions.trim(), provider: modelProvider, model, effort, avatarColor: chatColor }, onClose)
   }
 
   const selectedLogo = PROVIDER_LOGOS[modelProvider] ?? modelLogo({ id: model, provider: modelProvider, label: modelChipLabel(modelProvider, model), desc: "" })
@@ -80,18 +86,18 @@ export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgen
 
             <div className="mt-5 space-y-4">
               <label className="block text-[12px] text-[#e4e4e4]">Name<input value={name} onChange={(event) => setName(event.target.value)} className="mt-1.5 h-9 w-full rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 text-[13px] text-white outline-none focus:border-white/25" /></label>
-              <label className="block text-[12px] text-[#e4e4e4]">Title<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Describe what your agent does" className="mt-1.5 h-9 w-full rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 text-[13px] text-white outline-none placeholder:text-[#92929b] focus:border-white/25" /></label>
               <label className="block text-[12px] text-[#e4e4e4]">Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} className="mt-1.5 min-h-20 w-full resize-y rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 py-2 text-[13px] leading-5 text-white outline-none focus:border-white/25" /></label>
               <label className="block text-[12px] text-[#e4e4e4]">Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} className="mt-1.5 min-h-28 w-full resize-y rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 py-2 text-[13px] leading-5 text-white outline-none focus:border-white/25" /></label>
             </div>
 
+            <div className="mt-5"><AgentCapabilitySettings value={capabilities} onChange={setCapabilities} /><AgentHostPicker userId={agent.ownerUserId} value={host} onChange={setHost} /></div>
             <SettingsSection title="Brain">
               <SettingsRow icon={<ProviderLogo src={selectedLogo.src} alt={`${modelProvider} logo`} monochrome={selectedLogo.monochrome} />} label="Model" value={modelChipLabel(modelProvider, model)} onClick={() => setModelDialogOpen(true)} />
               <SettingsRow icon={<span className="size-3.5 rounded-full" style={{ backgroundColor: chatColor }} />} label="Chat color" value={colorLabel(chatColor)} onClick={() => setColorDialogOpen(true)} />
             </SettingsSection>
             <SettingsSection title="Does">
               <SettingsRow icon={<Bell />} label="Routines" value="Schedule this agent" onClick={() => setRoutinesOpen(true)} />
-              <SettingsRow icon={<Upload />} label="Publish agent" value={agent.status === "active" ? "Published" : "Draft"} onClick={() => setPublishDialogOpen(true)} />
+              <SettingsRow icon={<Upload />} label="Activate agent" value={agent.status === "active" ? "Active" : "Inactive"} onClick={() => setPublishDialogOpen(true)} />
             </SettingsSection>
 
             {error ? <p role="alert" className="mt-4 text-[12px] text-red-300">{error}</p> : null}
@@ -122,9 +128,9 @@ export function AgentSettingsCard({ agent, onClose, onSaved }: { agent: NovaAgen
 
       <Dialog open={publishDialogOpen} onOpenChange={setPublishDialogOpen}>
         <DialogContent className="gap-0 rounded-xl border-white/[0.08] bg-[#151517] p-5 text-[#f2f2f2] sm:max-w-[420px]">
-          <DialogTitle className="text-[13px] font-medium">Publish {agent?.name ?? "agent"}?</DialogTitle>
-          <DialogDescription className="mt-1 text-xs leading-5 text-[#c0c0c0]">Publishing makes this agent active for you. Active routines will run automatically at their scheduled times.</DialogDescription>
-          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setPublishDialogOpen(false)} className="rounded-lg px-3 py-2 text-[12px] text-[#d0d0d0] hover:bg-white/[0.06]">Cancel</button><button type="button" onClick={() => void publish()} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-[12px] font-medium text-[#171717] disabled:opacity-40">{saving ? <Loader2 className="size-3.5 animate-spin" /> : null}{saving ? "Publishing…" : "Publish agent"}</button></div>
+          <DialogTitle className="text-[13px] font-medium">Activate {agent?.name ?? "agent"}?</DialogTitle>
+          <DialogDescription className="mt-1 text-xs leading-5 text-[#c0c0c0]">Activating keeps this agent private and available to you. Active routines will run automatically at their scheduled times.</DialogDescription>
+          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setPublishDialogOpen(false)} className="rounded-lg px-3 py-2 text-[12px] text-[#d0d0d0] hover:bg-white/[0.06]">Cancel</button><button type="button" onClick={() => void publish()} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-[12px] font-medium text-[#171717] disabled:opacity-40">{saving ? <Loader2 className="size-3.5 animate-spin" /> : null}{saving ? "Activating…" : "Activate agent"}</button></div>
         </DialogContent>
       </Dialog>
 

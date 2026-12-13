@@ -62,17 +62,24 @@ describe("Browserbase creation failures", () => {
 })
 
 describe("Browserbase interactive view", () => {
-  test("uses browser chrome instead of the fullscreen viewport", async () => {
+  test("prefers the fullscreen viewport for Nova's embedded browser", async () => {
     const provider = createBrowserbaseProvider({ apiKey: "test", projectId: "test" }, async () => Response.json({
       debuggerUrl: "https://www.browserbase.com/devtools/inspector.html?wss=test",
       debuggerFullscreenUrl: "https://www.browserbase.com/devtools-fullscreen/inspector.html?wss=test",
+    }))
+    expect(await provider.liveView("test-session")).toBe("https://www.browserbase.com/devtools-fullscreen/inspector.html?wss=test")
+  })
+
+  test("supports provider responses with only a legacy live-view URL", async () => {
+    const provider = createBrowserbaseProvider({ apiKey: "test", projectId: "test" }, async () => Response.json({
+      debuggerUrl: "https://www.browserbase.com/devtools/inspector.html?wss=test",
     }))
     expect(await provider.liveView("test-session")).toBe("https://www.browserbase.com/devtools/inspector.html?wss=test")
   })
 
   test("validates both provider view paths without permitting arbitrary pages", () => {
-    for (const path of ["devtools", "devtools-fullscreen"]) {
-      const url = `https://www.browserbase.com/${path}/inspector.html?wss=test`
+    for (const path of ["devtools/inspector.html", "devtools-fullscreen/inspector.html", "devtools-fullscreen-compiled/index.html"]) {
+      const url = `https://www.browserbase.com/${path}?wss=test`
       expect(validateProviderUrl(url, "live")).toBe(url)
     }
     expect(() => validateProviderUrl("https://www.browserbase.com/login", "live")).toThrow()

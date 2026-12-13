@@ -1,0 +1,6 @@
+.expanded > [data-panel][id="workspace"] {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: #101010;
+}

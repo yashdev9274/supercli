@@ -1,4 +1,6 @@
 import { serve } from "inngest/next"
+import { processNovaAgentMemory, maintainNovaAgentMemory, eraseNovaAgentMemory } from "@/inngest/functions/agent-memory"
+import { processNovaAgentTask, maintainNovaAgentBackground } from "@/inngest/functions/agent-background"
 import { processEveCanary, reconcileEveCanary } from "@/inngest/functions/eve"
 import { processNovaAgentRoutine, scheduleNovaAgentRoutines } from "@/inngest/functions/routines"
 import { reconcileNovaSandboxes } from "@/inngest/functions/sandbox"
@@ -22,11 +24,16 @@ import {
 } from "@/inngest/functions/feedback"
 
 // Allow long-running index batches on platforms that honor maxDuration
-export const maxDuration = 300
+export const maxDuration = 600
 
 export const { GET, POST, PUT } = serve({
   client: inngest,
   functions: [
+    processNovaAgentMemory,
+    eraseNovaAgentMemory,
+    maintainNovaAgentMemory,
+    processNovaAgentTask,
+    maintainNovaAgentBackground,
     processEveCanary,
     reconcileEveCanary,
     indexRepo,

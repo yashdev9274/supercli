@@ -13,3 +13,10 @@ describe("agent contracts", () => {
     expect(agentUpdateSchema.safeParse({ status: "deleted" }).success).toBe(false)
   })
 })
+
+
+test("partial updates never populate defaults for omitted agent configuration", () => {
+  expect(agentUpdateSchema.parse({ name: "Renamed" })).toEqual({ name: "Renamed" })
+  expect(agentUpdateSchema.parse({ status: "archived" })).toEqual({ status: "archived" })
+  expect(agentUpdateSchema.parse({ executionHost: { kind: "desktop", deviceId: "mac-1" } })).toEqual({ executionHost: { kind: "desktop", deviceId: "mac-1" } })
+})

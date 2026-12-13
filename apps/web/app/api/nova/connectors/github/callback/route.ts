@@ -4,13 +4,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { connectorDefinition } from "@/modules/nova/connectors/config"
 import { verifyConnectorState } from "@/modules/nova/connectors/state"
 import { getGitHubInstallation } from "@/modules/nova/providers/github"
+import { getNovaConnectionsUrl } from "@/modules/integrations/lib/app-url"
 
 export const runtime = "nodejs"
 
 function completionUrl(returnTo: "desktop" | "web"): string {
   if (returnTo === "desktop") return "supercode://nova/connectors?provider=github&status=connected"
-  const base = (process.env.NEXT_PUBLIC_APP_BASE_URL || process.env.BETTER_AUTH_URL || "http://localhost:3003").replace(/\/$/, "")
-  return `${base}/dashboard?novaConnector=github`
+  return getNovaConnectionsUrl({ connected: "github" })
 }
 
 export async function GET(request: NextRequest) {

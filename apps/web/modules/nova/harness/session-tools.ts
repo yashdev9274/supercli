@@ -57,7 +57,11 @@ export function createNovaSessionTools(input: BridgeInput, adapters: SessionAdap
       await emit("working", "Reading and investigating")
       const mode = item.agent === "general" ? input.mode : "plan"
       const requested = Array.isArray(item.tools) ? new Set(item.tools) : undefined
+      // These adapters hold the parent's mode/catalog. Read-only children must
+      // use their explicitly offered read tools, not borrow broader discovery.
+      const parentScoped = new Set(["nova_discover_tools", "nova_read_tool", "nova_write_tool", "nova_skill_search", "nova_skill_load"])
       const tools = input.tools.filter((tool) => !names.includes(tool.function.name) && !["question", "switch_to_agent_mode"].includes(tool.function.name)
+        && (mode === "agent" || !parentScoped.has(tool.function.name))
         && (!requested || requested.has(tool.function.name)) && (mode === "agent" || tool.access === "read"))
       let summary = ""
       let activities = 0

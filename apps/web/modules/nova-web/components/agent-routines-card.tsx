@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { CalendarDays, ChevronRight, Loader2, Plus, Trash2 } from "@/modules/nova-web/nova-icons"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
-import { createAgentRoutine, deleteAgentRoutine, listAgentRoutines, updateAgentRoutine, type AgentRoutine } from "@/modules/nova-web/api"
+import { createAgentRoutine, deleteAgentRoutine, listAgentRoutines, updateAgentRoutine, resolveAgentRoutineRun, type AgentRoutine } from "@/modules/nova-web/api"
 
 const button = "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.025] px-3 text-xs text-neutral-300 transition hover:bg-white/[0.07] disabled:opacity-40"
 const input = "h-9 w-full rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 text-[12px] text-white outline-none focus:border-white/25"
@@ -17,8 +17,9 @@ const emptyDraft = () => ({
   hour: 9,
   minute: 0,
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  missedSchedulePolicy: "skip" as "skip" | "run_once",
   requiresCalendar: true,
-  separateThread: false,
+  separateThread: true,
   status: "active" as "active" | "paused",
 })
 
@@ -26,6 +27,7 @@ type RoutineDraft = ReturnType<typeof emptyDraft>
 
 export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClose: () => void }) {
   const [routines, setRoutines] = useState<AgentRoutine[]>([])
+  const [backgroundEnabled, setBackgroundEnabled] = useState(false)
   const [selected, setSelected] = useState<AgentRoutine | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -38,6 +40,7 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
     try {
       const result = await listAgentRoutines(agentId)
       setRoutines(result.routines)
+      setBackgroundEnabled(result.backgroundEnabled ?? false)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not load routines")
     } finally {
@@ -54,6 +57,20 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
     void checkCalendar()
   }, [agentId])
 
+  async function reviewRun(runId: string) {
+    if (!selected) return
+    setSaving(true)
+    setError(null)
+    try {
+      await resolveAgentRoutineRun(agentId, selected.id, runId)
+      const result = await listAgentRoutines(agentId)
+      setRoutines(result.routines)
+      setSelected(result.routines.find((routine) => routine.id === selected.id) ?? null)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not record the review")
+    } finally { setSaving(false) }
+  }
+
   function edit(routine: AgentRoutine) {
     setSelected(routine)
     setDraft({
@@ -64,8 +81,9 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
       hour: routine.hour,
       minute: routine.minute,
       timezone: routine.timezone,
+      missedSchedulePolicy: routine.missedSchedulePolicy ?? "skip",
       requiresCalendar: routine.requiresCalendar,
-      separateThread: routine.separateThread,
+      separateThread: true,
       status: routine.status,
     })
   }
@@ -190,6 +208,13 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
                 <label className="block text-xs text-neutral-300">Timezone
                   <input className={cn(input, "mt-1.5")} value={draft.timezone} onChange={(event) => setDraft({ ...draft, timezone: event.target.value })} />
                 </label>
+                <label className="block text-xs text-neutral-300">After a missed schedule
+                  <select disabled={!backgroundEnabled} className={cn(input, "mt-1.5")} value={draft.missedSchedulePolicy} onChange={(event) => setDraft({ ...draft, missedSchedulePolicy: event.target.value as "skip" | "run_once" })}>
+                    <option value="skip">Skip missed runs</option>
+                    <option value="run_once">Run the latest missed slot once</option>
+                  </select>
+                  <span className="mt-1 block text-[11px] text-neutral-500">{backgroundEnabled ? "Skip cancels slots that cannot start within five minutes. Run once keeps only the latest unstarted slot. Saving a routine starts a new schedule from now." : "Missed-schedule options become available when background execution is enabled for this deployment."}</span>
+                </label>
                 <label className="block text-xs text-neutral-300">Instruction
                   <textarea className="mt-1.5 min-h-28 w-full rounded-lg border border-white/[0.08] bg-[#0e0e10] px-3 py-2 text-xs leading-5 text-white outline-none focus:border-white/25" value={draft.instructions} onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} />
                 </label>
@@ -212,10 +237,16 @@ export function AgentRoutinesCard({ agentId, onClose }: { agentId: string; onClo
                 <label className="flex items-center gap-2 text-xs text-neutral-300">
                   <input type="checkbox" checked={draft.status === "active"} onChange={(event) => setDraft({ ...draft, status: event.target.checked ? "active" : "paused" })} />Active
                 </label>
-                <label className="flex items-center gap-2 text-xs text-neutral-300">
-                  <input type="checkbox" checked={draft.separateThread} onChange={(event) => setDraft({ ...draft, separateThread: event.target.checked })} />Run in a separate thread
-                </label>
+                <p className="text-xs text-neutral-500">Each run opens a separate conversation so its result and recovery state remain independent.</p>
               </div>
+              {selected?.runs.length ? <div className="mt-5 space-y-2 border-t border-white/[0.08] pt-4">
+                <div className="flex items-center justify-between"><h3 className="text-xs font-medium">Recent runs</h3><button type="button" className={button} disabled={loading || saving} onClick={() => void listAgentRoutines(agentId).then((result) => { setRoutines(result.routines); setSelected(result.routines.find((routine) => routine.id === selected.id) ?? null) }).catch(() => setError("Could not refresh runs"))}>Refresh</button></div>
+                {selected.runs.map((run) => <div key={run.id} className="rounded-lg border border-white/[0.08] p-3 text-xs text-neutral-300">
+                  <p>{run.status} · {new Date(run.createdAt).toLocaleString()}</p>
+                  {run.reason ? <p className="mt-1 text-neutral-400">{run.reason}</p> : null}
+                  {run.status === "uncertain" ? <><p className="mt-2 text-amber-200">Scheduling is held until this outcome is reviewed. Check external effects before continuing.</p><button type="button" className={cn(button, "mt-2")} disabled={saving} onClick={() => void reviewRun(run.id)}>I reviewed the outcome · allow future runs</button></> : null}
+                </div>)}
+              </div> : null}
               {error ? <p role="alert" className="mt-4 text-xs text-amber-200">{error}</p> : null}
               <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.08] pt-4">
                 <button type="button" className={button} onClick={onClose}>Cancel</button>

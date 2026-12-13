@@ -14,6 +14,7 @@ import {
 } from "@/modules/nova/automations/contracts"
 import { AUTOMATION_TEMPLATES, templateDraft } from "@/modules/nova/automations/templates"
 import { MACHINE_SIZES } from "@/modules/nova/sandbox/machine-sizes"
+import { usePaidFeatureGate } from "@/modules/nova-web/plan-gate"
 
 const button = "inline-flex h-7 items-center justify-center gap-1.5 rounded-md border border-white/[0.08] bg-[#151517] px-2.5 text-xs text-neutral-300 transition-colors hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"
 const field = "w-full rounded-lg border border-white/[0.08] bg-[#151517] px-3.5 py-3 text-[13px] leading-[1.3] text-neutral-200 outline-none placeholder:text-neutral-500 focus:border-neutral-500 disabled:opacity-60"
@@ -45,6 +46,7 @@ function providerFor(type: TriggerType): string {
 }
 
 export function AutomationsView({ path, onNavigate }: { path: string; onNavigate: (href: string) => void }) {
+  const { ensurePaid, planModal } = usePaidFeatureGate()
   const clean = path.replace("/nova-app-internal", "")
   const segment = clean.split("/")[2]
   const creating = segment === "new"
@@ -147,11 +149,16 @@ export function AutomationsView({ path, onNavigate }: { path: string; onNavigate
     setDraft((current) => current ? { ...current, [key]: value } : current)
   }
 
-  function save() {
+  async function startCreate(href: string) {
+    if (await ensurePaid()) onNavigate(href)
+  }
+
+  async function save() {
     if (!draft) return
+    if (!id && !(await ensurePaid())) return
     const parsed = automationInputSchema.safeParse(draft)
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check the form"); return }
-    void action(async () => {
+    await action(async () => {
       const data = await request<{ automation: AutomationDto }>(id ? `/${id}` : "", id ? "PUT" : "POST", parsed.data)
       if (!id) onNavigate(`/automations/${data.automation.id}`)
       else { setSelected(data.automation); setDraft(data.automation); setNotice("Automation saved") }
@@ -189,7 +196,7 @@ export function AutomationsView({ path, onNavigate }: { path: string; onNavigate
         <button type="button" onClick={() => onNavigate("/automations")} className={cn("text-xs hover:text-white", segment ? "text-neutral-500" : "text-neutral-200")}>Automations</button>
         {segment ? <><ChevronRight className="size-3 text-neutral-500" /><span className="text-xs">{creating ? "New automation" : selected?.name ?? "Automation"}</span></> : null}
         <div className="ml-auto flex items-center gap-3">
-          {segment ? <><button type="button" className="text-xs text-neutral-400 hover:text-white" onClick={() => onNavigate("/automations")}>Cancel</button><button type="button" className={button} disabled={busy || !draft || !editable} onClick={save}>{busy ? <Loader2 className="size-3 animate-spin" /> : null}{creating ? "Create automation" : "Save changes"}</button></> : <button type="button" aria-label="Create automation" className="rounded p-1 text-neutral-500 hover:text-white focus-visible:outline-2" onClick={() => onNavigate("/automations/new")}><Plus className="size-3.5" /></button>}
+          {segment ? <><button type="button" className="text-xs text-neutral-400 hover:text-white" onClick={() => onNavigate("/automations")}>Cancel</button><button type="button" className={button} disabled={busy || !draft || !editable} onClick={save}>{busy ? <Loader2 className="size-3 animate-spin" /> : null}{creating ? "Create automation" : "Save changes"}</button></> : <button type="button" aria-label="Create automation" className="rounded p-1 text-neutral-500 hover:text-white focus-visible:outline-2" onClick={() => void startCreate("/automations/new")}><Plus className="size-3.5" /></button>}
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -278,7 +285,7 @@ export function AutomationsView({ path, onNavigate }: { path: string; onNavigate
             </div>
             {filtered.length ? <div className="my-6 space-y-2">{filtered.map((item) => <button type="button" key={item.id} className="flex w-full items-center gap-3 rounded-lg border border-white/[0.08] bg-[#151517] px-4 py-4 text-left transition-colors hover:bg-white/[0.04]" onClick={() => onNavigate(`/automations/${item.id}`)}><ProviderIcon provider={providerFor(item.triggers[0].type)} apps={apps} /><div className="min-w-0 flex-1"><p className="truncate">{item.name}</p><p className="mt-1 text-xs text-neutral-500">{item.creatorName} · {item.triggers.map((trigger) => TRIGGER_LABELS[trigger.type]).join(", ")}</p></div><span className={cn("rounded-full border px-2 py-0.5 text-[11px]", item.status === "active" ? "border-emerald-400/15 text-emerald-300" : "border-white/[0.08] text-neutral-500")}>{item.status}</span><ChevronRight className="size-3 text-neutral-500" /></button>)}</div> : <div className="flex min-h-36 items-center justify-center text-neutral-500">{query || statusFilter !== "all" ? "No matching automations" : "No automations yet"}</div>}
             <div className="mb-3 mt-8 flex h-9 items-center gap-2 text-[12px] text-neutral-400">Templates <span className="text-neutral-500">{AUTOMATION_TEMPLATES.length}</span></div>
-            <div className="grid gap-2 md:grid-cols-2">{AUTOMATION_TEMPLATES.map((template) => <button type="button" key={template.id} disabled={template.comingSoon} onClick={() => onNavigate(`/automations/new?template=${template.id}`)} className="min-h-[104px] rounded-lg border border-white/[0.08] bg-[#151517] px-4 py-3.5 text-left transition-colors hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-400"><span className="flex items-center gap-2"><ProviderIcon provider={template.provider} apps={apps} />{template.name}</span><span className="mt-1 block text-neutral-500">{template.description}</span><span className="mt-3 flex items-center gap-2"><span className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] px-1.5 py-0.5 text-[11px]"><ProviderIcon provider={template.provider} apps={apps} />{template.provider}</span>{template.comingSoon ? <span className="rounded-full border border-white/[0.08] px-2 py-0.5 text-[11px] text-neutral-400">Coming soon</span> : null}</span></button>)}</div>
+            <div className="grid gap-2 md:grid-cols-2">{AUTOMATION_TEMPLATES.map((template) => <button type="button" key={template.id} disabled={template.comingSoon} onClick={() => void startCreate(`/automations/new?template=${template.id}`)} className="min-h-[104px] rounded-lg border border-white/[0.08] bg-[#151517] px-4 py-3.5 text-left transition-colors hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-400"><span className="flex items-center gap-2"><ProviderIcon provider={template.provider} apps={apps} />{template.name}</span><span className="mt-1 block text-neutral-500">{template.description}</span><span className="mt-3 flex items-center gap-2"><span className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] px-1.5 py-0.5 text-[11px]"><ProviderIcon provider={template.provider} apps={apps} />{template.provider}</span>{template.comingSoon ? <span className="rounded-full border border-white/[0.08] px-2 py-0.5 text-[11px] text-neutral-400">Coming soon</span> : null}</span></button>)}</div>
             {deleted.length ? <div className="mt-10"><div className="mb-3 flex items-center gap-2 text-[12px] text-neutral-400">Recently deleted <span className="text-neutral-500">{deleted.length}</span></div><div className="space-y-2">{deleted.map((item) => <div key={item.id} className="flex items-center gap-3 rounded-lg border border-white/[0.08] bg-[#151517] px-4 py-3"><div className="min-w-0 flex-1"><p className="truncate text-neutral-400">{item.name}</p><p className="mt-0.5 text-xs text-neutral-500">Deleted {item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : ""} · run history kept</p></div><button type="button" className={button} disabled={busy} onClick={() => void action(async () => { await request(`/${item.id}/restore`, "POST", {}); setNotice(`Restored "${item.name}"`); await refresh() })}>Restore</button></div>)}</div></div> : null}
             <div className="mt-10"><div className="mb-3 flex items-center gap-2 text-[12px] text-neutral-400">API access <span className="text-neutral-500">manage automations programmatically</span></div>
               <div className="rounded-lg border border-white/[0.08] bg-[#151517] px-4 py-3">
@@ -294,6 +301,7 @@ export function AutomationsView({ path, onNavigate }: { path: string; onNavigate
       {testOpen && id ? <Modal title="Test automation" onClose={() => setTestOpen(false)}><p className="mb-3 text-xs leading-5 text-neutral-400">Provide sample event context. The saved instructions, criteria, limits, and model will be used.</p><textarea aria-label="Test event context" className={cn(field, "min-h-32")} value={testText} maxLength={24_000} onChange={(event) => setTestText(event.target.value)} placeholder="Paste a sample Slack message, GitHub event, or issue…" /><div className="mt-4 flex justify-end"><button type="button" className={button} disabled={busy || !testText.trim()} onClick={() => void action(async () => { await request(`/${id}/test`, "POST", { text: testText, deliveryId: crypto.randomUUID() }); setTestOpen(false); setNotice("Test queued. Run history will update automatically."); await refresh() })}>Queue test run</button></div></Modal> : null}
       {newApiToken ? <Modal title="API key created" onClose={() => setNewApiToken(null)}><p className="text-xs leading-5 text-neutral-400">Shown only once. Store it securely — it grants API access to this organization&apos;s automations.</p><input aria-label="API token" type="password" readOnly value={newApiToken} className={cn(field, "mt-3 font-mono")} /><button type="button" className={cn(button, "mt-3")} onClick={() => { void navigator.clipboard.writeText(newApiToken).then(() => { setNewApiToken(null); setNotice("API key copied. Store it securely.") }).catch(() => setError("Could not copy the key")) }}>Copy key and close</button></Modal> : null}
       {credential ? <Modal title="Webhook credential" onClose={() => setCredential(null)}><p className="text-xs leading-5 text-neutral-400">Shown only once. Store it securely. Rotating invalidates the previous token. Send it in the Authorization: Bearer header, with a unique X-Delivery-Id for each event. Never include secrets in the event body.</p><p className="my-3 break-all text-xs text-neutral-300">{novaProductOrigin()}{credential.path}</p><input aria-label="Webhook token" type="password" readOnly value={credential.token} className={field} /><button type="button" className={cn(button, "mt-3")} onClick={() => { void navigator.clipboard.writeText(credential.token).then(() => { setCredential(null); setNotice("Token copied. Store it securely.") }).catch(() => setError("Could not copy the token")) }}>Copy token and close</button></Modal> : null}
+      {planModal}
     </div>
   )
 }

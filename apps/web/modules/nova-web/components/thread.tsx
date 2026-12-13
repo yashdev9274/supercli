@@ -103,6 +103,8 @@ export function ThreadView({
   decidingInteractionId,
   onResumeInterrupted,
   chatOnly = false,
+  botAgent = false,
+  handoffControl,
   agentName = "Nova",
   threadPreferences,
   onThreadPreferencesChange,
@@ -115,6 +117,8 @@ export function ThreadView({
   session: SessionDetail
   projectLocked?: boolean
   chatOnly?: boolean
+  botAgent?: boolean
+  handoffControl?: ReactNode
   agentName?: string
   timeline: TimelineEntry[]
   approvals: ApprovalRequest[]
@@ -272,7 +276,7 @@ export function ThreadView({
           {sessionTitle(session)}
         </h1>
         <div className="hidden sm:block">
-          {chatOnly ? <span className="text-[11px] text-[#f2f2f2]">{agentName}</span> : <ProjectPicker
+          {chatOnly || botAgent ? <span className="text-[11px] text-[#f2f2f2]">{agentName}</span> : <ProjectPicker
             value={localProject}
             disabled={loading || streaming || projectLocked}
             onChange={(selection) => onProjectChange?.(selection)}
@@ -312,6 +316,7 @@ export function ThreadView({
         >
           <PanelRight className="size-3.5" />
         </button>
+        {handoffControl}
         <ThreadActionsMenu
           sessionId={session.id}
           latestSequence={session.latestSequence}
@@ -523,7 +528,7 @@ export function ThreadView({
             onLocalFilesChange={chatOnly ? undefined : onLocalFilesChange}
             onLocalProjectChange={chatOnly ? undefined : onLocalProjectChange}
             projectLocked={projectLocked || chatOnly}
-             modelLocked={chatOnly}
+             modelLocked={chatOnly || botAgent}
             onSubmit={onSubmit}
             onStop={onStop}
             streaming={streaming}
@@ -535,7 +540,7 @@ export function ThreadView({
             onModelChange={onModelChange}
             onEffortChange={onEffortChange}
             onModeChange={chatOnly ? undefined : onModeChange}
-            placeholder={chatOnly ? `Message ${agentName}…` : "Message Nova…"}
+            placeholder={chatOnly || botAgent ? `Message ${agentName}…` : "Message Nova…"}
           />
         </div>
       </div>

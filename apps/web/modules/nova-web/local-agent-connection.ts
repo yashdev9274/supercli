@@ -3,15 +3,12 @@
 import { useEffect, useSyncExternalStore } from "react"
 import { novaClientPlatform } from "@super/nova/client-platform"
 import { LocalCodexClient, readLocalEvents } from "./codex-local"
-import type { TimelineMessage } from "./types"
+import { createLocalAgentHistory } from "./local-agent-history"
 import { localOpenCodeCatalogSchema, type LocalOpenCodeCatalog } from "@super/nova/local-opencode"
 
-const histories = new Map<string, TimelineMessage[]>()
-export function localAgentMessages(userId: string, sessionId: string) { return histories.get(`${userId}:${sessionId}`) ?? [] }
-export function appendLocalAgentMessage(userId: string, message: TimelineMessage) {
-  const key = `${userId}:${message.sessionId}`
-  histories.set(key, [...(histories.get(key) ?? []), message].slice(-100))
-}
+const history = createLocalAgentHistory(() => typeof window === "undefined" ? null : window.localStorage)
+export const localAgentMessages = history.read
+export const appendLocalAgentMessage = history.append
 
 type Agent = { id: string; label: string }
 type LocalAgentClient = Pick<LocalCodexClient, "agents" | "openCodeCatalog"> & {

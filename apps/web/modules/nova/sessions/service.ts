@@ -1,4 +1,6 @@
-import prisma from "@super/db"
+import { creationRequest, deletedCreation } from "../agents/creation-request"
+import { SessionBusyError } from "./continuity"
+import prisma, { type Prisma } from "@super/db"
 import { resolveGithubSource } from "@/modules/nova/local-projects/github"
 import { assertGithubSourceRepository, githubSourceFromPolicy, type GithubSource } from "@/modules/nova/local-projects/github-source"
 import {
@@ -191,6 +193,8 @@ export async function createAgentSession(input: {
   localProjectId?: string | null
   githubBranch?: string
   agentId?: string | null
+  clientRequestId?: string
+  handoff?: { sourceSessionId: string; reviewed: true }
 }): Promise<AgentSessionSummary> {
   const organizationId = await ensureUserOrganization(input.userId)
   const membership = await membershipForUser(input.userId, organizationId)
@@ -208,13 +212,31 @@ export async function createAgentSession(input: {
   }
 
   return prisma.$transaction(async (tx) => {
+    const { userId, clientRequestId, ...payload } = input
+    const request = await creationRequest(tx, { userId, operation: "session", requestId: clientRequestId, payload: { ...payload, objective, mode: input.mode?.trim() || "agent", surface: surfaceProvider } })
+    if (request.resourceId) {
+      const existing = await tx.agentSession.findFirst({ where: { id: request.resourceId, organizationId, initiatorMembershipId: membership.id, OR: [{ agentId: null }, { agent: { ownerUserId: userId } }] }, include: { surfaces: true } })
+      if (!existing) throw deletedCreation()
+      return serializeSession(existing)
+    }
+
     const parent = input.parentSessionId
-      ? await tx.agentSession.findFirst({ where: { id: input.parentSessionId, organizationId }, select: { id: true, parentSessionId: true, localProjectId: true, agentId: true, localWorkspaceBinding: true, policySnapshot: true } })
+      ? await tx.agentSession.findFirst({ where: { id: input.parentSessionId, organizationId }, select: { id: true, initiatorMembershipId: true, parentSessionId: true, localProjectId: true, agentId: true, localWorkspaceBinding: true, policySnapshot: true } })
       : null
     if (input.parentSessionId && !parent) throw new Error("Parent thread not found")
     if (parent?.parentSessionId) throw new Error("Create side threads from the main thread")
     if (parent?.localWorkspaceBinding) throw new Error("Start a separate worktree thread for parallel local Git work; side conversations are not supported for local worktree threads yet")
-    const requestedAgentId = parent?.agentId ?? input.agentId ?? null
+    if (parent && input.agentId != null && input.agentId !== parent.agentId) throw new Error("Side threads cannot switch agent identity. Use an explicitly reviewed bot handoff.")
+    if (parent?.agentId && parent.initiatorMembershipId !== membership.id) throw new Error("Parent agent conversation not found")
+    if (input.handoff && (!input.agentId || parent || input.localProjectId || input.githubBranch)) throw new Error("A bot handoff requires a new independent agent conversation")
+    let handoff: { sourceSessionId: string; sourceSequence: number; authority: string; destination: string } | undefined
+    if (input.handoff) {
+      if (input.handoff.reviewed !== true) throw new Error("Review the target agent and context before continuing")
+      const source = await tx.agentSession.findFirst({ where: { id: input.handoff.sourceSessionId, organizationId, initiatorMembershipId: membership.id, agentId: null }, select: { id: true, nextSequence: true } })
+      if (!source) throw new Error("Source Nova conversation not found")
+      handoff = { sourceSessionId: source.id, sourceSequence: source.nextSequence - 1, authority: "explicit-user-review", destination: "new-bot-conversation" }
+    }
+    const requestedAgentId = parent ? parent.agentId : input.agentId ?? null
     if (requestedAgentId) {
       const agent = await tx.novaAgent.findFirst({ where: { id: requestedAgentId, organizationId, ownerUserId: input.userId, status: "active" }, select: { id: true } })
       if (!agent) throw new Error("Agent not found")
@@ -248,7 +270,7 @@ export async function createAgentSession(input: {
         parentSessionId: parent?.id ?? null,
         agentId: requestedAgentId,
         localProjectId,
-        ...(githubSource ? { policySnapshot: { githubSource } } : {}),
+        ...((githubSource || handoff) ? { policySnapshot: { ...(githubSource ? { githubSource } : {}), ...(handoff ? { handoff } : {}) } } : {}),
       },
     })
     if (localProjectId) {
@@ -273,8 +295,8 @@ export async function createAgentSession(input: {
         sequence: 1,
         type: "acknowledgement",
         status: "created",
-        title: "Nova session created",
-        body: objective,
+        title: handoff ? "Bot conversation prepared" : "Nova session created",
+        body: handoff ? `Reviewed context for this bot agent:\n\n${objective}\n\nNo work has started. Send your request to begin. This conversation uses the bot agent’s own permissions; source thread tools, files and history were not copied.` : objective,
       },
     })
     await tx.novaAuditEvent.create({
@@ -293,6 +315,7 @@ export async function createAgentSession(input: {
       where: { id: session.id },
       include: { surfaces: true },
     })
+    await request.complete(session.id)
     return serializeSession(complete)
   })
 }
@@ -358,6 +381,7 @@ export type PostedSessionMessage = {
   surfaceId: string
   latestSequence: number
   replayed?: boolean
+  queued?: boolean
 }
 
 export async function postSessionMessage(input: {
@@ -367,6 +391,8 @@ export async function postSessionMessage(input: {
   clientMessageId?: string
   surface?: NovaSurfaceProvider
   references?: NovaReference[]
+  deliveryRequest?: Prisma.InputJsonObject
+  deferExecution?: boolean
   localAttachments?: LocalAttachment[]
 }): Promise<PostedSessionMessage | null> {
   const content = input.content.trim()
@@ -389,6 +415,11 @@ export async function postSessionMessage(input: {
 
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM agent_session WHERE id = ${input.sessionId} AND "organizationId" = ${organizationId} FOR UPDATE`
+    const locked = await tx.agentSession.findFirst({
+      where: { id: input.sessionId, organizationId, OR: [{ agentId: null }, { initiatorMembershipId: membership.id, agent: { ownerUserId: input.userId, status: "active" } }] },
+      select: { id: true, status: true, activeRunId: true, localWorkspaceBinding: true, agentId: true },
+    })
+    if (!locked) return null
   if (clientMessageId) {
     const existing = await tx.agentSessionMessage.findFirst({
       where: {
@@ -428,11 +459,9 @@ export async function postSessionMessage(input: {
     }
   }
 
-    const locked = await tx.agentSession.findFirst({
-      where: { id: input.sessionId, organizationId },
-      select: { id: true, status: true },
-    })
-    if (!locked) return null
+    let queued = Boolean(input.deferExecution && locked.agentId)
+    try { if (!queued) await assertSessionCapacity(tx, input.userId, organizationId, membership.id, locked) }
+    catch (error) { if (!input.deliveryRequest || !locked.agentId || !(error instanceof SessionBusyError)) throw error; queued = true }
 
     const messageSeq = await tx.agentSession.update({
       where: { id: locked.id },
@@ -477,12 +506,13 @@ export async function postSessionMessage(input: {
           mutationsAllowed: false,
           requiresApproval: false,
           surface: surfaceProvider,
+          ...(input.deliveryRequest ? { deliveryRequest: input.deliveryRequest } : {}),
         },
         startedAt: new Date(),
       },
       select: { id: true },
     })
-    await tx.agentSession.update({
+    if (!queued) await tx.agentSession.update({
       where: { id: locked.id },
       data: { activeRunId: run.id },
     })
@@ -502,9 +532,9 @@ export async function postSessionMessage(input: {
         runId: run.id,
         sequence: activitySeq.nextSequence - 1,
         type: "acknowledgement",
-        status: "working",
-        title: "Nova is working",
-        body: "Gathering context and planning the next step.",
+        status: queued ? "queued" : "working",
+        title: queued ? "Task queued" : "Nova is working",
+        body: queued ? input.deferExecution ? "Saved for background execution. You can close this conversation and return to the agent’s Tasks and Results." : "Saved while this agent or workspace is busy. Start this delivery from the agent’s Tasks list when its active work has finished or been reviewed." : "Gathering context and planning the next step.",
         data: { phase: "accepted" },
       },
     })
@@ -513,6 +543,7 @@ export async function postSessionMessage(input: {
       select: { nextSequence: true },
     })
     return {
+      queued,
       message: {
         id: message.id,
         sessionId: locked.id,
@@ -647,4 +678,53 @@ export async function regenerateAgentSessionTitle(userId: string, sessionId: str
   const title = await generateThreadTitle(firstUserMessage?.content ?? session.title ?? session.objective)
   await prisma.agentSession.update({ where: { id: sessionId }, data: { title } })
   return { title, session: await getAgentSession(userId, sessionId) }
+}
+
+async function assertSessionCapacity(tx: Prisma.TransactionClient, userId: string, organizationId: string, membershipId: string, locked: { id: string; activeRunId?: string | null; agentId?: string | null; localWorkspaceBinding: Prisma.JsonValue | null }) {
+  if (locked.activeRunId) throw new SessionBusyError()
+  if (locked.agentId) {
+    await tx.$queryRaw`SELECT id FROM nova_agent WHERE id = ${locked.agentId} FOR UPDATE`
+    const agent = await tx.novaAgent.findFirst({ where: { id: locked.agentId, ownerUserId: userId, organizationId, status: "active" }, select: { id: true } })
+    if (!agent) throw new Error("This agent is unavailable or archived")
+    const writer = await tx.agentSession.findFirst({ where: { id: { not: locked.id }, agentId: locked.agentId, activeRunId: { not: null } }, select: { id: true } })
+    const routine = await tx.novaAgentRoutineRun.findFirst({ where: { status: { in: ["running", "uncertain"] }, routine: { agentId: locked.agentId } }, select: { id: true } })
+    if (writer || routine) throw new SessionBusyError()
+  }
+
+  const binding = locked.localWorkspaceBinding
+  const workspaceId = binding && typeof binding === "object" && !Array.isArray(binding) && typeof binding.workspaceId === "string" ? binding.workspaceId : null
+  if (workspaceId) {
+    const workspaceKey = `${organizationId}:${membershipId}:${workspaceId}`
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${workspaceKey}, 0))`
+    const writer = await tx.agentSession.findFirst({
+      where: { id: { not: locked.id }, organizationId, initiatorMembershipId: membershipId, activeRunId: { not: null }, localWorkspaceBinding: { path: ["workspaceId"], equals: workspaceId } },
+      select: { id: true },
+    })
+    if (writer) throw new SessionBusyError()
+  }
+
+}
+
+export async function readQueuedDelivery(userId: string, sessionId: string, runId: string) {
+  const run = await prisma.agentRun.findFirst({ where: { id: runId, agentSessionId: sessionId, status: "queued", cancellationAt: null, agentSession: { initiatorMembership: { userId, status: "active" }, organization: { memberships: { some: { userId, status: "active" } } } } } })
+  const policy = run?.policySnapshot
+  const request = policy && typeof policy === "object" && !Array.isArray(policy) ? policy.deliveryRequest : null
+  if (!request || typeof request !== "object" || Array.isArray(request)) throw new Error("Queued delivery unavailable or already started")
+  return request
+}
+
+export async function activateQueuedDelivery(userId: string, sessionId: string, runId: string): Promise<PostedSessionMessage> {
+  const organizationId = await ensureUserOrganization(userId)
+  const membership = await membershipForUser(userId, organizationId)
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM agent_session WHERE id = ${sessionId} AND "organizationId" = ${organizationId} FOR UPDATE`
+    const locked = await tx.agentSession.findFirst({ where: { id: sessionId, organizationId, initiatorMembershipId: membership.id }, select: { id: true, activeRunId: true, agentId: true, localWorkspaceBinding: true, nextSequence: true } })
+    const run = await tx.agentRun.findFirst({ where: { id: runId, agentSessionId: sessionId, status: "queued", cancellationAt: null } })
+    if (!locked || !run) throw new Error("Queued delivery unavailable or already started")
+    await assertSessionCapacity(tx, userId, organizationId, membership.id, { ...locked, activeRunId: locked.activeRunId === runId ? null : locked.activeRunId })
+    const original = await tx.agentSessionMessage.findFirstOrThrow({ where: { agentSessionId: sessionId, metadata: { path: ["runId"], equals: runId } } })
+    if (!original.surfaceId) throw new Error("Queued delivery has no conversation surface")
+    await tx.agentSession.update({ where: { id: sessionId }, data: { activeRunId: runId } })
+    return { runId, surfaceId: original.surfaceId, latestSequence: locked.nextSequence - 1, message: { id: original.id, sessionId, surfaceId: original.surfaceId, sequence: original.sequence, role: "user", content: original.content, senderType: "member", senderId: membership.id, createdAt: original.createdAt.toISOString() } }
+  })
 }

@@ -324,3 +324,73 @@ test("an aborted turn makes no CLI or Composio requests", async () => {
   await expect(collect(controller.signal)).rejects.toThrow()
   expect(authorizations).toHaveLength(0)
 })
+
+test("agent policy filters integrations before ranking and excludes workspace writes", async () => {
+  const { agentCapabilities } = await import("../agents/capabilities")
+  responses = [[{ type: "text", content: "Ready" }, { type: "finish", reason: "stop" }]]
+  for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", messages: [{ role: "user", content: "Inspect the workspace" }], capabilityPolicy: agentCapabilities({ workspace: "read", integrations: "none" }), extraTools: ["read_file", "write_file"].map((name) => ({ type: "function", function: { name, description: name, parameters: { type: "object", properties: {} } } })) })) {}
+  const names = chats[0]!.tools!.map((tool) => tool.function.name)
+  expect(names).toContain("read_file")
+  expect(names).not.toContain("write_file")
+  expect(names.some((name) => name.startsWith("LINEAR_"))).toBe(false)
+})
+
+test("revocation after tool discovery prevents adapter execution", async () => {
+  const { agentCapabilities } = await import("../agents/capabilities")
+  let checks = 0
+  responses = [[call("LINEAR_GET_WORKSPACE", "read"), { type: "finish", reason: "tool_calls" }], [{ type: "text", content: "Permission denied" }, { type: "finish", reason: "stop" }]]
+  for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "chat", messages: [{ role: "user", content: "Fetch my workspace" }], capabilityPolicy: agentCapabilities({}), assertCapability: async () => { checks++; throw new Error("Agent permission revoked") } })) {}
+  expect(checks).toBe(1)
+  expect(executions).toHaveLength(0)
+})
+
+test("ordinary threads never receive bot memory capabilities from a connected or extra catalog", async () => {
+  const schema = { type: "function" as const, function: { name: "nova_memory_delete", description: "Bot-only memory", parameters: { type: "object", properties: {} } } }
+  catalog = [...tools, { name: "nova_memory_delete", displayName: "Bad catalog entry", description: "Must not be exposed", toolkit: "memory", parameters: { type: "object", properties: {} }, requiresApproval: true }]
+  responses = [[{ type: "text", content: "Normal thread" }, { type: "finish", reason: "stop" }]]
+  for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", messages: [{ role: "user", content: "Inspect my workspace" }], extraTools: [schema] })) {}
+  expect(chats[0]!.tools!.some((tool) => tool.function.name === "nova_memory_delete")).toBe(false)
+})
+
+test("ordinary threads cannot acquire agent skills or scoped discovery through an extra catalog", async () => {
+  const previous = process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED
+  process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = "1"
+  try {
+    responses = [[{ type: "text", content: "Ordinary conversation" }, { type: "finish", reason: "stop" }]]
+    const names = ["nova_skill_search", "nova_skill_load", "nova_discover_tools", "nova_read_tool", "nova_write_tool"]
+    for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", messages: [{ role: "user", content: "Inspect my workspace" }], extraTools: names.map((name) => ({ type: "function", function: { name, description: name, parameters: { type: "object", properties: {} } } })) })) {}
+    expect(chats[0]!.tools!.some((tool) => names.includes(tool.function.name))).toBe(false)
+  } finally { if (previous === undefined) delete process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED; else process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = previous }
+})
+
+test("bot discovery returns bounded schemas and writes pause for exact approval before execution", async () => {
+  const { agentCapabilities } = await import("../agents/capabilities")
+  const { createDurableJournal, InteractionPending } = await import("./durable")
+  const previous = process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED
+  process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = "1"
+  const rows = new Map<string, { id: string; hash: string; status: string; result: unknown }>()
+  const store = {
+    async reserve(key: string, hash: string) { if (!rows.has(key)) rows.set(key, { id: key, hash, status: "pending", result: null }); return { ...rows.get(key)! } },
+    async claim(id: string) { const row = rows.get(id)!; if (!["pending", "approved"].includes(row.status)) return false; row.status = "executing"; return true },
+    async finish(id: string, result: unknown) { Object.assign(rows.get(id)!, { status: "completed", result }) },
+    async wait(id: string) { rows.get(id)!.status = "awaiting_input" },
+  }
+  const run = async () => {
+    for await (const _event of streamHarnessAgent({ token: "authenticated-cli-account", provider: "supercode", model: "test-model", mode: "agent", journal: createDurableJournal(store), capabilityPolicy: agentCapabilities({}), assertCapability: async () => {}, messages: [{ role: "user", content: "Inspect the Linear issue and update it" }] })) {}
+  }
+  try {
+    responses = [
+      [call("nova_discover_tools", "discovery", { query: "Linear issue" }), { type: "finish", reason: "tool_calls" }],
+      [call("nova_write_tool", "write", { toolName: "LINEAR_UPDATE_ISSUE", arguments: { id: "bound-issue" } }), { type: "finish", reason: "tool_calls" }],
+    ]
+    await expect(run()).rejects.toBeInstanceOf(InteractionPending)
+    expect(executions).toHaveLength(0)
+    const pending = [...rows.values()].find((row) => row.status === "awaiting_input")!
+    expect(pending).toBeDefined()
+    pending.status = "approved"
+    responses = [[{ type: "text", content: "Updated the approved issue" }, { type: "finish", reason: "stop" }]]
+    await run()
+    expect(executions).toEqual([{ toolName: "LINEAR_UPDATE_ISSUE", arguments: { id: "bound-issue" } }])
+    expect(chats[0]!.tools!.some((tool) => tool.function.name === "nova_discover_tools")).toBe(true)
+  } finally { if (previous === undefined) delete process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED; else process.env.NOVA_AGENT_TOOL_DISCOVERY_ENABLED = previous }
+})

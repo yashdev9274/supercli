@@ -61,15 +61,15 @@ export type AgentMemoryMatch = {
   similarity: number
 }
 
-export function searchAgentMemory(agentId: string, query: string) {
-  return requestJson<{ memories: AgentMemoryMatch[] }>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory?q=${encodeURIComponent(query)}`)
+export function searchAgentMemory(agentId: string, query: string, signal?: AbortSignal) {
+  return requestJson<{ memories: AgentMemoryMatch[] }>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory?q=${encodeURIComponent(query)}`, { signal, cache: "no-store" })
 }
 
 export function deleteAgentMemory(agentId: string, memoryId: string) {
   return requestJson<void>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory/${encodeURIComponent(memoryId)}`, { method: "DELETE" })
 }
 
-export function updateAgent(id: string, input: Partial<{ name: string; description: string; instructions: string; provider: string; model: string; effort: NovaEffort; avatarType: string; avatarColor: string; status: "active" | "archived" }>) {
+export function updateAgent(id: string, input: Partial<{ capabilities: import("../nova/agents/capabilities").AgentCapabilities; executionHost: import("../nova/agents/host-contract").ExecutionHost; name: string; description: string; instructions: string; provider: string; model: string; effort: NovaEffort; avatarType: string; avatarColor: string; status: "active" | "archived" }>) {
   return requestJson<{ agent: NovaAgent }>(`/api/nova/agents/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -79,11 +79,13 @@ export function updateAgent(id: string, input: Partial<{ name: string; descripti
 
 
 export type AgentRoutine = {
+  missedSchedulePolicy?: "skip" | "run_once"
   id: string; agentId: string; name: string; instructions: string; scheduleType: "daily" | "weekly"; dayOfWeek: number | null; hour: number; minute: number; timezone: string; requiresCalendar: boolean; separateThread: boolean; status: "active" | "paused"; createdAt: string; updatedAt: string; lastRunAt: string | null; runs: Array<{ id: string; status: string; reason: string | null; createdAt: string; completedAt: string | null }>;
 }
-export function listAgentRoutines(agentId: string) { return requestJson<{ routines: AgentRoutine[] }>(`/api/nova/agents/${encodeURIComponent(agentId)}/routines`) }
+export function listAgentRoutines(agentId: string) { return requestJson<{ routines: AgentRoutine[]; backgroundEnabled?: boolean }>(`/api/nova/agents/${encodeURIComponent(agentId)}/routines`) }
 export function createAgentRoutine(agentId: string, input: Omit<AgentRoutine, "id" | "agentId" | "createdAt" | "updatedAt" | "lastRunAt" | "runs">) { return requestJson<{ routine: AgentRoutine }>(`/api/nova/agents/${encodeURIComponent(agentId)}/routines`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }) }
 export function updateAgentRoutine(agentId: string, routineId: string, input: Partial<Omit<AgentRoutine, "id" | "agentId" | "createdAt" | "updatedAt" | "lastRunAt" | "runs">>) { return requestJson<{ routine: AgentRoutine }>(`/api/nova/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(routineId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }) }
+export function resolveAgentRoutineRun(agentId: string, routineId: string, runId: string) { return requestJson<{ status: "reviewed" }>(`/api/nova/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(routineId)}/runs/${encodeURIComponent(runId)}/resolve`, { method: "POST" }) }
 export function deleteAgentRoutine(agentId: string, routineId: string) { return requestJson<void>(`/api/nova/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(routineId)}`, { method: "DELETE" }) }
 
 export function deleteAgent(id: string) {
@@ -91,6 +93,7 @@ export function deleteAgent(id: string) {
 }
 
 export function createAgent(input: {
+  clientRequestId?: string
   name: string
   description?: string
   instructions: string
@@ -109,13 +112,15 @@ export function createAgent(input: {
 
 export function createSession(
   objective: string,
-  options?: { localProjectId?: string | null; mode?: "agent" | "plan" | "chat"; parentSessionId?: string; agentId?: string; githubBranch?: string },
+  options?: { clientRequestId?: string; handoff?: { sourceSessionId: string; reviewed: true }; localProjectId?: string | null; mode?: "agent" | "plan" | "chat"; parentSessionId?: string; agentId?: string; githubBranch?: string },
 ) {
   return requestJson<{ session: AgentSessionSummary }>("/api/nova/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       objective,
+      clientRequestId: options?.clientRequestId,
+      handoff: options?.handoff,
       mode: options?.mode ?? "agent",
       surface: "web",
       localProjectId: options?.localProjectId ?? undefined,
@@ -323,6 +328,7 @@ export async function* streamTurn(
     mode?: "agent" | "plan" | "chat"
     references?: NovaReference[]
     localAttachments?: LocalAttachment[]
+    deliveryRunId?: string
     resumeRunId?: string
     executionRuntime?: "legacy" | "eve"
     observationSignal?: AbortSignal
@@ -363,6 +369,7 @@ export async function* streamTurn(
         dataBase64: file.dataBase64,
       })),
       resumeRunId: options?.resumeRunId,
+      deliveryRunId: options?.deliveryRunId,
     }),
   })
   if (!response.ok || !response.body) {
@@ -393,4 +400,15 @@ export async function* streamTurn(
 
   const tail = buffer.trim()
   if (tail) yield JSON.parse(tail) as TurnEvent
+}
+
+export function getAgentMemoryHealth(agentId: string, signal?: AbortSignal) {
+  return requestJson<{ health: import("../nova/agent-memory/health").AgentMemoryHealth }>(`/api/nova/agents/${encodeURIComponent(agentId)}/memory/status`, { cache: "no-store", signal })
+}
+
+export function beginLocalTurn(sessionId: string, input: { content: string; clientMessageId: string; model: string; mode: "chat" | "plan"; workspaceId?: string }) {
+  return requestJson<Awaited<ReturnType<typeof import("../nova/sessions/local-turn").startLocalTurn>>>(`/api/nova/sessions/${encodeURIComponent(sessionId)}/local-turn`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })
+}
+export function endLocalTurn(sessionId: string, input: { runId: string; token: string; body: string; completed: boolean }) {
+  return requestJson<{ activity: TimelineActivity }>(`/api/nova/sessions/${encodeURIComponent(sessionId)}/local-turn`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) })
 }

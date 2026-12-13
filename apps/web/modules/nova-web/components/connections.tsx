@@ -19,6 +19,7 @@ import { openNovaExternal } from "@super/nova/client-platform"
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requestJson } from "@/modules/nova-web/api"
+import { usePaidFeatureGate } from "@/modules/nova-web/plan-gate"
 import type { ConnectorStatus } from "@/modules/nova-web/types"
 
 type ComposioCategory = {
@@ -51,6 +52,16 @@ const PROVIDER_BLURB: Record<string, string> = {
   github: "Repositories, pull requests, and your account",
   slack: "Start threads from Slack messages and reply in thread",
   linear: "Delegate issues to Nova from Linear",
+}
+
+const BOT_PROVIDER_LOGO: Record<string, string> = {
+  slack: "/logos/connectors/slack.svg",
+  linear: "/logos/connectors/linear.svg",
+  github: "/logos/connectors/github.svg",
+}
+
+function botSurfaceReady(connector: ConnectorStatus): boolean {
+  return connector.ready && connector.composio?.connected === true
 }
 
 const CATEGORY_ORDER = [
@@ -92,6 +103,76 @@ function ProviderGlyph({ slug, logo }: { slug: string; logo?: string | null }) {
   )
 }
 
+export function ConnectorSetup({
+  connector,
+  busySlug,
+  onInstall,
+  onConnect,
+}: {
+  connector: ConnectorStatus
+  busySlug: string | null
+  onInstall: () => void
+  onConnect: () => void
+}) {
+  return (
+    <div className="mt-5">
+      <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#7c7c85]">
+        Setup
+      </p>
+      <div className="mt-2 space-y-2">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-[#151517] px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium text-[#e4e4e4]">Nova bot</p>
+            <p className="mt-0.5 text-[12px] text-[#85858e]">
+              {connector.ready
+                ? "Installed — Nova receives messages and can reply in threads."
+                : connector.statusMessage || "Install the Nova bot to enable conversations."}
+            </p>
+          </div>
+          {connector.ready ? (
+            <span className="flex shrink-0 items-center gap-1 text-[11px] text-emerald-300">
+              <Check className="size-3.5" /> Installed
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={busySlug !== null}
+              onClick={onInstall}
+              className="inline-flex h-8 shrink-0 items-center rounded-lg border border-white/[0.08] px-3 text-[12px] text-[#c8c8c8] transition hover:bg-white/[0.04] hover:text-white"
+            >
+              {busySlug === `bot:${connector.provider}` ? "Opening…" : connector.botInstallation ? "Reconnect" : "Install bot"}
+            </button>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-[#151517] px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium text-[#e4e4e4]">Composio account</p>
+            <p className="mt-0.5 text-[12px] text-[#85858e]">
+              {connector.composio?.connected
+                ? `Connected${connector.composio.accountName ? ` as ${connector.composio.accountName}` : ""} — Nova uses it to read context and post replies.`
+                : "Connect your account through Composio so Nova can act in the bot surface."}
+            </p>
+          </div>
+          {connector.composio?.connected ? (
+            <span className="flex shrink-0 items-center gap-1 text-[11px] text-emerald-300">
+              <Check className="size-3.5" /> Connected
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={busySlug !== null}
+              onClick={onConnect}
+              className="inline-flex h-8 shrink-0 items-center rounded-lg bg-[#2dd4bf] px-3 text-[12px] font-medium text-[#0a0a0a] transition hover:bg-[#5eead4]"
+            >
+              {busySlug === connector.provider ? "Opening…" : "Connect"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ConnectionsView({
   connectors,
   loading,
@@ -110,6 +191,7 @@ export function ConnectionsView({
   const [detail, setDetail] = useState<DetailKey>(null)
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<"all" | "connected">("all")
+  const { ensurePaid, planModal } = usePaidFeatureGate()
 
   const loadComposio = useCallback(async () => {
     setAppsLoading(true)
@@ -162,6 +244,22 @@ export function ConnectionsView({
     }
   }, [loadComposio, onRefreshConnectors])
 
+  // OAuth completes in the system browser on desktop. Reload the CLI account
+  // state when the user returns, including while the detail pane is open.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return
+      void loadComposio()
+      onRefreshConnectors?.()
+    }
+    window.addEventListener("focus", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      window.removeEventListener("focus", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [loadComposio, onRefreshConnectors])
+
   async function connectApp(slug: string) {
     setBusySlug(slug)
     setError(null)
@@ -192,6 +290,40 @@ export function ConnectionsView({
     }
   }
 
+  async function installBot(connector: ConnectorStatus) {
+    if (!(await ensurePaid())) return
+    setBusySlug(`bot:${connector.provider}`)
+    setError(null)
+    try {
+      // Generate signed OAuth state on click; URLs loaded with the list expire.
+      const result = await requestJson<{ redirectUrl: string }>(
+        `/api/nova/connectors/${connector.provider}/authorize`,
+        { method: "POST" },
+      )
+      await openNovaExternal(result.redirectUrl)
+    } catch (installError) {
+      setError(installError instanceof Error ? installError.message : "Could not start bot installation")
+    } finally {
+      setBusySlug(null)
+    }
+  }
+
+  async function connectBotAccount(connector: ConnectorStatus) {
+    setBusySlug(connector.provider)
+    setError(null)
+    try {
+      const result = await requestJson<{ redirectUrl: string }>(
+        `/api/nova/connectors/${connector.provider}/connect`,
+        { method: "POST" },
+      )
+      await openNovaExternal(result.redirectUrl)
+    } catch (connectError) {
+      setError(connectError instanceof Error ? connectError.message : "Could not connect bot account")
+    } finally {
+      setBusySlug(null)
+    }
+  }
+
   async function disconnectApp(app: ComposioApp) {
     if (!app.connectedAccountId) return
     setBusySlug(app.slug)
@@ -213,15 +345,15 @@ export function ConnectionsView({
 
   const selectedApp = apps.find((app) => app.slug === detail) ?? null
   const selectedConnector = connectors.find((item) => `bot:${item.provider}` === detail) ?? null
-  const selectedTools = tools.filter((tool) => tool.toolkit === detail)
+  const selectedTools = tools.filter((tool) => tool.toolkit === (selectedConnector?.provider ?? detail))
   const searchTerm = query.trim().toLowerCase()
   const matchesSearch = (...values: string[]) => values.join(" ").toLowerCase().includes(searchTerm)
   const visibleConnectors = connectors.filter((connector) => (
-    (status === "all" || connector.ready)
+    (status === "all" || botSurfaceReady(connector))
     && matchesSearch(connector.provider, "bot", "Nova bot surfaces", connector.statusMessage ?? "", PROVIDER_BLURB[connector.provider] ?? "")
   ))
   const connectedCount = apps.filter((app) => app.connected).length
-    + connectors.filter((connector) => connector.ready).length
+    + connectors.filter((connector) => botSurfaceReady(connector)).length
   const groupedApps = useMemo(() => {
     const groups = new Map<string, { category: ComposioCategory; apps: ComposioApp[] }>()
 
@@ -260,8 +392,12 @@ export function ConnectionsView({
       || ""
     const connected = selectedApp
       ? selectedApp.connected
-      : Boolean(selectedConnector?.ready)
+      : selectedConnector
+        ? botSurfaceReady(selectedConnector)
+        : false
     const logo = selectedApp?.logo
+      ?? (selectedConnector ? BOT_PROVIDER_LOGO[selectedConnector.provider] ?? null : null)
+    const connectorComposioMissing = Boolean(selectedConnector && !selectedConnector.composio?.connected)
 
     return (
       <div className="h-full overflow-y-auto bg-[#0e0e10]">
@@ -303,16 +439,38 @@ export function ConnectionsView({
                   {busySlug === selectedApp.slug ? "Opening…" : `Connect ${selectedApp.name}`}
                 </button>
               )
-            ) : selectedConnector?.authorizeUrl ? (
-              <a
-                href={selectedConnector.authorizeUrl}
-                aria-label={`${selectedConnector.botInstallation ? "Reconnect" : "Connect"} ${selectedConnector.provider} bot`}
+            ) : selectedConnector && !selectedConnector.ready ? (
+              <button
+                type="button"
+                onClick={() => void installBot(selectedConnector)}
+                disabled={busySlug !== null}
+                aria-label={`${selectedConnector.botInstallation ? "Reconnect" : "Install"} ${selectedConnector.provider} bot`}
                 className="inline-flex h-9 items-center rounded-lg bg-[#2dd4bf] px-3 text-[12px] font-medium text-[#0a0a0a] transition hover:bg-[#5eead4]"
               >
-                {selectedConnector.botInstallation ? "Reconnect" : "Connect"}
-              </a>
+                {selectedConnector.botInstallation ? "Reconnect bot" : "Install bot"}
+              </button>
+            ) : selectedConnector && connectorComposioMissing ? (
+              <button
+                type="button"
+                disabled={busySlug !== null}
+                onClick={() => void connectBotAccount(selectedConnector)}
+                aria-label={`Connect ${selectedConnector.provider} account`}
+                className="inline-flex h-9 items-center rounded-lg bg-[#2dd4bf] px-3 text-[12px] font-medium text-[#0a0a0a] transition hover:bg-[#5eead4]"
+              >
+                {busySlug === selectedConnector.provider ? "Opening…" : "Connect account"}
+              </button>
             ) : null}
           </div>
+
+          <button
+            type="button"
+            onClick={() => { void loadComposio(); onRefreshConnectors?.() }}
+            disabled={appsLoading || loading}
+            className="mt-5 inline-flex items-center gap-2 text-[12px] text-[#a0a0a0] disabled:opacity-50"
+          >
+            <RefreshCw className={cn("size-3.5", (appsLoading || loading) && "animate-spin")} />
+            Refresh connection status
+          </button>
 
           {error ? <p role="alert" className="mt-5 text-[13px] text-red-300">{error}</p> : null}
 
@@ -348,8 +506,9 @@ export function ConnectionsView({
               <div className="rounded-xl border border-white/[0.06] bg-[#151517] p-4">
                 <p className="text-[12px] font-medium text-[#e4e4e4]">Overview</p>
                 <p className="mt-2 text-[12px] leading-5 text-[#85858e]">
-                  Same Composio toolkit path as Nova desktop and supercode-cli. Connect once;
-                  tools and MCP session become available to the harness.
+                  {selectedConnector
+                    ? "Install the Nova bot to receive conversations here, then connect your account so Nova can read context and post replies."
+                    : "Connect your account to make this app’s tools available to Nova."}
                 </p>
               </div>
               <div className="rounded-xl border border-white/[0.06] bg-[#151517] p-4">
@@ -384,13 +543,17 @@ export function ConnectionsView({
               </div>
             ) : null}
 
-            {selectedConnector?.statusMessage ? (
-              <p className="mt-5 text-[12px] leading-5 text-[#85858e]">
-                Bot surface: {selectedConnector.statusMessage}
-              </p>
+            {selectedConnector ? (
+              <ConnectorSetup
+                connector={selectedConnector}
+                busySlug={busySlug}
+                onInstall={() => void installBot(selectedConnector)}
+                onConnect={() => void connectBotAccount(selectedConnector)}
+              />
             ) : null}
           </div>
         </div>
+        {planModal}
       </div>
     )
   }
@@ -550,12 +713,12 @@ export function ConnectionsView({
                   aria-label={`Manage ${connector.provider} bot connection`}
                   className="flex min-w-0 items-center gap-3 rounded-xl py-3 pl-1 pr-2 text-left transition hover:bg-white/[0.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
                 >
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#1a1a1d] text-[11px] font-semibold uppercase text-[#a0a0a0]">
-                    {connector.provider.slice(0, 1)}
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#1a1a1d]">
+                    <ProviderGlyph slug={connector.provider} logo={BOT_PROVIDER_LOGO[connector.provider] ?? null} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-medium capitalize text-[#e4e4e4]">
-                      {connector.provider} bot {connector.ready ? <Check aria-label="Connected" className="ml-1 inline size-3.5 text-emerald-400" /> : null}
+                      {connector.provider} bot {botSurfaceReady(connector) ? <Check aria-label="Connected" className="ml-1 inline size-3.5 text-emerald-400" /> : null}
                     </div>
                     <p className="mt-0.5 truncate text-[12px] text-[#85858e]">
                       {connector.statusMessage || PROVIDER_BLURB[connector.provider] || "Nova conversation surface"}
@@ -564,12 +727,12 @@ export function ConnectionsView({
                   <span
                     className={cn(
                       "rounded-full px-2.5 py-1 text-[11px]",
-                      connector.ready
+                      botSurfaceReady(connector)
                         ? "bg-emerald-500/15 text-emerald-300"
                         : "bg-white/[0.05] text-[#8a8a8a]",
                     )}
                   >
-                    {connector.ready ? "Ready" : "Action needed"}
+                    {botSurfaceReady(connector) ? "Ready" : "Action needed"}
                   </span>
                   <ChevronRight className="size-4 text-[#71717a]" />
                 </button>
@@ -583,6 +746,7 @@ export function ConnectionsView({
           <span className="font-mono">/api/composio/*</span> endpoints. Connections and MCP
           tools belong to your Supercode CLI account, separate from Supercode Review integrations.
         </p>
+        {planModal}
       </div>
     </div>
   )

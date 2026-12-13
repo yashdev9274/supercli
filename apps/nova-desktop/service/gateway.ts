@@ -181,7 +181,7 @@ export function createGateway(deps: GatewayDependencies) {
       const file = Bun.file(path)
       const asset = await file.exists() ? file : Bun.file(resolve(root, "index.html"))
       return new Response(asset, { headers: {
-        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:*; frame-src https://www.browserbase.com https://browserbase.com; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* wss://*.browserbase.com; frame-src https://www.browserbase.com https://browserbase.com; object-src 'none'; base-uri 'self'; form-action 'self'",
         "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
       } })
     } catch {

@@ -2,7 +2,10 @@ import prisma from "@super/db"
 
 import { ensureUserOrganization } from "@/modules/integrations/lib/org"
 
-import { agentInputSchema, agentUpdateSchema, type AgentDto } from "./contracts"
+import { agentCapabilities } from "./capabilities"
+import { executionHost } from "./host-contract"
+import { creationRequest, deletedCreation } from "./creation-request"
+import { agentCreateSchema, agentUpdateSchema, type AgentDto } from "./contracts"
 
 export function agentError(message: string, statusCode: number): Error & { statusCode: number } {
   return Object.assign(new Error(message), { statusCode })
@@ -30,6 +33,8 @@ function serializeAgent(agent: {
   avatarType: string
   avatarColor: string
   effort: string
+  capabilities?: unknown
+  executionHost?: unknown
   status: string
   createdAt: Date
   updatedAt: Date
@@ -45,6 +50,8 @@ function serializeAgent(agent: {
     model: agent.model ?? "",
     avatarType: agent.avatarType,
     avatarColor: agent.avatarColor,
+    capabilities: agentCapabilities(agent.capabilities),
+    executionHost: executionHost(agent.executionHost),
     effort: agent.effort as AgentDto["effort"],
     status: agent.status,
     createdAt: agent.createdAt.toISOString(),
@@ -64,6 +71,8 @@ const agentSelect = {
   avatarType: true,
   avatarColor: true,
   effort: true,
+  capabilities: true,
+  executionHost: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -91,24 +100,30 @@ export async function getAgent(userId: string, id: string): Promise<AgentDto> {
 export async function updateAgent(userId: string, id: string, raw: unknown): Promise<AgentDto> {
   const input = agentUpdateSchema.parse(raw)
   const { organizationId } = await agentMembership(userId)
-  const existing = await prisma.novaAgent.findFirst({ where: { id, organizationId, ownerUserId: userId }, select: { id: true } })
-  if (!existing) throw agentError("Agent not found", 404)
-  const agent = await prisma.novaAgent.update({
-    where: { id },
-    data: {
-      ...(input.name === undefined ? {} : { name: input.name }),
-      ...(input.description === undefined ? {} : { description: input.description || null }),
-      ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
-      ...(input.provider === undefined ? {} : { provider: input.provider || null }),
-      ...(input.model === undefined ? {} : { model: input.model || null }),
-      ...(input.avatarType === undefined ? {} : { avatarType: input.avatarType || "clover" }),
-      ...(input.avatarColor === undefined ? {} : { avatarColor: input.avatarColor || "#3b93ed" }),
-      ...(input.effort === undefined ? {} : { effort: input.effort || "high" }),
-      ...(input.status === undefined ? {} : { status: input.status, archivedAt: input.status === "archived" ? new Date() : null }),
-    },
-    select: agentSelect,
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM nova_agent WHERE id = ${id} AND "ownerUserId" = ${userId} AND "organizationId" = ${organizationId} FOR UPDATE`
+    const existing = await tx.novaAgent.findFirst({ where: { id, organizationId, ownerUserId: userId }, select: { id: true, capabilities: true } })
+    if (!existing) throw agentError("Agent not found", 404)
+    await validateHost(userId, organizationId, input.executionHost)
+    const agent = await tx.novaAgent.update({
+      where: { id },
+      data: {
+        ...(input.capabilities === undefined ? {} : { capabilities: agentCapabilities({ ...agentCapabilities(existing.capabilities), ...input.capabilities }) }),
+        ...(input.executionHost === undefined ? {} : { executionHost: input.executionHost }),
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.description === undefined ? {} : { description: input.description || null }),
+        ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+        ...(input.provider === undefined ? {} : { provider: input.provider || null }),
+        ...(input.model === undefined ? {} : { model: input.model || null }),
+        ...(input.avatarType === undefined ? {} : { avatarType: input.avatarType || "clover" }),
+        ...(input.avatarColor === undefined ? {} : { avatarColor: input.avatarColor || "#3b93ed" }),
+        ...(input.effort === undefined ? {} : { effort: input.effort || "high" }),
+        ...(input.status === undefined ? {} : { status: input.status, archivedAt: input.status === "archived" ? new Date() : null }),
+      },
+      select: agentSelect,
+    })
+    return serializeAgent(agent)
   })
-  return serializeAgent(agent)
 }
 
 export async function deleteAgent(userId: string, id: string): Promise<void> {
@@ -119,21 +134,37 @@ export async function deleteAgent(userId: string, id: string): Promise<void> {
 }
 
 export async function createAgent(userId: string, raw: unknown): Promise<AgentDto> {
-  const input = agentInputSchema.parse(raw)
+  const { clientRequestId, ...input } = agentCreateSchema.parse(raw)
   const { organizationId } = await agentMembership(userId)
-  const agent = await prisma.novaAgent.create({
-    data: {
-      organizationId,
-      ownerUserId: userId,
-      ...input,
-      description: input.description || null,
-      provider: input.provider || null,
-      model: input.model || null,
-      avatarType: input.avatarType || "clover",
-      avatarColor: input.avatarColor || "#3b93ed",
-      effort: input.effort || "high",
-    },
-    select: agentSelect,
+  return prisma.$transaction(async (tx) => {
+    const request = await creationRequest(tx, { userId, operation: "agent", requestId: clientRequestId, payload: input })
+    if (request.resourceId) {
+      const existing = await tx.novaAgent.findFirst({ where: { id: request.resourceId, organizationId, ownerUserId: userId }, select: agentSelect })
+      if (!existing) throw deletedCreation()
+      return serializeAgent(existing)
+    }
+    await validateHost(userId, organizationId, input.executionHost)
+    const agent = await tx.novaAgent.create({
+      data: {
+        organizationId,
+        ownerUserId: userId,
+        ...input,
+        description: input.description || null,
+        provider: input.provider || null,
+        model: input.model || null,
+        avatarType: input.avatarType || "clover",
+        avatarColor: input.avatarColor || "#3b93ed",
+        effort: input.effort || "high",
+      },
+      select: agentSelect,
+    })
+    await request.complete(agent.id)
+    return serializeAgent(agent)
   })
-  return serializeAgent(agent)
+}
+
+async function validateHost(userId: string, organizationId: string, host: AgentDto["executionHost"] | undefined) {
+  if (!host || host.kind === "cloud") return
+  const device = await prisma.desktopDevice.findFirst({ where: { id: host.deviceId, userId, organizationId, revokedAt: null, status: { startsWith: "cua-" } }, select: { id: true } })
+  if (!device) throw agentError("Select an enrolled computer owned by your account", 400)
 }

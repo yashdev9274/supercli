@@ -94,6 +94,27 @@ describe("desktop capability boundary", () => {
     expect(calls[0]!.init!.headers).toMatchObject({ Cookie: "web_session=private-cookie" })
     expect(await response.text()).not.toContain("private")
   })
+  test("bot setup forwards authenticated JSON actions through the Nova API boundary", async () => {
+    const forwarded: string[] = []
+    const { request } = setup({ fetcher: (async (url: string, init?: RequestInit) => {
+      forwarded.push(url)
+      expect(init?.method).toBe("POST")
+      expect(init?.headers).toMatchObject({ Cookie: "web_session=private-cookie" })
+      return url.endsWith("/authorize")
+        ? Response.json({ redirectUrl: "https://linear.app/oauth/authorize?state=signed" })
+        : Response.json({ error: "Bot accounts are not configured" }, { status: 503 })
+    }) as typeof fetch })
+    const install = await request("/api/nova/connectors/linear/authorize", { method: "POST" })
+    expect(install.status).toBe(200)
+    expect((await install.json()).redirectUrl).toStartWith("https://linear.app/")
+    const connect = await request("/api/nova/connectors/linear/connect", { method: "POST" })
+    expect(connect.status).toBe(503)
+    expect((await connect.json()).error).toBe("Bot accounts are not configured")
+    expect(forwarded).toEqual([
+      "https://nova.supercodeai.tech/api/nova/connectors/linear/authorize",
+      "https://nova.supercodeai.tech/api/nova/connectors/linear/connect",
+    ])
+  })
   test("restricts hosted paths and does not forward arbitrary native endpoints", async () => {
     const { request, calls } = setup()
     expect((await request("/api/auth/anything")).status).toBe(404)
